@@ -1,0 +1,147 @@
+// Package domain berisi aturan bisnis murni (tanpa I/O): kontribusi bersih,
+// mandat owner, dan pemeringkatan permintaan.
+package domain
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// Rupiah adalah nominal uang dalam rupiah utuh.
+type Rupiah int64
+
+type PaymentMethod string
+
+const (
+	PaymentTransfer PaymentMethod = "transfer"
+	PaymentCOD      PaymentMethod = "cod"
+	PaymentChannel  PaymentMethod = "channel" // dibayar lewat checkout kanal
+)
+
+// Costs adalah komponen biaya per unit selain HPP.
+type Costs struct {
+	ChannelFee      Rupiah `json:"channel_fee"`
+	PaymentFee      Rupiah `json:"payment_fee"` // termasuk fee COD
+	ShippingSubsidy Rupiah `json:"shipping_subsidy"`
+	Promo           Rupiah `json:"promo"`
+	Packing         Rupiah `json:"packing"`
+	ExpectedLoss    Rupiah `json:"expected_loss"`
+}
+
+func (c Costs) Total() Rupiah {
+	return c.ChannelFee + c.PaymentFee + c.ShippingSubsidy + c.Promo + c.Packing + c.ExpectedLoss
+}
+
+// Valid menolak biaya negatif, yang bisa dipakai untuk memalsukan kontribusi.
+func (c Costs) Valid() bool {
+	return min(c.ChannelFee, c.PaymentFee, c.ShippingSubsidy, c.Promo, c.Packing, c.ExpectedLoss) >= 0
+}
+
+// ToTransfer menghitung biaya setelah buyer COD pindah ke transfer penuh:
+// fee COD diganti biaya transfer dan risiko gagal bayar hilang.
+func (c Costs) ToTransfer(transferFee Rupiah) Costs {
+	c.PaymentFee = transferFee
+	c.ExpectedLoss = 0
+	return c
+}
+
+// ExpectedLoss = peluang gagal (persen) x biaya saat gagal.
+func ExpectedLoss(failurePercent int, lossOnFailure Rupiah) Rupiah {
+	return Rupiah(failurePercent) * lossOnFailure / 100
+}
+
+// Contribution adalah kontribusi bersih per unit.
+func Contribution(price, cogs Rupiah, c Costs) Rupiah {
+	return price - cogs - c.Total()
+}
+
+// Mandate adalah batas wewenang agen untuk satu SKU.
+type Mandate struct {
+	MinPrice         Rupiah
+	MinContribution  Rupiah
+	ReservationTTL   time.Duration
+	CODNeedsApproval bool
+}
+
+type Violation string
+
+const (
+	BelowMinPrice        Violation = "below_min_price"
+	BelowMinContribution Violation = "below_min_contribution"
+	CODRequiresApproval  Violation = "cod_requires_approval"
+)
+
+// Demand adalah permintaan buyer beserta syarat deal saat ini.
+type Demand struct {
+	ID        int64
+	SKUID     int64
+	Channel   string
+	Buyer     string
+	Qty       int
+	Price     Rupiah // per unit
+	Payment   PaymentMethod
+	Costs     Costs // per unit
+	CreatedAt time.Time
+}
+
+type Evaluation struct {
+	Contribution Rupiah      `json:"contribution"` // per unit
+	Violations   []Violation `json:"violations,omitempty"`
+}
+
+func (e Evaluation) WithinMandate() bool { return len(e.Violations) == 0 }
+
+func Evaluate(d Demand, cogs Rupiah, m Mandate) Evaluation {
+	e := Evaluation{Contribution: Contribution(d.Price, cogs, d.Costs)}
+	if d.Price < m.MinPrice {
+		e.Violations = append(e.Violations, BelowMinPrice)
+	}
+	if e.Contribution < m.MinContribution {
+		e.Violations = append(e.Violations, BelowMinContribution)
+	}
+	if d.Payment == PaymentCOD && m.CODNeedsApproval {
+		e.Violations = append(e.Violations, CODRequiresApproval)
+	}
+	return e
+}
+
+// Rank mengurutkan salinan permintaan: kontribusi per unit tertinggi, lalu
+// risiko terendah, lalu yang datang lebih dulu.
+func Rank(ds []Demand, cogs Rupiah) []Demand {
+	return sorted(ds, func(a, b Demand) int {
+		return cmp.Or(
+			cmp.Compare(Contribution(b.Price, cogs, b.Costs), Contribution(a.Price, cogs, a.Costs)),
+			cmp.Compare(a.Costs.ExpectedLoss, b.Costs.ExpectedLoss),
+			a.CreatedAt.Compare(b.CreatedAt),
+			cmp.Compare(a.ID, b.ID),
+		)
+	})
+}
+
+// RankByPrice adalah strategi naif pembanding: harga tertinggi menang.
+func RankByPrice(ds []Demand) []Demand {
+	return sorted(ds, func(a, b Demand) int {
+		return cmp.Or(cmp.Compare(b.Price, a.Price), cmp.Compare(a.ID, b.ID))
+	})
+}
+
+func sorted(ds []Demand, f func(a, b Demand) int) []Demand {
+	out := slices.Clone(ds)
+	slices.SortStableFunc(out, f)
+	return out
+}
+
+// Totals menjumlahkan omzet dan kontribusi dari permintaan yang terpenuhi
+// berurutan sampai stok habis.
+func Totals(ranked []Demand, cogs Rupiah, stock int) (revenue, contribution Rupiah) {
+	for _, d := range ranked {
+		if d.Qty > stock {
+			continue
+		}
+		stock -= d.Qty
+		revenue += d.Price * Rupiah(d.Qty)
+		contribution += Contribution(d.Price, cogs, d.Costs) * Rupiah(d.Qty)
+	}
+	return revenue, contribution
+}

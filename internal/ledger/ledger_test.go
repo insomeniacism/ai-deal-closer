@@ -1,0 +1,211 @@
+package ledger_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"ai-deal-closer/internal/demo"
+	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/ledger"
+	"ai-deal-closer/internal/store"
+)
+
+type env struct {
+	*ledger.Ledger
+	t   *testing.T
+	db  *sql.DB
+	sku int64
+	now time.Time
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	e := &env{t: t, db: db, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
+	e.Ledger = ledger.New(db, func() time.Time { return e.now })
+	e.sku, err = demo.SeedSKU(t.Context(), db)
+	e.ok(err)
+	return e
+}
+
+func (e *env) ok(err error) {
+	e.t.Helper()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) is(err, want error) {
+	e.t.Helper()
+	if !errors.Is(err, want) {
+		e.t.Fatalf("error %v, mau %v", err, want)
+	}
+}
+
+func (e *env) add(d domain.Demand) int64 {
+	e.t.Helper()
+	id, err := e.AddDemand(e.t.Context(), d)
+	e.ok(err)
+	return id
+}
+
+func (e *env) scenario() (ids []int64) {
+	for _, d := range demo.Demands(e.sku) {
+		ids = append(ids, e.add(d))
+	}
+	return ids
+}
+
+func (e *env) allocate() map[int64]ledger.Decision {
+	e.t.Helper()
+	ds, err := e.Allocate(e.t.Context(), e.sku)
+	e.ok(err)
+	m := map[int64]ledger.Decision{}
+	for _, d := range ds {
+		m[d.Demand.ID] = d
+	}
+	return m
+}
+
+func (e *env) stock(physical, available int) {
+	e.t.Helper()
+	var p int
+	e.ok(e.db.QueryRow(`SELECT physical_stock FROM skus WHERE id = ?`, e.sku).Scan(&p))
+	a, err := e.Available(e.t.Context(), e.sku)
+	e.ok(err)
+	if p != physical || a != available {
+		e.t.Fatalf("stok fisik/tersedia %d/%d, mau %d/%d", p, a, physical, available)
+	}
+}
+
+func TestSkenarioEmas(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	ids := e.scenario()
+	wa, shopify, shopee, cod := ids[0], ids[1], ids[2], ids[3]
+
+	first := e.allocate()
+	for id, want := range map[int64]ledger.Outcome{
+		wa: ledger.Reserved, shopify: ledger.Reserved, shopee: ledger.Waitlisted, cod: ledger.NeedsApproval,
+	} {
+		if first[id].Outcome != want {
+			t.Errorf("permintaan %d: %s, mau %s", id, first[id].Outcome, want)
+		}
+	}
+	e.stock(2, 0)
+
+	// COD pindah ke transfer: peringkat teratas, tetapi janji aktif tidak digeser.
+	costs := demo.Demands(e.sku)[3].Costs.ToTransfer(demo.TransferFee)
+	e.ok(e.ChangeTerms(ctx, cod, 510_000, domain.PaymentTransfer, costs))
+	d := e.allocate()[cod]
+	if d.Rank != 1 || d.Evaluation.Contribution != 122_000 || d.Outcome != ledger.Waitlisted {
+		t.Fatalf("setelah pindah transfer: %+v", d)
+	}
+
+	// WA membayar (webhook ganda), Shopify kedaluwarsa: unitnya ke eks-COD.
+	e.ok(e.Fulfill(ctx, first[wa].Promise.ID))
+	e.ok(e.Fulfill(ctx, first[wa].Promise.ID))
+	e.stock(1, 0)
+	e.now = e.now.Add(15 * time.Minute)
+	promoted, err := e.ExpireDue(ctx)
+	e.ok(err)
+	if len(promoted) != 1 || promoted[0].DemandID != cod {
+		t.Fatalf("promosi waitlist: %+v", promoted)
+	}
+	e.is(e.Fulfill(ctx, first[shopify].Promise.ID), ledger.ErrInvalidState)
+	e.stock(1, 0)
+
+	// Pembatalan memberi giliran ke Shopee.
+	promoted, err = e.Release(ctx, promoted[0].ID)
+	e.ok(err)
+	if len(promoted) != 1 || promoted[0].DemandID != shopee {
+		t.Fatalf("promosi setelah batal: %+v", promoted)
+	}
+	e.ok(e.Fulfill(ctx, promoted[0].ID))
+	e.stock(0, 0)
+}
+
+func TestReservasiBersamaanTidakOversell(t *testing.T) {
+	e := setup(t)
+	_, err := e.db.Exec(`UPDATE skus SET physical_stock = 3, safety_stock = 2`)
+	e.ok(err)
+	const buyers = 20
+	var ids []int64
+	for range buyers {
+		ids = append(ids, e.add(demo.Demands(e.sku)[0]))
+	}
+	errs := make(chan error, buyers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Go(func() {
+			<-start
+			_, err := e.Reserve(context.Background(), id)
+			errs <- err
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	won := 0
+	for err := range errs {
+		if err == nil {
+			won++
+		} else if !errors.Is(err, ledger.ErrInsufficientStock) {
+			t.Errorf("error tak terduga: %v", err)
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d reservasi berhasil, mau tepat 1", won)
+	}
+	e.stock(3, 0)
+}
+
+func TestMandatDitegakkanDanApprovalTerikatSyarat(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	offer := demo.Demands(e.sku)[3]
+	id := e.add(offer)
+	_, err := e.Reserve(ctx, id)
+	e.is(err, ledger.ErrOutsideMandate)
+
+	approval, err := e.RequestApproval(ctx, id, "kontribusi 61rb < 70rb")
+	e.ok(err)
+	_, err = e.Reserve(ctx, id)
+	e.is(err, ledger.ErrOutsideMandate)
+	e.ok(e.DecideApproval(ctx, approval, true, "ok"))
+	e.is(e.DecideApproval(ctx, approval, false, ""), ledger.ErrInvalidState)
+
+	// Approval untuk 510rb tidak boleh dipakai setelah harga diturunkan.
+	e.ok(e.ChangeTerms(ctx, id, 505_000, offer.Payment, offer.Costs))
+	_, err = e.Reserve(ctx, id)
+	e.is(err, ledger.ErrOutsideMandate)
+	e.ok(e.ChangeTerms(ctx, id, 510_000, offer.Payment, offer.Costs))
+	_, err = e.Reserve(ctx, id)
+	e.ok(err)
+	e.is(e.ChangeTerms(ctx, id, 600_000, offer.Payment, offer.Costs), ledger.ErrInvalidState)
+
+	rejected := e.add(offer)
+	approval, err = e.RequestApproval(ctx, rejected, "")
+	e.ok(err)
+	e.ok(e.DecideApproval(ctx, approval, false, "tidak"))
+	_, err = e.Reserve(ctx, rejected)
+	e.is(err, ledger.ErrInvalidState)
+}
+
+func TestBiayaNegatifDitolak(t *testing.T) {
+	e := setup(t)
+	d := demo.Demands(e.sku)[3]
+	d.Costs.Promo = -50_000
+	_, err := e.AddDemand(t.Context(), d)
+	e.is(err, ledger.ErrInvalidInput)
+}
