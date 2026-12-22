@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/store"
 )
 
@@ -27,6 +28,7 @@ type row struct {
 	Token         string `json:"payment_token"`
 	Amount        int64  `json:"amount"`
 	Tool          string `json:"tool"`
+	Text          string `json:"text"`
 	PhysicalStock int    `json:"physical_stock"`
 	Available     int    `json:"available"`
 	Synced        *int   `json:"synced_stock"`
@@ -34,6 +36,7 @@ type row struct {
 
 type snapshot struct {
 	SKUs, Demands, Promises, Approvals, Orders, Channels, Traces []row
+	Conversations, Messages, Runs                                []row
 	Restock                                                      struct{ Qty int }
 	Comparison                                                   struct{ Naive, Engine struct{ Contribution int64 } }
 }
@@ -52,7 +55,7 @@ func start(t *testing.T) *client {
 	}
 	t.Cleanup(func() { db.Close() })
 	c := &client{t: t, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
-	c.srv, err = New(t.Context(), db, []byte("rahasia"), func() time.Time { return c.now })
+	c.srv, err = New(t.Context(), db, []byte("rahasia"), agent.Rules{}, func() time.Time { return c.now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,9 +165,7 @@ func TestAlurDemoLengkap(t *testing.T) {
 	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
 	o := orderOf(s, shopify)
 	body := fmt.Sprintf(`{"token":%q,"ref":"TX-1","amount":%d}`, o.Token, o.Amount)
-	mac := hmac.New(sha256.New, []byte("rahasia"))
-	mac.Write([]byte(body))
-	sig := hex.EncodeToString(mac.Sum(nil))
+	sig := sign(body)
 	c.post("/api/webhooks/payment", body, 401, "X-Signature", "00")
 	c.post("/api/webhooks/payment", body+" ", 401, "X-Signature", sig)
 	c.post("/api/webhooks/payment", body, 200, "X-Signature", sig)
@@ -179,7 +180,9 @@ func TestKedaluwarsaMemberiTautanKeWaitlist(t *testing.T) {
 	c := start(t)
 	s := c.post("/api/demo/run", "", 200)
 	late := orderOf(s, wa)
-	c.post("/pay/"+orderOf(s, shopify).Token, "", 200)
+	c.post("/pay/"+orderOf(s, shopify).Token, "", 409) // Shopify dibayar di checkout-nya sendiri
+	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", orderOf(s, shopify).ID), "", 200)
+	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", late.ID), "", 409)
 	c.now = c.now.Add(15 * time.Minute)
 	if err := c.srv.Tick(t.Context()); err != nil {
 		t.Fatal(err)
@@ -233,4 +236,64 @@ func TestSSEMengirimJejak(t *testing.T) {
 		}
 	}
 	t.Fatal("jejak create_payment_link tidak terkirim")
+}
+
+func sign(body string) string {
+	mac := hmac.New(sha256.New, []byte("rahasia"))
+	mac.Write([]byte(body))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestPesananFinalMarketplace(t *testing.T) {
+	c := start(t)
+	c.post("/api/demo/run", "", 200)
+	body := `{"channel":"tokopedia","order_id":"T-1","external_sku":"tokopedia-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`
+	c.post("/api/webhooks/orders", body, 401)
+	s := c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	// Kedua unit sudah dijanjikan: tidak ada janji yang digeser diam-diam.
+	c.check(s, 2, 0, map[string]string{wa: "reserved", shopify: "reserved", "Tono": "conflict"})
+
+	c.post("/api/demo/reset", "", 200)
+	s = c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	c.check(s, 1, 1, map[string]string{"Tono": "fulfilled"})
+	s = c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	c.check(s, 1, 1, nil)
+}
+
+func TestChatSampaiLunas(t *testing.T) {
+	c := start(t)
+	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"Sepatu ukuran 42 bisa 430rb?"}`, 200)
+	if !strings.Contains(s.Messages[0].Text, "Rp475.000") {
+		t.Fatalf("tawaran pertama: %q", s.Messages[0].Text)
+	}
+	say := fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID)
+	s = c.post(say, `{"text":"440rb deh"}`, 200)
+	if !strings.Contains(s.Messages[0].Text, "Rp450.000") {
+		t.Fatalf("tawaran final: %q", s.Messages[0].Text)
+	}
+	s = c.post(say, `{"text":"tetap 440rb ya"}`, 200)
+	if s.Runs[0].Status != "done" && s.Runs[0].Status != "waiting_approval" {
+		t.Fatalf("run %+v", s.Runs[0])
+	}
+	s = c.post(say, `{"text":"mentok 445rb"}`, 200)
+	if s.Runs[0].Status != "waiting_approval" || s.Approvals[0].Status != "pending" {
+		t.Fatalf("run %+v approval %+v", s.Runs[0], s.Approvals[0])
+	}
+	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":true}`, 200)
+	c.check(s, 2, 1, map[string]string{"Budi": "reserved"})
+	o := orderOf(s, "Budi")
+	links := 0
+	for _, m := range s.Messages {
+		if strings.Contains(m.Text, "/pay/"+o.Token) {
+			links++
+		}
+	}
+	if o.Amount != 445_000 || links != 1 || s.Runs[0].Status != "done" {
+		t.Fatalf("order %+v, tautan %d, run %+v", o, links, s.Runs[0])
+	}
+	c.check(c.post("/pay/"+o.Token, "", 200), 1, 1, map[string]string{"Budi": "fulfilled"})
+
+	c.post("/api/conversations", `{"channel":"shopee","buyer":"X","text":"nego dong"}`, 400)
+	c.post(say, `{"text":""}`, 400)
+	c.post("/api/conversations/999/messages", `{"text":"halo"}`, 404)
 }

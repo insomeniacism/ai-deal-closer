@@ -1,7 +1,8 @@
 // Package agent menjalankan alur keputusan lewat tool yang teraudit.
 //
-// Planner saat ini deterministik (mode replay demo). Planner LLM nantinya
-// memanggil Execute yang sama, sehingga mandat tetap ditegakkan oleh ledger.
+// Ada dua jalur. Alokasi antar-permintaan memakai planner deterministik.
+// Percakapan buyer dijalankan model bahasa lewat loop di loop.go. Keduanya
+// memakai ledger yang sama, sehingga mandat tetap ditegakkan di server.
 package agent
 
 import (
@@ -16,21 +17,33 @@ import (
 	"ai-deal-closer/internal/channel"
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/ledger"
+	"ai-deal-closer/internal/llm"
 )
 
+type Config struct {
+	TransferFee domain.Rupiah
+	// Quote menghitung biaya per unit; false bila kombinasinya tidak didukung.
+	Quote  func(channel string, pay domain.PaymentMethod) (domain.Costs, bool)
+	Model  llm.Model
+	Notify func(Trace) // dipanggil untuk setiap jejak audit
+}
+
 type Engine struct {
-	// mu membuat satu alur selesai sebelum alur lain mulai.
-	mu          sync.Mutex
-	db          *sql.DB
-	ledger      *ledger.Ledger
-	channels    map[string]channel.Adapter
-	transferFee domain.Rupiah
-	tools       map[string]tool
-	notify      func(Trace)
+	// mu membuat satu aksi atau tool selesai sebelum yang lain mulai. Tidak
+	// dipegang saat menunggu model. Urutan kunci: convLocks, lalu mu.
+	mu        sync.Mutex
+	convLocks sync.Map // ID percakapan -> *sync.Mutex
+	cfg       Config
+	model     llm.Model
+	db        *sql.DB
+	ledger    *ledger.Ledger
+	channels  map[string]channel.Adapter
+	tools     map[string]tool
 }
 
 type Trace struct {
 	ID         int64           `json:"id"`
+	RunID      int64           `json:"run_id,omitempty"`
 	Actor      string          `json:"actor"`
 	Tool       string          `json:"tool"`
 	Args       json.RawMessage `json:"args"`
@@ -42,9 +55,8 @@ type Trace struct {
 
 type tool func(context.Context, json.RawMessage) (any, error)
 
-// New membuat engine. notify dipanggil untuk setiap jejak audit.
-func New(db *sql.DB, l *ledger.Ledger, transferFee domain.Rupiah, notify func(Trace), chs ...channel.Adapter) *Engine {
-	e := &Engine{db: db, ledger: l, channels: map[string]channel.Adapter{}, transferFee: transferFee, notify: notify}
+func New(db *sql.DB, l *ledger.Ledger, cfg Config, chs ...channel.Adapter) *Engine {
+	e := &Engine{db: db, ledger: l, channels: map[string]channel.Adapter{}, cfg: cfg, model: cfg.Model}
 	for _, c := range chs {
 		e.channels[c.Name()] = c
 	}
@@ -93,18 +105,19 @@ func (e *Engine) record(ctx context.Context, actor, name string, args, res any, 
 		return err
 	}
 	t := Trace{Actor: actor, Tool: name, Args: a, Result: r, DurationUS: took.Microseconds(), CreatedAt: time.Now().UnixMilli()}
+	t.RunID, _ = ctx.Value(runKey{}).(int64)
 	if callErr != nil {
 		t.Error = callErr.Error()
 	}
-	out, err := e.db.ExecContext(ctx, `INSERT INTO audit_traces (actor, tool, args, result, error, duration_us, created_at)
-		VALUES (?,?,?,?,?,?,?)`, t.Actor, t.Tool, string(a), string(r), t.Error, t.DurationUS, t.CreatedAt)
+	out, err := e.db.ExecContext(ctx, `INSERT INTO audit_traces (run_id, actor, tool, args, result, error, duration_us, created_at)
+		VALUES (nullif(?, 0),?,?,?,?,?,?,?)`, t.RunID, t.Actor, t.Tool, string(a), string(r), t.Error, t.DurationUS, t.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("mencatat audit: %w", err)
 	}
 	if t.ID, err = out.LastInsertId(); err != nil {
 		return err
 	}
-	e.notify(t)
+	e.cfg.Notify(t)
 	return nil
 }
 
@@ -175,13 +188,19 @@ func (e *Engine) run(ctx context.Context, skuID int64) error {
 		}
 		waitlisted := false
 		for _, d := range ds {
-			if string(d.Outcome) == d.Demand.Status {
-				continue // sudah ditindaklanjuti pada putaran sebelumnya
+			if string(d.Outcome) == d.Demand.Status || d.Demand.ConversationID != 0 {
+				continue // sudah ditindaklanjuti, atau ditangani agen percakapan
 			}
 			switch d.Outcome {
 			case ledger.NeedsApproval:
-				if _, err := call[domain.Offer](ctx, e, "counteroffer", demandArg{d.Demand.ID}); err != nil {
+				ch, err := e.channel(d.Demand.Channel)
+				if err != nil {
 					return err
+				}
+				if ch.Policy().DirectNegotiation {
+					if _, err := call[domain.Offer](ctx, e, "counteroffer", demandArg{d.Demand.ID}); err != nil {
+						return err
+					}
 				}
 				if _, err := call[int64](ctx, e, "request_approval", approvalArg{d.Demand.ID, d.Reason}); err != nil {
 					return err

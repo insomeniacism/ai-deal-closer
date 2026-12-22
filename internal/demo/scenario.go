@@ -17,11 +17,16 @@ const (
 	TransferFee = domain.Rupiah(5_000)
 )
 
-// Mandate: MinPrice memakai contoh di catatan vault tim (harga minimum owner Rp450.000).
-var Mandate = domain.Mandate{MinPrice: 450_000, MinContribution: 70_000, ReservationTTL: 15 * time.Minute}
+// Mandate memakai contoh di catatan vault tim: harga normal Rp500.000 dan
+// harga minimum owner Rp450.000.
+var Mandate = domain.Mandate{ListPrice: 500_000, MinPrice: 450_000, MinContribution: 70_000, ReservationTTL: 15 * time.Minute}
 
 // Channels adalah kanal simulator pada demo.
 var Channels = []string{"whatsapp", "shopify", "shopee", "tokopedia"}
+
+// DirectChannel melaporkan apakah seller boleh bernegosiasi dan menagih
+// langsung di kanal ini. Marketplace dan Shopify memakai checkout kanalnya.
+func DirectChannel(name string) bool { return name == "whatsapp" }
 
 // QuoteCosts mengembalikan biaya per unit untuk kanal dan metode pembayaran.
 // ok bernilai false bila kombinasinya tidak didukung.
@@ -76,8 +81,8 @@ func Reset(ctx context.Context, db *sql.DB) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"audit_traces", "orders", "approvals", "promises", "allocations",
-		"cost_components", "demands", "channel_mappings", "mandates", "skus"} {
+	for _, t := range []string{"audit_traces", "messages", "agent_runs", "orders", "offers", "approvals", "promises", "allocations",
+		"cost_components", "demands", "conversations", "channel_mappings", "mandates", "skus"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+t); err != nil {
 			return 0, err
 		}
@@ -114,8 +119,8 @@ func seedSKU(ctx context.Context, tx *sql.Tx) (int64, error) {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO mandates
-		(sku_id, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval) VALUES (?,?,?,?,?)`,
-		id, Mandate.MinPrice, Mandate.MinContribution, Mandate.ReservationTTL.Milliseconds(), Mandate.CODNeedsApproval); err != nil {
+		(sku_id, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval) VALUES (?,?,?,?,?,?)`,
+		id, Mandate.ListPrice, Mandate.MinPrice, Mandate.MinContribution, Mandate.ReservationTTL.Milliseconds(), Mandate.CODNeedsApproval); err != nil {
 		return 0, err
 	}
 	for _, ch := range Channels {

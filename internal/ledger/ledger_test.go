@@ -105,7 +105,7 @@ func TestSkenarioEmas(t *testing.T) {
 
 	// COD pindah ke transfer: peringkat teratas, tetapi janji aktif tidak digeser.
 	costs := demo.Demands(e.sku)[3].Costs.ToTransfer(demo.TransferFee)
-	e.ok(e.ChangeTerms(ctx, cod, 510_000, domain.PaymentTransfer, costs))
+	e.ok(e.ChangeTerms(ctx, cod, 1, 510_000, domain.PaymentTransfer, costs))
 	d := e.allocate()[cod]
 	if d.Rank != 1 || d.Evaluation.Contribution != 122_000 || d.Outcome != ledger.Waitlisted {
 		t.Fatalf("setelah pindah transfer: %+v", d)
@@ -186,13 +186,13 @@ func TestMandatDitegakkanDanApprovalTerikatSyarat(t *testing.T) {
 	e.is(e.DecideApproval(ctx, approval, false, ""), ledger.ErrInvalidState)
 
 	// Approval untuk 510rb tidak boleh dipakai setelah harga diturunkan.
-	e.ok(e.ChangeTerms(ctx, id, 505_000, offer.Payment, offer.Costs))
+	e.ok(e.ChangeTerms(ctx, id, 1, 505_000, offer.Payment, offer.Costs))
 	_, err = e.Reserve(ctx, id)
 	e.is(err, ledger.ErrOutsideMandate)
-	e.ok(e.ChangeTerms(ctx, id, 510_000, offer.Payment, offer.Costs))
+	e.ok(e.ChangeTerms(ctx, id, 1, 510_000, offer.Payment, offer.Costs))
 	_, err = e.Reserve(ctx, id)
 	e.ok(err)
-	e.is(e.ChangeTerms(ctx, id, 600_000, offer.Payment, offer.Costs), ledger.ErrInvalidState)
+	e.is(e.ChangeTerms(ctx, id, 1, 600_000, offer.Payment, offer.Costs), ledger.ErrInvalidState)
 
 	rejected := e.add(offer)
 	approval, err = e.RequestApproval(ctx, rejected, "")
@@ -208,4 +208,38 @@ func TestBiayaNegatifDitolak(t *testing.T) {
 	d.Costs.Promo = -50_000
 	_, err := e.AddDemand(t.Context(), d)
 	e.is(err, ledger.ErrInvalidInput)
+}
+
+func TestPesananMarketplaceFinal(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	_, err := e.db.Exec(`UPDATE skus SET physical_stock = 3, safety_stock = 1`)
+	e.ok(err)
+	ids := e.scenario()
+	e.allocate() // WA dan Shopify memegang 2 unit
+	order := demo.Demands(e.sku)[2]
+	order.Price = 300_000 // di bawah mandat pun tetap komitmen
+
+	first, err := e.CommitOrder(ctx, order, "SH-1")
+	e.ok(err)
+	again, err := e.CommitOrder(ctx, order, "SH-1")
+	e.ok(err)
+	if first.Status != "fulfilled" || again != first {
+		t.Fatalf("pesanan final %+v, ulang %+v", first, again)
+	}
+	e.stock(2, 0) // memakai safety stock, janji WA dan Shopify utuh
+
+	second, err := e.CommitOrder(ctx, order, "SH-2")
+	e.ok(err)
+	if second.Status != "conflict" {
+		t.Fatalf("pesanan tanpa stok: %+v", second)
+	}
+	e.stock(2, 0)
+	for _, id := range ids[:2] {
+		var s string
+		e.ok(e.db.QueryRow(`SELECT status FROM demands WHERE id = ?`, id).Scan(&s))
+		if s != "reserved" {
+			t.Errorf("janji %d menjadi %s", id, s)
+		}
+	}
 }

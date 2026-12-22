@@ -22,6 +22,7 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 │   ├── domain/         # SKU, mandat owner, formula kontribusi bersih
 │   ├── ledger/         # Stock ledger & promise ledger transaksional (anti-oversell)
 │   ├── agent/          # Agent loop, tool registry/executor, approval pause/resume, trace
+│   ├── llm/            # Kontrak model bahasa (tanpa provider)
 │   ├── channel/        # Kontrak ChannelAdapter & simulator kanal (WA, Shopee, Tokopedia/TikTok, Shopify)
 │   ├── store/          # Migrasi & query SQLite WAL
 │   └── api/            # REST API & SSE stream untuk dashboard
@@ -58,10 +59,23 @@ curl -X POST http://localhost:8080/api/demo/run
 | `POST /api/demands` | Permintaan buyer dari simulator: `channel`, `buyer`, `qty`, `price`, `payment` |
 | `POST /api/demands/{id}/accept-offer` | Buyer menerima tawaran balik agen |
 | `POST /api/approvals/{id}` | Keputusan owner: `approve`, `note` |
-| `POST /pay/{token}` | Simulasi pembayaran sandbox |
+| `POST /api/conversations` | Buka chat buyer (kanal langsung saja): `channel`, `buyer`, `text` |
+| `POST /api/conversations/{id}/messages` | Pesan buyer berikutnya: `text` |
+| `POST /pay/{token}` | Simulasi pembayaran lewat tautan sendiri (WhatsApp/toko sendiri) |
+| `POST /api/simulator/orders/{id}/pay` | Simulasi pembayaran di checkout marketplace |
+| `POST /api/webhooks/orders` | Pesanan final marketplace (bertanda tangan): `channel`, `order_id`, `external_sku`, `buyer`, `qty`, `price` |
 | `POST /api/webhooks/payment` | Webhook: `token`, `ref`, `amount`; header `X-Signature` = hex HMAC-SHA256 body |
 
-Planner agen saat ini deterministik; LLM belum terpasang. Semua kanal adalah simulator.
+Semua kanal adalah simulator.
+
+### Agen
+
+- **Alokasi antar-permintaan** (`internal/agent/agent.go`) deterministik.
+- **Percakapan buyer** (`internal/agent/loop.go`) dijalankan model lewat tool, maksimal 12 langkah per run. Run disimpan tiap langkah, berhenti saat butuh approval owner, dan bisa diteruskan setelah restart.
+- **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
+- **Model:** LLM belum terpasang. Saat ini memakai `agent.Rules`, negosiator berbasis aturan dengan kontrak `llm.Model` yang sama.
+
+Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
 
 Menjalankan test:
 

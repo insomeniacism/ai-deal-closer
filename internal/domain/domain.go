@@ -58,6 +58,7 @@ func Contribution(price, cogs Rupiah, c Costs) Rupiah {
 
 // Mandate adalah batas wewenang agen untuk satu SKU.
 type Mandate struct {
+	ListPrice        Rupiah // harga normal, titik awal negosiasi
 	MinPrice         Rupiah
 	MinContribution  Rupiah
 	ReservationTTL   time.Duration
@@ -84,6 +85,8 @@ type Demand struct {
 	Costs     Costs         `json:"costs"` // per unit
 	Status    string        `json:"status"`
 	CreatedAt time.Time     `json:"created_at"`
+	// ConversationID bernilai 0 bila permintaan tidak berasal dari chat.
+	ConversationID int64 `json:"conversation_id,omitempty"`
 }
 
 // Offer adalah tawaran balik yang dijamin memenuhi mandat.
@@ -92,16 +95,28 @@ type Offer struct {
 	Payment      PaymentMethod `json:"payment"`
 	Costs        Costs         `json:"costs"`
 	Contribution Rupiah        `json:"contribution"`
+	Final        bool          `json:"final"` // sudah di batas terendah mandat
 }
 
 // Counter menyusun tawaran balik: COD diminta pindah ke transfer, dan harga
-// hanya dinaikkan bila syarat barunya masih di bawah mandat.
-func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah) Offer {
+// hanya dinaikkan bila syarat barunya masih di bawah mandat. Tawaran pertama
+// (round 0) berada di tengah harga normal dan batas mandat, supaya batas
+// terendah tidak langsung terbuka; tawaran berikutnya tepat di batas mandat.
+func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Offer {
 	o := Offer{Payment: d.Payment, Costs: d.Costs}
 	if d.Payment == PaymentCOD {
 		o.Payment, o.Costs = PaymentTransfer, d.Costs.ToTransfer(transferFee)
 	}
-	o.Price = max(d.Price, m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
+	floor := max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
+	switch {
+	case d.Price >= floor:
+		o.Price = d.Price
+	case round == 0 && m.ListPrice > floor:
+		o.Price = (floor + (m.ListPrice-floor)/2 + 999) / 1000 * 1000
+	default:
+		o.Price = floor
+	}
+	o.Final = o.Price <= floor
 	o.Contribution = Contribution(o.Price, cogs, o.Costs)
 	return o
 }

@@ -18,8 +18,34 @@ CREATE TABLE orders (
     paid_at       INTEGER
 ) STRICT;
 
+CREATE TABLE agent_runs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+    model           TEXT    NOT NULL,
+    status          TEXT    NOT NULL DEFAULT 'running' CHECK (status IN
+        ('running', 'waiting_approval', 'done', 'failed', 'superseded')),
+    steps           INTEGER NOT NULL DEFAULT 0,
+    transcript      TEXT    NOT NULL, -- JSON []llm.Message
+    approval_id     INTEGER REFERENCES approvals(id),
+    pending_call    TEXT    NOT NULL DEFAULT '', -- ID panggilan yang menunggu approval
+    error           TEXT    NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE messages (
+    id              INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+    sender          TEXT    NOT NULL CHECK (sender IN ('buyer', 'agent', 'system')),
+    text            TEXT    NOT NULL,
+    order_id        INTEGER UNIQUE REFERENCES orders(id), -- pesan tautan bayar, sekali per order
+    created_at      INTEGER NOT NULL
+) STRICT;
+CREATE INDEX messages_conversation ON messages(conversation_id, id);
+
 CREATE TABLE audit_traces (
     id          INTEGER PRIMARY KEY,
+    run_id      INTEGER REFERENCES agent_runs(id),
     actor       TEXT    NOT NULL,
     tool        TEXT    NOT NULL,
     args        TEXT    NOT NULL,

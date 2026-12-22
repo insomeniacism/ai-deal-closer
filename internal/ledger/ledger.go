@@ -1,7 +1,9 @@
 // Package ledger adalah satu-satunya pintu untuk menjanjikan stok. Mandat owner
 // dan batas stok ditegakkan di sini, di dalam transaksi, apa pun usulan LLM.
 //
-// Invarian: jumlah janji aktif <= stok fisik - safety stock.
+// Invarian: janji baru hanya dibuat bila jumlah janji aktif tetap <= stok fisik
+// - safety stock. Pesanan marketplace yang sudah final boleh memakai safety
+// stock, tetapi jumlah janji aktif tidak pernah melebihi stok fisik.
 package ledger
 
 import (
@@ -78,8 +80,9 @@ func (l *Ledger) AddDemand(ctx context.Context, d domain.Demand) (id int64, err 
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO demands (sku_id, channel, buyer, qty, price, payment, created_at) VALUES (?,?,?,?,?,?,?)`,
-			d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, l.now().UnixMilli())
+			`INSERT INTO demands (sku_id, channel, buyer, qty, price, payment, conversation_id, created_at)
+			VALUES (?,?,?,?,?,?,nullif(?, 0),?)`,
+			d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, d.ConversationID, l.now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -92,23 +95,30 @@ func (l *Ledger) AddDemand(ctx context.Context, d domain.Demand) (id int64, err 
 }
 
 // ChangeTerms mengubah syarat deal (mis. COD ke transfer). Janji yang masih
-// aktif tidak boleh diubah. Approval lama yang belum diputus menjadi usang.
-func (l *Ledger) ChangeTerms(ctx context.Context, demandID int64, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error {
-	if err := validTerms(1, price, pay, c); err != nil {
+// aktif tidak boleh diubah. Tawaran balik dan approval yang belum diputus
+// menjadi usang.
+func (l *Ledger) ChangeTerms(ctx context.Context, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error {
+	return l.tx(ctx, func(tx *sql.Tx) error { return l.changeTerms(ctx, tx, demandID, qty, price, pay, c) })
+}
+
+func (l *Ledger) changeTerms(ctx context.Context, tx *sql.Tx, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error {
+	if err := validTerms(qty, price, pay, c); err != nil {
 		return err
 	}
-	return l.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE demands SET price = ?, payment = ?, status = 'new'
-			WHERE id = ? AND status IN ('new', 'waitlisted', 'needs_approval')`, price, pay, demandID)
-		if err := mustAffect(res, err); err != nil {
+	res, err := tx.ExecContext(ctx, `UPDATE demands SET qty = ?, price = ?, payment = ?, status = 'new'
+		WHERE id = ? AND status IN ('new', 'waitlisted', 'needs_approval')`, qty, price, pay, demandID)
+	if err := mustAffect(res, err); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND status = 'pending'`,
+		`UPDATE offers SET status = 'superseded' WHERE demand_id = ? AND status = 'open'`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, demandID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND status = 'pending'`, demandID); err != nil {
-			return err
-		}
-		return saveCosts(ctx, tx, demandID, c)
-	})
+	}
+	return saveCosts(ctx, tx, demandID, c)
 }
 
 // Allocate memeringkat semua permintaan yang belum terkomitmen untuk satu SKU,
@@ -358,6 +368,9 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 		if err != nil {
 			return err
 		}
+		if domain.Evaluate(d, s.cogs, s.mandate).WithinMandate() {
+			return fmt.Errorf("%w: syarat sudah sesuai mandat", ErrInvalidState)
+		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND status = 'pending'`, d.ID); err != nil {
 			return err
@@ -427,9 +440,9 @@ type sku struct {
 func loadSKU(ctx context.Context, tx *sql.Tx, id int64) (sku, error) {
 	s := sku{id: id}
 	var ttl int64
-	err := tx.QueryRowContext(ctx, `SELECT s.cogs, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
+	err := tx.QueryRowContext(ctx, `SELECT s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
 		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ?`, id).
-		Scan(&s.cogs, &s.mandate.MinPrice, &s.mandate.MinContribution, &ttl, &s.mandate.CODNeedsApproval)
+		Scan(&s.cogs, &s.mandate.ListPrice, &s.mandate.MinPrice, &s.mandate.MinContribution, &ttl, &s.mandate.CODNeedsApproval)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, fmt.Errorf("%w: SKU %d atau mandatnya", ErrNotFound, id)
 	}
@@ -438,7 +451,7 @@ func loadSKU(ctx context.Context, tx *sql.Tx, id int64) (sku, error) {
 }
 
 func loadDemands(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]domain.Demand, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at,
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at, coalesce(d.conversation_id, 0),
 		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
 		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE `+where, args...)
 	if err != nil {
@@ -450,7 +463,7 @@ func loadDemands(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]
 		var d domain.Demand
 		var created int64
 		c := &d.Costs
-		if err := rows.Scan(&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &created,
+		if err := rows.Scan(&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &created, &d.ConversationID,
 			&c.ChannelFee, &c.PaymentFee, &c.ShippingSubsidy, &c.Promo, &c.Packing, &c.ExpectedLoss); err != nil {
 			return nil, err
 		}

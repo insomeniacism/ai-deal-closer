@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"ai-deal-closer/internal/channel"
 	"ai-deal-closer/internal/domain"
@@ -28,8 +29,9 @@ type approvalArg struct {
 }
 
 type PaymentLink struct {
-	Order ledger.Order `json:"order"`
-	URL   string       `json:"url"`
+	Order  ledger.Order `json:"order"`
+	URL    string       `json:"url,omitempty"`
+	PayVia string       `json:"pay_via"` // link, atau channel_checkout untuk marketplace
 }
 
 type SyncResult struct {
@@ -68,45 +70,46 @@ func (e *Engine) requestApproval(ctx context.Context, a approvalArg) (int64, err
 }
 
 func (e *Engine) counteroffer(ctx context.Context, a demandArg) (domain.Offer, error) {
-	d, o, err := e.offer(ctx, a.DemandID)
+	d, _, _, err := e.ledger.Demand(ctx, a.DemandID)
 	if err != nil {
-		return o, err
+		return domain.Offer{}, err
 	}
 	ch, err := e.channel(d.Channel)
 	if err != nil {
-		return o, err
+		return domain.Offer{}, err
 	}
-	return o, ch.SendBuyerMessage(ctx, d.Buyer, fmt.Sprintf("Bisa kami proses di harga Rp%d dengan pembayaran %s.", o.Price, o.Payment))
-}
-
-// AcceptOffer menerapkan tawaran balik yang disetujui buyer. Tawaran dihitung
-// ulang di server, jadi buyer tidak bisa mengirim syaratnya sendiri.
-func (e *Engine) AcceptOffer(ctx context.Context, demandID int64) (domain.Offer, error) {
-	d, o, err := e.offer(ctx, demandID)
+	if !ch.Policy().DirectNegotiation {
+		return domain.Offer{}, fmt.Errorf("%w: nego langsung tidak diizinkan di %s", ledger.ErrInvalidState, d.Channel)
+	}
+	o, err := e.ledger.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
 	if err != nil {
 		return o, err
 	}
-	if d.Status != string(ledger.NeedsApproval) {
-		return o, fmt.Errorf("%w: tidak ada tawaran yang menunggu", ledger.ErrInvalidState)
-	}
-	return o, e.ledger.ChangeTerms(ctx, demandID, o.Price, o.Payment, o.Costs)
+	return o, ch.SendBuyerMessage(ctx, d.Buyer, fmt.Sprintf("Bisa kami proses di harga %s dengan pembayaran %s.", o.Price, o.Payment))
 }
 
-func (e *Engine) offer(ctx context.Context, demandID int64) (domain.Demand, domain.Offer, error) {
-	d, cogs, m, err := e.ledger.Demand(ctx, demandID)
+// DirectPayment melaporkan apakah order dibayar lewat tautan kita sendiri,
+// bukan lewat checkout kanal.
+func (e *Engine) DirectPayment(ctx context.Context, promiseID int64) (bool, error) {
+	ch, _, err := e.promiseChannel(ctx, promiseID)
 	if err != nil {
-		return d, domain.Offer{}, err
+		return false, err
 	}
-	return d, domain.Counter(d, cogs, m, e.transferFee), nil
+	return ch.Policy().DirectPayment, nil
+}
+
+func (e *Engine) promiseChannel(ctx context.Context, promiseID int64) (ch channel.Adapter, convID int64, err error) {
+	var name string
+	if err := e.db.QueryRowContext(ctx, `SELECT d.channel, coalesce(d.conversation_id, 0) FROM promises p
+		JOIN demands d ON d.id = p.demand_id WHERE p.id = ?`, promiseID).Scan(&name, &convID); err != nil {
+		return nil, 0, err
+	}
+	ch, err = e.channel(name)
+	return ch, convID, err
 }
 
 func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLink, error) {
-	var name string
-	if err := e.db.QueryRowContext(ctx, `SELECT d.channel FROM promises p JOIN demands d ON d.id = p.demand_id
-		WHERE p.id = ?`, a.PromiseID).Scan(&name); err != nil {
-		return PaymentLink{}, err
-	}
-	ch, err := e.channel(name)
+	ch, convID, err := e.promiseChannel(ctx, a.PromiseID)
 	if err != nil {
 		return PaymentLink{}, err
 	}
@@ -114,8 +117,20 @@ func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLi
 	if err != nil {
 		return PaymentLink{}, err
 	}
-	url, err := ch.CreateCheckout(ctx, o.Token)
-	return PaymentLink{Order: o, URL: url}, err
+	l := PaymentLink{Order: o, PayVia: "link"}
+	if l.URL, err = ch.CreateCheckout(ctx, o.Token); err != nil {
+		return l, err
+	}
+	if l.URL == "" {
+		l.PayVia = "channel_checkout"
+	}
+	if convID != 0 && l.URL != "" {
+		// Tautan ditulis server, bukan model, dan hanya sekali per order.
+		_, err = e.db.ExecContext(ctx, `INSERT INTO messages (conversation_id, sender, text, order_id, created_at)
+			VALUES (?, 'system', ?, ?, ?) ON CONFLICT (order_id) DO NOTHING`,
+			convID, fmt.Sprintf("Stok sudah direservasi. Total %s, bayar di %s", o.Amount, l.URL), o.ID, time.Now().UnixMilli())
+	}
+	return l, err
 }
 
 func (e *Engine) syncChannelStock(ctx context.Context, a skuArg) (SyncResult, error) {

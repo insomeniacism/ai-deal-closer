@@ -1,0 +1,285 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"time"
+
+	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/ledger"
+	"ai-deal-closer/internal/llm"
+)
+
+// Tool percakapan terikat pada satu buyer. Model tidak bisa memilih permintaan
+// lain, dan hasilnya tidak memuat HPP, margin, atau batas mandat.
+
+const noArgs = `{"type":"object","properties":{},"additionalProperties":false}`
+
+var buyerToolDefs = []llm.ToolDef{
+	{Name: "get_deal_context", Description: "Produk, harga normal, stok tersedia, dan status deal buyer ini.", Parameters: json.RawMessage(noArgs)},
+	{Name: "submit_offer", Description: "Catat permintaan buyer (jumlah, harga per unit, metode bayar) dan periksa terhadap mandat owner.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{` +
+			`"qty":{"type":"integer","minimum":1},` +
+			`"price":{"type":"integer","description":"Harga per unit dalam rupiah utuh, mis. 470000"},` +
+			`"payment":{"type":"string","enum":["transfer","cod"]}},` +
+			`"required":["qty","price","payment"],"additionalProperties":false}`)},
+	{Name: "counteroffer", Description: "Buat tawaran balik yang sesuai mandat. Harga dan syaratnya ditentukan server.", Parameters: json.RawMessage(noArgs)},
+	{Name: "accept_offer", Description: "Terapkan tawaran balik terbuka setelah buyer menyetujuinya.", Parameters: json.RawMessage(noArgs)},
+	{Name: "request_approval", Description: "Minta persetujuan owner untuk syarat di luar mandat. Percakapan berhenti sampai owner menjawab.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"reason":{"type":"string","description":"Alasan singkat untuk owner"}},` +
+			`"required":["reason"],"additionalProperties":false}`)},
+	{Name: "reserve_stock", Description: "Minta alokasi stok. Hasil: reserved atau waitlisted.", Parameters: json.RawMessage(noArgs)},
+	{Name: "create_payment_link", Description: "Buat tautan bayar untuk stok yang sudah direservasi. Sistem mengirimnya ke buyer.", Parameters: json.RawMessage(noArgs)},
+}
+
+type dealView struct {
+	Product   string        `json:"product"`
+	ListPrice domain.Rupiah `json:"list_price"`
+	Available int           `json:"available"`
+	Deal      *deal         `json:"deal,omitempty"`
+	OpenOffer *offerView    `json:"open_offer,omitempty"`
+}
+
+type deal struct {
+	Qty     int                  `json:"qty"`
+	Price   domain.Rupiah        `json:"price"`
+	Payment domain.PaymentMethod `json:"payment"`
+	Status  string               `json:"status"`
+}
+
+type offerView struct {
+	Price   domain.Rupiah        `json:"price"`
+	Payment domain.PaymentMethod `json:"payment"`
+	Final   bool                 `json:"final"`
+}
+
+type offerCheck struct {
+	WithinMandate  bool `json:"within_mandate"`
+	FinalOfferMade bool `json:"final_offer_made"` // tawaran terendah sudah pernah dikirim
+}
+
+// callBuyerTool menjalankan satu panggilan model. approvalID tidak nol berarti
+// percakapan harus menunggu owner. Error yang dikembalikan hanya kegagalan
+// sistem; kesalahan argumen atau aturan bisnis menjadi hasil tool untuk model.
+func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Call) (m llm.Message, approvalID int64, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	start := time.Now()
+	v, terr := e.buyerTool(ctx, c, call)
+	if id, ok := v.(approvalWait); ok && terr == nil {
+		approvalID = int64(id)
+	}
+	if err := e.record(ctx, "agent", "chat:"+call.Name, call.Args, v, terr, time.Since(start)); err != nil {
+		return m, 0, err
+	}
+	if terr != nil && !isRuleError(terr) {
+		log.Printf("tool %s: %v", call.Name, terr)
+		terr = errors.New("gangguan sistem, coba lagi atau teruskan ke admin")
+	}
+	m, err = toolResult(call, v, terr)
+	return m, approvalID, err
+}
+
+type approvalWait int64
+
+var errArgs = errors.New("argumen tool tidak valid")
+
+func isRuleError(err error) bool {
+	for _, t := range []error{errArgs, ledger.ErrInvalidInput, ledger.ErrInvalidState, ledger.ErrInsufficientStock, ledger.ErrOutsideMandate} {
+		if errors.Is(err, t) {
+			return true
+		}
+	}
+	return false
+}
+
+func decodeArgs(raw json.RawMessage, v any) error {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		raw = json.RawMessage(`{}`)
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return fmt.Errorf("%w: %v", errArgs, err)
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return fmt.Errorf("%w: ada data berlebih", errArgs)
+	}
+	return nil
+}
+
+func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (any, error) {
+	var in struct {
+		Qty     int                  `json:"qty"`
+		Price   domain.Rupiah        `json:"price"`
+		Payment domain.PaymentMethod `json:"payment"`
+	}
+	var why struct {
+		Reason string `json:"reason"`
+	}
+	var target any = &struct{}{}
+	switch tc.Name {
+	case "submit_offer":
+		target = &in
+	case "request_approval":
+		target = &why
+	case "get_deal_context", "counteroffer", "accept_offer", "reserve_stock", "create_payment_link":
+	default:
+		return nil, fmt.Errorf("%w: tool %q tidak ada", errArgs, tc.Name)
+	}
+	if err := decodeArgs(tc.Args, target); err != nil {
+		return nil, err
+	}
+	if tc.Name == "get_deal_context" {
+		return e.dealContext(ctx, c)
+	}
+	d, err := e.currentDemand(ctx, c.id)
+	if err != nil {
+		return nil, err
+	}
+	if tc.Name == "submit_offer" {
+		return e.submitOffer(ctx, c, d, in.Qty, in.Price, in.Payment)
+	}
+	if d == nil {
+		return nil, fmt.Errorf("%w: belum ada permintaan, gunakan submit_offer dulu", ledger.ErrInvalidState)
+	}
+	switch tc.Name {
+	case "counteroffer":
+		o, err := e.ledger.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
+		return offerView{o.Price, o.Payment, o.Final}, err
+	case "accept_offer":
+		o, err := e.ledger.AcceptOffer(ctx, d.ID)
+		return offerView{o.Price, o.Payment, o.Final}, err
+	case "request_approval":
+		if r := []rune(why.Reason); len(r) > 500 {
+			why.Reason = string(r[:500])
+		}
+		id, err := call[int64](ctx, e, "request_approval", approvalArg{d.ID, why.Reason})
+		return approvalWait(id), err
+	case "reserve_stock":
+		return e.reserveForChat(ctx, c, d)
+	default: // create_payment_link
+		return e.linkForChat(ctx, d)
+	}
+}
+
+func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Demand, qty int, price domain.Rupiah, pay domain.PaymentMethod) (any, error) {
+	costs, ok := e.cfg.Quote(c.channel, pay)
+	if !ok || qty < 1 || qty > 1_000 || price > 1_000_000_000 {
+		return nil, fmt.Errorf("%w: jumlah, harga, atau metode bayar tidak didukung", ledger.ErrInvalidInput)
+	}
+	var id int64
+	switch {
+	case d != nil && d.Status == "reserved":
+		return nil, fmt.Errorf("%w: stok sudah direservasi dengan syarat lama", ledger.ErrInvalidState)
+	case d != nil && (d.Status == "new" || d.Status == "waitlisted" || d.Status == "needs_approval"):
+		id = d.ID
+		if d.Qty != qty || d.Price != price || d.Payment != pay {
+			if err := e.ledger.ChangeTerms(ctx, id, qty, price, pay, costs); err != nil {
+				return nil, err
+			}
+		}
+	default: // belum ada, atau deal sebelumnya sudah selesai
+		var err error
+		id, err = e.ledger.AddDemand(ctx, domain.Demand{SKUID: c.skuID, Channel: c.channel, Buyer: c.buyer,
+			Qty: qty, Price: price, Payment: pay, Costs: costs, ConversationID: c.id})
+		if err != nil {
+			return nil, err
+		}
+	}
+	ev, err := call[domain.Evaluation](ctx, e, "evaluate_demand", demandArg{id})
+	if err != nil {
+		return nil, err
+	}
+	made, err := e.ledger.FinalOfferMade(ctx, id)
+	return offerCheck{WithinMandate: ev.WithinMandate(), FinalOfferMade: made}, err
+}
+
+type reservation struct {
+	Status string `json:"status"`
+}
+
+// reserveForChat memakai alokasi berperingkat yang sama dengan kanal lain, jadi
+// chat tidak bisa menyerobot permintaan yang lebih sehat.
+func (e *Engine) reserveForChat(ctx context.Context, c conversation, d *domain.Demand) (any, error) {
+	if d.Status == "reserved" {
+		return reservation{"reserved"}, nil
+	}
+	ds, err := call[[]ledger.Decision](ctx, e, "allocate_stock", skuArg{c.skuID})
+	if err != nil {
+		return nil, err
+	}
+	res := reservation{}
+	for _, dec := range ds {
+		if dec.Demand.ID == d.ID {
+			res.Status = string(dec.Outcome)
+		}
+	}
+	if err := e.settle(ctx, c.skuID); err != nil {
+		return nil, err
+	}
+	switch res.Status {
+	case "":
+		return nil, fmt.Errorf("%w: deal ini berstatus %s", ledger.ErrInvalidState, d.Status)
+	case string(ledger.NeedsApproval):
+		return nil, ledger.ErrOutsideMandate
+	}
+	return res, nil
+}
+
+func (e *Engine) linkForChat(ctx context.Context, d *domain.Demand) (any, error) {
+	var promise int64
+	err := e.db.QueryRowContext(ctx, `SELECT id FROM promises WHERE demand_id = ? AND status = 'active'`, d.ID).Scan(&promise)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: stok belum direservasi", ledger.ErrInvalidState)
+	}
+	if err != nil {
+		return nil, err
+	}
+	l, err := call[PaymentLink](ctx, e, "create_payment_link", promiseArg{promise})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"amount": l.Order.Amount, "sent_to_buyer": true}, nil
+}
+
+func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, err error) {
+	if err := e.db.QueryRowContext(ctx, `SELECT s.name, m.list_price FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ?`,
+		c.skuID).Scan(&v.Product, &v.ListPrice); err != nil {
+		return v, err
+	}
+	if v.Available, err = e.ledger.Available(ctx, c.skuID); err != nil {
+		return v, err
+	}
+	d, err := e.currentDemand(ctx, c.id)
+	if err != nil || d == nil {
+		return v, err
+	}
+	v.Deal = &deal{d.Qty, d.Price, d.Payment, d.Status}
+	o, err := e.ledger.OpenOffer(ctx, d.ID)
+	if errors.Is(err, ledger.ErrNotFound) {
+		return v, nil
+	}
+	v.OpenOffer = &offerView{o.Price, o.Payment, o.Final}
+	return v, err
+}
+
+// currentDemand adalah permintaan terbaru percakapan ini, atau nil.
+func (e *Engine) currentDemand(ctx context.Context, convID int64) (*domain.Demand, error) {
+	var id int64
+	err := e.db.QueryRowContext(ctx, `SELECT id FROM demands WHERE conversation_id = ? ORDER BY id DESC LIMIT 1`, convID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	d, _, _, err := e.ledger.Demand(ctx, id)
+	return &d, err
+}

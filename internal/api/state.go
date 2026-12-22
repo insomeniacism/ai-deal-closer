@@ -25,7 +25,7 @@ func (s *Server) state(ctx context.Context) (any, error) {
 	}
 	defer tx.Rollback()
 	for key, q := range map[string]string{
-		"skus": `SELECT s.*, m.min_price, m.min_contribution, m.reservation_ttl_ms,
+		"skus": `SELECT s.*, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms,
 			max(0, s.physical_stock - s.safety_stock - (SELECT coalesce(sum(qty), 0) FROM promises
 				WHERE sku_id = s.id AND status = 'active')) AS available
 			FROM skus s JOIN mandates m ON m.sku_id = s.id`,
@@ -33,11 +33,16 @@ func (s *Server) state(ctx context.Context) (any, error) {
 			- c.promo - c.packing - c.expected_loss AS contribution
 			FROM demands d JOIN skus s ON s.id = d.sku_id JOIN cost_components c ON c.demand_id = d.id
 			ORDER BY d.id DESC LIMIT 200`,
-		"promises":  `SELECT * FROM promises ORDER BY id DESC LIMIT 200`,
-		"approvals": `SELECT * FROM approvals ORDER BY id DESC LIMIT 200`,
-		"orders":    `SELECT o.*, p.demand_id FROM orders o JOIN promises p ON p.id = o.promise_id ORDER BY o.id DESC LIMIT 200`,
-		"channels":  `SELECT * FROM channel_mappings ORDER BY channel`,
-		"traces":    `SELECT * FROM audit_traces ORDER BY id DESC LIMIT 200`,
+		"promises":      `SELECT * FROM promises ORDER BY id DESC LIMIT 200`,
+		"approvals":     `SELECT * FROM approvals ORDER BY id DESC LIMIT 200`,
+		"orders":        `SELECT o.*, p.demand_id FROM orders o JOIN promises p ON p.id = o.promise_id ORDER BY o.id DESC LIMIT 200`,
+		"offers":        `SELECT id, demand_id, json(terms) AS terms, status, created_at FROM offers ORDER BY id DESC LIMIT 200`,
+		"conversations": `SELECT * FROM conversations ORDER BY id DESC LIMIT 200`,
+		"messages":      `SELECT * FROM messages ORDER BY id DESC LIMIT 500`,
+		"runs": `SELECT id, conversation_id, model, status, steps, approval_id, error, created_at, updated_at
+			FROM agent_runs ORDER BY id DESC LIMIT 200`,
+		"channels": `SELECT * FROM channel_mappings ORDER BY channel`,
+		"traces":   `SELECT * FROM audit_traces ORDER BY id DESC LIMIT 200`,
 	} {
 		if out[key], err = rowsToMaps(ctx, tx, q); err != nil {
 			return nil, err

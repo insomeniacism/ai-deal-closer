@@ -22,6 +22,7 @@ import (
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/ledger"
+	"ai-deal-closer/internal/llm"
 )
 
 type Server struct {
@@ -33,16 +34,22 @@ type Server struct {
 }
 
 // New merangkai ledger, simulator kanal, dan agen. now boleh nil.
-func New(ctx context.Context, db *sql.DB, webhookSecret []byte, now func() time.Time) (*Server, error) {
+func New(ctx context.Context, db *sql.DB, webhookSecret []byte, model llm.Model, now func() time.Time) (*Server, error) {
 	if len(webhookSecret) == 0 {
 		return nil, errors.New("webhook secret kosong")
 	}
 	s := &Server{db: db, ledger: ledger.New(db, now), secret: webhookSecret}
 	var chs []channel.Adapter
 	for _, name := range demo.Channels {
-		chs = append(chs, channel.NewSimulator(name))
+		chs = append(chs, channel.NewSimulator(name, channel.Policy{
+			DirectNegotiation: demo.DirectChannel(name), DirectPayment: demo.DirectChannel(name)}))
 	}
-	s.engine = agent.New(db, s.ledger, demo.TransferFee, func(t agent.Trace) { s.hub.send(t) }, chs...)
+	s.engine = agent.New(db, s.ledger, agent.Config{
+		TransferFee: demo.TransferFee,
+		Quote:       demo.QuoteCosts,
+		Model:       model,
+		Notify:      func(t agent.Trace) { s.hub.send(t) },
+	}, chs...)
 	if _, err := s.skuID(ctx); errors.Is(err, sql.ErrNoRows) {
 		if _, err := demo.Reset(ctx, db); err != nil {
 			return nil, err
@@ -66,6 +73,9 @@ func (s *Server) Tick(ctx context.Context) error {
 	return s.engine.Tick(ctx, id)
 }
 
+// Recover meneruskan percakapan agen yang terputus karena restart.
+func (s *Server) Recover(ctx context.Context) error { return s.engine.Recover(ctx) }
+
 // skuID: MVP hanya menangani satu SKU demo.
 func (s *Server) skuID(ctx context.Context) (id int64, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM skus ORDER BY id LIMIT 1`).Scan(&id)
@@ -86,6 +96,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/approvals/{id}", handle(s.decideApproval))
 	mux.HandleFunc("POST /api/webhooks/payment", handle(s.paymentWebhook))
 	mux.HandleFunc("POST /pay/{token}", handle(s.sandboxPay))
+	mux.HandleFunc("POST /api/webhooks/orders", handle(s.orderWebhook))
+	mux.HandleFunc("POST /api/simulator/orders/{id}/pay", handle(s.channelPay))
+	mux.HandleFunc("POST /api/conversations", handle(s.startConversation))
+	mux.HandleFunc("POST /api/conversations/{id}/messages", handle(s.say))
 	// Menolak POST lintas situs dari browser; webhook server tidak terpengaruh.
 	return http.NewCrossOriginProtection().Handler(mux)
 }
@@ -148,7 +162,7 @@ func (s *Server) acceptOffer(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return s.act(r, "buyer", "offer_accepted", map[string]any{"demand_id": id}, func(ctx context.Context, _ int64) (any, error) {
-		return s.engine.AcceptOffer(ctx, id)
+		return s.ledger.AcceptOffer(ctx, id)
 	})
 }
 
@@ -168,9 +182,17 @@ func (s *Server) decideApproval(r *http.Request) (any, error) {
 		return nil, fmt.Errorf("%w: approve wajib diisi", ledger.ErrInvalidInput)
 	}
 	args := map[string]any{"approval_id": id, "approve": *in.Approve, "note": in.Note}
-	return s.act(r, "owner", "approval_decided", args, func(ctx context.Context, _ int64) (any, error) {
+	if _, err := s.act(r, "owner", "approval_decided", args, func(ctx context.Context, _ int64) (any, error) {
 		return nil, s.ledger.DecideApproval(ctx, id, *in.Approve, in.Note)
-	})
+	}); err != nil {
+		return nil, err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.engine.ResumeApproval(ctx, id); err != nil {
+		// Keputusan owner sudah tersimpan; Recover akan mencoba lagi.
+		log.Printf("melanjutkan percakapan setelah approval %d: %v", id, err)
+	}
+	return s.state(ctx)
 }
 
 type payment struct {
@@ -182,28 +204,136 @@ type payment struct {
 // paymentWebhook menerima notifikasi bertanda tangan: header X-Signature berisi
 // hex HMAC-SHA256 dari body mentah.
 func (s *Server) paymentWebhook(r *http.Request) (any, error) {
+	var p payment
+	if err := s.readSigned(r, &p); err != nil {
+		return nil, err
+	}
+	return s.pay(r, p)
+}
+
+func (s *Server) readSigned(r *http.Request, v any) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sig, err := hex.DecodeString(r.Header.Get("X-Signature"))
 	mac := hmac.New(sha256.New, s.secret)
 	mac.Write(body)
 	if err != nil || !hmac.Equal(sig, mac.Sum(nil)) {
-		return nil, errSignature
+		return errSignature
 	}
-	var p payment
-	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("%w: %v", ledger.ErrInvalidInput, err)
+	if err := json.Unmarshal(body, v); err != nil {
+		return fmt.Errorf("%w: %v", ledger.ErrInvalidInput, err)
 	}
-	return s.pay(r, p)
+	return nil
+}
+
+// orderWebhook menerima pesanan yang sudah final di marketplace.
+func (s *Server) orderWebhook(r *http.Request) (any, error) {
+	var in struct {
+		Channel     string        `json:"channel"`
+		OrderID     string        `json:"order_id"`
+		ExternalSKU string        `json:"external_sku"`
+		Buyer       string        `json:"buyer"`
+		Qty         int           `json:"qty"`
+		Price       domain.Rupiah `json:"price"`
+	}
+	if err := s.readSigned(r, &in); err != nil {
+		return nil, err
+	}
+	costs, ok := demo.QuoteCosts(in.Channel, domain.PaymentChannel)
+	if !ok {
+		return nil, fmt.Errorf("%w: kanal %q tidak menerima checkout", ledger.ErrInvalidInput, in.Channel)
+	}
+	return s.act(r, "channel", "order_confirmed", in, func(ctx context.Context, _ int64) (any, error) {
+		var sku int64
+		err := s.db.QueryRowContext(ctx, `SELECT sku_id FROM channel_mappings WHERE channel = ? AND external_sku = ?`,
+			in.Channel, in.ExternalSKU).Scan(&sku)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: SKU kanal %q belum dipetakan", ledger.ErrNotFound, in.ExternalSKU)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return s.ledger.CommitOrder(ctx, domain.Demand{SKUID: sku, Channel: in.Channel, Buyer: in.Buyer,
+			Qty: in.Qty, Price: in.Price, Payment: domain.PaymentChannel, Costs: costs}, in.OrderID)
+	})
+}
+
+// channelPay mensimulasikan buyer membayar lewat checkout marketplace.
+func (s *Server) channelPay(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var token string
+	err = s.db.QueryRowContext(r.Context(), `SELECT payment_token FROM orders WHERE id = ?`, id).Scan(&token)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ledger.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.simulatePayment(r, token, false)
+}
+
+func (s *Server) startConversation(r *http.Request) (any, error) {
+	var in struct {
+		Channel string `json:"channel"`
+		Buyer   string `json:"buyer"`
+		Text    string `json:"text"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Buyer == "" || len(in.Buyer) > 80 {
+		return nil, fmt.Errorf("%w: nama buyer wajib diisi, maksimal 80 karakter", ledger.ErrInvalidInput)
+	}
+	ctx := context.WithoutCancel(r.Context())
+	sku, err := s.skuID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.engine.StartConversation(ctx, sku, in.Channel, in.Buyer, in.Text); err != nil {
+		return nil, err
+	}
+	return s.state(ctx)
+}
+
+func (s *Server) say(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return nil, err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.engine.Say(ctx, id, in.Text); err != nil {
+		return nil, err
+	}
+	return s.state(ctx)
 }
 
 // sandboxPay menggantikan halaman bayar gateway: tidak ada uang sungguhan.
 func (s *Server) sandboxPay(r *http.Request) (any, error) {
-	o, err := s.ledger.FindOrder(r.Context(), r.PathValue("token"))
+	return s.simulatePayment(r, r.PathValue("token"), true)
+}
+
+func (s *Server) simulatePayment(r *http.Request, token string, direct bool) (any, error) {
+	o, err := s.ledger.FindOrder(r.Context(), token)
 	if err != nil {
 		return nil, err
+	}
+	got, err := s.engine.DirectPayment(r.Context(), o.PromiseID)
+	if err != nil {
+		return nil, err
+	}
+	if got != direct {
+		return nil, fmt.Errorf("%w: order ini dibayar lewat jalur kanal yang lain", ledger.ErrInvalidState)
 	}
 	return s.pay(r, payment{Token: o.Token, Ref: fmt.Sprintf("SANDBOX-%d", o.ID), Amount: o.Amount})
 }

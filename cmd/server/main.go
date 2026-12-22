@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/api"
 	"ai-deal-closer/internal/store"
 )
@@ -27,17 +28,13 @@ func main() {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	app, err := api.New(ctx, db, []byte(secret), nil)
+	app, err := api.New(ctx, db, []byte(secret), agent.Rules{}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	go func() {
-		for range time.Tick(2 * time.Second) {
-			if err := app.Tick(ctx); err != nil {
-				log.Printf("tick: %v", err)
-			}
-		}
-	}()
+	// Terpisah, supaya model yang lambat tidak menunda pelepasan reservasi.
+	go every(2*time.Second, "tick", func() error { return app.Tick(ctx) })
+	go every(2*time.Second, "recover", func() error { return app.Recover(ctx) })
 
 	// TODO: sematkan hasil build web/dist menggunakan //go:embed.
 
@@ -48,4 +45,12 @@ func main() {
 	}
 	log.Printf("ai-deal-closer server listening on :%s", port)
 	log.Fatal(srv.ListenAndServe())
+}
+
+func every(d time.Duration, name string, f func() error) {
+	for range time.Tick(d) {
+		if err := f(); err != nil {
+			log.Printf("%s: %v", name, err)
+		}
+	}
 }
