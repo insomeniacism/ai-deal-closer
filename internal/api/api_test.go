@@ -1,0 +1,236 @@
+package api
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"ai-deal-closer/internal/store"
+)
+
+type row struct {
+	ID            int64  `json:"id"`
+	DemandID      int64  `json:"demand_id"`
+	Buyer         string `json:"buyer"`
+	Status        string `json:"status"`
+	Contribution  int64  `json:"contribution"`
+	Token         string `json:"payment_token"`
+	Amount        int64  `json:"amount"`
+	Tool          string `json:"tool"`
+	PhysicalStock int    `json:"physical_stock"`
+	Available     int    `json:"available"`
+	Synced        *int   `json:"synced_stock"`
+}
+
+type snapshot struct {
+	SKUs, Demands, Promises, Approvals, Orders, Channels, Traces []row
+	Restock                                                      struct{ Qty int }
+	Comparison                                                   struct{ Naive, Engine struct{ Contribution int64 } }
+}
+
+type client struct {
+	t   *testing.T
+	url string
+	srv *Server
+	now time.Time
+}
+
+func start(t *testing.T) *client {
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	c := &client{t: t, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
+	c.srv, err = New(t.Context(), db, []byte("rahasia"), func() time.Time { return c.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(c.srv.Handler())
+	t.Cleanup(ts.Close)
+	c.url = ts.URL
+	return c
+}
+
+func (c *client) post(path, body string, want int, headers ...string) (s snapshot) {
+	c.t.Helper()
+	req, _ := http.NewRequest("POST", c.url+path, strings.NewReader(body))
+	for i := 0; i < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	return c.do(req, want)
+}
+
+func (c *client) state() snapshot {
+	c.t.Helper()
+	req, _ := http.NewRequest("GET", c.url+"/api/state", nil)
+	return c.do(req, 200)
+}
+
+func (c *client) do(req *http.Request, want int) (s snapshot) {
+	c.t.Helper()
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var b bytes.Buffer
+	b.ReadFrom(res.Body)
+	if res.StatusCode != want {
+		c.t.Fatalf("%s %s: %d, mau %d: %s", req.Method, req.URL.Path, res.StatusCode, want, b.String())
+	}
+	if want != 200 {
+		return s
+	}
+	if err := json.Unmarshal(b.Bytes(), &s); err != nil {
+		c.t.Fatal(err)
+	}
+	return s
+}
+
+func (c *client) check(s snapshot, physical, available int, statuses map[string]string) {
+	c.t.Helper()
+	if s.SKUs[0].PhysicalStock != physical || s.SKUs[0].Available != available {
+		c.t.Fatalf("stok %+v, mau %d/%d", s.SKUs[0], physical, available)
+	}
+	if len(s.Channels) != 4 {
+		c.t.Fatalf("%d kanal", len(s.Channels))
+	}
+	for _, ch := range s.Channels {
+		if ch.Synced == nil || *ch.Synced != available {
+			c.t.Fatalf("kanal belum sinkron: %+v", ch)
+		}
+	}
+	for _, d := range s.Demands {
+		if want, ok := statuses[d.Buyer]; ok && d.Status != want {
+			c.t.Errorf("%s: %s, mau %s", d.Buyer, d.Status, want)
+		}
+	}
+}
+
+func demandID(s snapshot, buyer string) int64 {
+	for _, d := range s.Demands {
+		if d.Buyer == buyer {
+			return d.ID
+		}
+	}
+	return 0
+}
+
+func orderOf(s snapshot, buyer string) row {
+	for _, o := range s.Orders {
+		if o.DemandID == demandID(s, buyer) {
+			return o
+		}
+	}
+	return row{}
+}
+
+const wa, shopify, shopee, cod = "Buyer lama", "Buyer Shopify", "Buyer Shopee", "Buyer baru (COD)"
+
+func TestAlurDemoLengkap(t *testing.T) {
+	c := start(t)
+	c.check(c.state(), 2, 2, nil)
+
+	s := c.post("/api/demo/run", "", 200)
+	c.check(s, 2, 0, map[string]string{wa: "reserved", shopify: "reserved", shopee: "waitlisted", cod: "needs_approval"})
+	if s.Comparison.Naive.Contribution != 135_000 || s.Comparison.Engine.Contribution != 180_000 {
+		t.Errorf("perbandingan: %+v", s.Comparison)
+	}
+	if len(s.Approvals) != 1 || len(s.Orders) != 2 || s.Restock.Qty != 1 {
+		t.Fatalf("approval %d, order %d, restock %d", len(s.Approvals), len(s.Orders), s.Restock.Qty)
+	}
+
+	s = c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 200)
+	c.check(s, 2, 0, map[string]string{wa: "reserved", shopify: "reserved", cod: "waitlisted"})
+	if s.Approvals[0].Status != "superseded" || s.Restock.Qty != 2 {
+		t.Errorf("setelah pindah transfer: %+v restock %d", s.Approvals, s.Restock.Qty)
+	}
+	c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 409)
+
+	// WA lewat sandbox, Shopify lewat webhook bertanda tangan yang terkirim dua kali.
+	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
+	o := orderOf(s, shopify)
+	body := fmt.Sprintf(`{"token":%q,"ref":"TX-1","amount":%d}`, o.Token, o.Amount)
+	mac := hmac.New(sha256.New, []byte("rahasia"))
+	mac.Write([]byte(body))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	c.post("/api/webhooks/payment", body, 401, "X-Signature", "00")
+	c.post("/api/webhooks/payment", body+" ", 401, "X-Signature", sig)
+	c.post("/api/webhooks/payment", body, 200, "X-Signature", sig)
+	s = c.post("/api/webhooks/payment", body, 200, "X-Signature", sig)
+	c.check(s, 0, 0, map[string]string{wa: "fulfilled", shopify: "fulfilled", shopee: "waitlisted", cod: "waitlisted"})
+
+	// Demo bisa diulang.
+	c.check(c.post("/api/demo/run", "", 200), 2, 0, map[string]string{wa: "reserved"})
+}
+
+func TestKedaluwarsaMemberiTautanKeWaitlist(t *testing.T) {
+	c := start(t)
+	s := c.post("/api/demo/run", "", 200)
+	late := orderOf(s, wa)
+	c.post("/pay/"+orderOf(s, shopify).Token, "", 200)
+	c.now = c.now.Add(15 * time.Minute)
+	if err := c.srv.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s = c.state()
+	c.check(s, 1, 0, map[string]string{wa: "expired", shopee: "reserved"})
+	if orderOf(s, shopee).Token == "" {
+		t.Fatal("waitlist yang dipromosikan tidak mendapat tautan bayar")
+	}
+	s = c.post("/pay/"+late.Token, "", 200)
+	if got := orderOf(s, wa).Status; got != "refund_due" {
+		t.Errorf("bayar terlambat: %s, mau refund_due", got)
+	}
+	c.check(s, 1, 0, map[string]string{shopee: "reserved"})
+}
+
+func TestApprovalOwner(t *testing.T) {
+	c := start(t)
+	add := `{"channel":"whatsapp","buyer":"Budi","qty":1,"price":510000,"payment":"cod"}`
+	s := c.post("/api/demands", add, 200)
+	c.check(s, 2, 2, map[string]string{"Budi": "needs_approval"})
+	path := fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID)
+	c.post(path, `{}`, 400)
+	s = c.post(path, `{"approve":true,"note":"pelanggan dikenal"}`, 200)
+	c.check(s, 2, 1, map[string]string{"Budi": "reserved"})
+	c.post(path, `{"approve":false}`, 409)
+
+	s = c.post("/api/demands", strings.Replace(add, "Budi", "Sari", 1), 200)
+	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":false}`, 200)
+	c.check(s, 2, 1, map[string]string{"Sari": "rejected"})
+
+	c.post("/api/demands", `{"channel":"shopee","buyer":"X","qty":1,"price":500000,"payment":"cod"}`, 400)
+	c.post("/api/demands", `{"channel":"shopee","buyer":"X","qty":-1,"price":500000,"payment":"channel"}`, 400)
+	c.post("/api/demo/reset", "", 403, "Sec-Fetch-Site", "cross-site")
+}
+
+func TestSSEMengirimJejak(t *testing.T) {
+	c := start(t)
+	res, err := http.Get(c.url + "/api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewScanner(res.Body)
+	lines.Buffer(nil, 1<<20)
+	lines.Scan() // ": terhubung", jadi langganan sudah aktif
+	c.post("/api/demo/run", "", 200)
+	for lines.Scan() {
+		if strings.Contains(lines.Text(), `"tool":"create_payment_link"`) {
+			return
+		}
+	}
+	t.Fatal("jejak create_payment_link tidak terkirim")
+}

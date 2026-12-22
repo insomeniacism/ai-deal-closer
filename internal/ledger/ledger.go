@@ -36,10 +36,10 @@ func New(db *sql.DB, now func() time.Time) *Ledger {
 }
 
 type Promise struct {
-	ID        int64
-	DemandID  int64
-	Qty       int
-	ExpiresAt time.Time
+	ID        int64     `json:"id"`
+	DemandID  int64     `json:"demand_id"`
+	Qty       int       `json:"qty"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type Outcome string
@@ -51,12 +51,12 @@ const (
 )
 
 type Decision struct {
-	Demand     domain.Demand
-	Rank       int
-	Evaluation domain.Evaluation
-	Outcome    Outcome
-	Reason     string
-	Promise    *Promise // hanya untuk Reserved
+	Demand     domain.Demand     `json:"demand"` // Status = status sebelum keputusan
+	Rank       int               `json:"rank"`
+	Evaluation domain.Evaluation `json:"evaluation"`
+	Outcome    Outcome           `json:"outcome"`
+	Reason     string            `json:"reason"`
+	Promise    *Promise          `json:"promise,omitempty"` // hanya untuk Reserved
 }
 
 func (l *Ledger) tx(ctx context.Context, f func(*sql.Tx) error) error {
@@ -228,32 +228,34 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s sku, d domain.Demand
 // Aman dipanggil ulang untuk webhook ganda. Janji yang lewat waktu tetapi belum
 // dilepas masih memegang stok, jadi pembayarannya tetap diterima.
 func (l *Ledger) Fulfill(ctx context.Context, promiseID int64) error {
-	return l.tx(ctx, func(tx *sql.Tx) error {
-		var demandID, skuID int64
-		var qty int
-		var status string
-		err := tx.QueryRowContext(ctx, `SELECT demand_id, sku_id, qty, status FROM promises WHERE id = ?`, promiseID).
-			Scan(&demandID, &skuID, &qty, &status)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if status == "fulfilled" {
-			return nil
-		}
-		if status != "active" {
-			return fmt.Errorf("%w: janji %s", ErrInvalidState, status)
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE promises SET status = 'fulfilled' WHERE id = ?`, promiseID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE skus SET physical_stock = physical_stock - ? WHERE id = ?`, qty, skuID); err != nil {
-			return err
-		}
-		return setStatus(ctx, tx, demandID, "fulfilled")
-	})
+	return l.tx(ctx, func(tx *sql.Tx) error { return l.fulfill(ctx, tx, promiseID) })
+}
+
+func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error {
+	var demandID, skuID int64
+	var qty int
+	var status string
+	err := tx.QueryRowContext(ctx, `SELECT demand_id, sku_id, qty, status FROM promises WHERE id = ?`, promiseID).
+		Scan(&demandID, &skuID, &qty, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status == "fulfilled" {
+		return nil
+	}
+	if status != "active" {
+		return fmt.Errorf("%w: janji %s", ErrInvalidState, status)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE promises SET status = 'fulfilled' WHERE id = ?`, promiseID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE skus SET physical_stock = physical_stock - ? WHERE id = ?`, qty, skuID); err != nil {
+		return err
+	}
+	return setStatus(ctx, tx, demandID, "fulfilled")
 }
 
 // Release melepas janji aktif (mis. buyer batal) dan mempromosikan waitlist.
@@ -436,7 +438,7 @@ func loadSKU(ctx context.Context, tx *sql.Tx, id int64) (sku, error) {
 }
 
 func loadDemands(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]domain.Demand, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.created_at,
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at,
 		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
 		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE `+where, args...)
 	if err != nil {
@@ -448,7 +450,7 @@ func loadDemands(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]
 		var d domain.Demand
 		var created int64
 		c := &d.Costs
-		if err := rows.Scan(&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &created,
+		if err := rows.Scan(&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &created,
 			&c.ChannelFee, &c.PaymentFee, &c.ShippingSubsidy, &c.Promo, &c.Packing, &c.ExpectedLoss); err != nil {
 			return nil, err
 		}

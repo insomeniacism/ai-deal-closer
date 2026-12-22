@@ -1,39 +1,51 @@
 package main
 
 import (
-	"encoding/json"
+	"cmp"
+	"context"
+	"crypto/rand"
 	"log"
 	"net/http"
 	"os"
 	"time"
+
+	"ai-deal-closer/internal/api"
+	"ai-deal-closer/internal/store"
 )
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	port := cmp.Or(os.Getenv("PORT"), "8080")
+	secret := os.Getenv("PAYMENT_WEBHOOK_SECRET")
+	if secret == "" {
+		secret = rand.Text()
+		log.Print("PAYMENT_WEBHOOK_SECRET kosong: webhook eksternal ditolak, sandbox /pay tetap jalan")
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok":      true,
-			"service": "ai-deal-closer",
-		})
-	})
+	db, err := store.Open(cmp.Or(os.Getenv("DB_PATH"), "deal-closer.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	app, err := api.New(ctx, db, []byte(secret), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() {
+		for range time.Tick(2 * time.Second) {
+			if err := app.Tick(ctx); err != nil {
+				log.Printf("tick: %v", err)
+			}
+		}
+	}()
 
-	// TODO: daftarkan route REST API & SSE dari internal/api.
-	// TODO: sematkan hasil build web/dist menggunakan //go:embed untuk deployment single binary.
+	// TODO: sematkan hasil build web/dist menggunakan //go:embed.
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-
 	log.Printf("ai-deal-closer server listening on :%s", port)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("server failed: %v", err)
-	}
+	log.Fatal(srv.ListenAndServe())
 }

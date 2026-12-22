@@ -74,15 +74,36 @@ const (
 
 // Demand adalah permintaan buyer beserta syarat deal saat ini.
 type Demand struct {
-	ID        int64
-	SKUID     int64
-	Channel   string
-	Buyer     string
-	Qty       int
-	Price     Rupiah // per unit
-	Payment   PaymentMethod
-	Costs     Costs // per unit
-	CreatedAt time.Time
+	ID        int64         `json:"id"`
+	SKUID     int64         `json:"sku_id"`
+	Channel   string        `json:"channel"`
+	Buyer     string        `json:"buyer"`
+	Qty       int           `json:"qty"`
+	Price     Rupiah        `json:"price"` // per unit
+	Payment   PaymentMethod `json:"payment"`
+	Costs     Costs         `json:"costs"` // per unit
+	Status    string        `json:"status"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
+// Offer adalah tawaran balik yang dijamin memenuhi mandat.
+type Offer struct {
+	Price        Rupiah        `json:"price"`
+	Payment      PaymentMethod `json:"payment"`
+	Costs        Costs         `json:"costs"`
+	Contribution Rupiah        `json:"contribution"`
+}
+
+// Counter menyusun tawaran balik: COD diminta pindah ke transfer, dan harga
+// hanya dinaikkan bila syarat barunya masih di bawah mandat.
+func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah) Offer {
+	o := Offer{Payment: d.Payment, Costs: d.Costs}
+	if d.Payment == PaymentCOD {
+		o.Payment, o.Costs = PaymentTransfer, d.Costs.ToTransfer(transferFee)
+	}
+	o.Price = max(d.Price, m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
+	o.Contribution = Contribution(o.Price, cogs, o.Costs)
+	return o
 }
 
 type Evaluation struct {
