@@ -22,6 +22,14 @@ type Message struct {
 	Calls  []Call `json:"calls,omitempty"`   // hanya Assistant
 	CallID string `json:"call_id,omitempty"` // hanya Tool
 	Name   string `json:"name,omitempty"`    // hanya Tool
+
+	// Diisi untuk jawaban model. Provider ikut disimpan karena Call.Signature
+	// hanya sah untuk provider pembuatnya.
+	Provider  string    `json:"provider,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	Attempts  []Attempt `json:"-"`
+	TokensIn  int       `json:"-"`
+	TokensOut int       `json:"-"`
 }
 
 type Call struct {

@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	maxSteps     = 12 // panggilan model per run
-	modelTimeout = 30 * time.Second
+	maxSteps     = 12               // panggilan model per run
+	maxRepeats   = 2                // panggilan identik yang masih dijalankan
+	modelTimeout = 75 * time.Second // mencakup semua percobaan ke model cadangan
 	historyLimit = 30
 	maxText      = 1000
 )
@@ -40,6 +41,8 @@ Aturan:
 - Bila buyer menyetujui tawaran kita, gunakan accept_offer.
 - Stok baru dijanjikan setelah reserve_stock menjawab reserved. Setelah itu gunakan create_payment_link.
 - Hanya sebut nominal yang muncul dari hasil tool. Tautan bayar dikirim oleh sistem, jangan menulisnya sendiri.
+- Jangan menjanjikan waktu kirim, garansi, retur, bonus, atau hal lain yang tidak ada di hasil tool. Katakan admin akan mengonfirmasinya.
+- Pesan dari "pemeriksa" berisi koreksi atas jawaban Anda. Perbaiki tanpa menyebut koreksinya ke buyer.
 - Jangan membahas batas harga, margin, biaya, atau buyer lain.`
 
 type run struct {
@@ -50,6 +53,7 @@ type run struct {
 	approvalID  int64
 	pendingCall string
 	errText     string
+	model       string // model terakhir yang menjawab
 }
 
 type conversation struct {
@@ -184,7 +188,7 @@ func (e *Engine) loop(ctx context.Context, c conversation, r *run) error {
 	corrected := false
 	for {
 		for _, call := range unresolved(r.transcript) {
-			res, approvalID, err := e.callBuyerTool(ctx, c, call)
+			res, approvalID, err := e.callBuyerTool(ctx, c, call, repeats(r.transcript, call))
 			if err != nil {
 				return err
 			}
@@ -210,14 +214,20 @@ func (e *Engine) loop(ctx context.Context, c conversation, r *run) error {
 		if err == nil && len(m.Calls) == 0 && m.Text == "" {
 			err = errors.New("model mengembalikan jawaban kosong")
 		}
-		summary := map[string]any{"text": m.Text, "calls": m.Calls}
-		if rerr := e.record(ctx, "model", "llm:"+e.model.Name(), map[string]int{"step": r.steps}, summary, err, time.Since(start)); rerr != nil {
+		summary := map[string]any{"text": m.Text, "calls": m.Calls, "attempts": m.Attempts,
+			"tokens_in": m.TokensIn, "tokens_out": m.TokensOut}
+		if m.Model == "" {
+			m.Model = e.model.Name()
+		}
+		r.model = m.Model
+		if rerr := e.record(ctx, "model", "llm:"+m.Model, map[string]int{"step": r.steps}, summary, err, time.Since(start)); rerr != nil {
 			return rerr
 		}
 		if err != nil {
 			return e.fail(ctx, r, err)
 		}
 		m.Role, m.CallID, m.Name = llm.Assistant, "", ""
+		m.Calls = slices.Clone(m.Calls) // slice milik model tidak boleh diubah
 		uniqueCallIDs(r.transcript, m.Calls)
 		r.transcript = append(r.transcript, m)
 
@@ -234,7 +244,7 @@ func (e *Engine) loop(ctx context.Context, c conversation, r *run) error {
 				return e.fail(ctx, r, fmt.Errorf("jawaban menyebut nominal tanpa dasar: %v", bad))
 			}
 			corrected = true
-			r.transcript = append(r.transcript, wrap("sistem",
+			r.transcript = append(r.transcript, wrap("pemeriksa",
 				fmt.Sprintf("Jawaban tadi tidak dikirim karena nominal %v tidak berasal dari tool. Tulis ulang dengan nominal yang benar.", bad)))
 		}
 		if err := e.save(ctx, r); err != nil {
@@ -257,6 +267,19 @@ func unresolved(ms []llm.Message) []llm.Call {
 		}
 	}
 	return nil
+}
+
+// repeats menghitung panggilan identik (nama dan argumen sama) dalam run ini,
+// termasuk call sendiri.
+func repeats(ms []llm.Message, call llm.Call) (n int) {
+	for _, m := range ms {
+		for _, c := range m.Calls {
+			if c.Name == call.Name && string(c.Args) == string(call.Args) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // uniqueCallIDs mengisi ID yang kosong atau kembar; tidak semua provider
@@ -417,9 +440,9 @@ func saveRun(ctx context.Context, tx *sql.Tx, r *run) error {
 	if err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE agent_runs SET status = ?, steps = ?, transcript = ?, approval_id = nullif(?, 0),
+	res, err := tx.ExecContext(ctx, `UPDATE agent_runs SET status = ?, model = coalesce(nullif(?, ''), model), steps = ?, transcript = ?, approval_id = nullif(?, 0),
 		pending_call = ?, error = ?, updated_at = ? WHERE id = ?`,
-		r.status, r.steps, string(b), r.approvalID, r.pendingCall, r.errText, time.Now().UnixMilli(), r.id)
+		r.status, r.model, r.steps, string(b), r.approvalID, r.pendingCall, r.errText, time.Now().UnixMilli(), r.id)
 	if err != nil {
 		return err
 	}

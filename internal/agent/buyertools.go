@@ -67,11 +67,18 @@ type offerCheck struct {
 // callBuyerTool menjalankan satu panggilan model. approvalID tidak nol berarti
 // percakapan harus menunggu owner. Error yang dikembalikan hanya kegagalan
 // sistem; kesalahan argumen atau aturan bisnis menjadi hasil tool untuk model.
-func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Call) (m llm.Message, approvalID int64, err error) {
+func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Call, times int) (m llm.Message, approvalID int64, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	start := time.Now()
-	v, terr := e.buyerTool(ctx, c, call)
+	var v any
+	var terr error
+	// get_deal_context wajar diulang setelah keadaan berubah.
+	if times > maxRepeats && call.Name != "get_deal_context" {
+		terr = fmt.Errorf("%w: panggilan yang sama sudah diulang %d kali, ganti cara atau jawab buyer", ledger.ErrInvalidState, times)
+	} else {
+		v, terr = e.buyerTool(ctx, c, call)
+	}
 	if id, ok := v.(approvalWait); ok && terr == nil {
 		approvalID = int64(id)
 	}

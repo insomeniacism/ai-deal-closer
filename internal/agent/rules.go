@@ -127,7 +127,7 @@ func decide(v dealView, in inbound) llm.Message {
 
 func lastInbound(ms []llm.Message) (in inbound) {
 	for i := len(ms) - 1; i >= 0; i-- {
-		if ms[i].Role == llm.User && json.Unmarshal([]byte(ms[i].Text), &in) == nil {
+		if ms[i].Role == llm.User && json.Unmarshal([]byte(ms[i].Text), &in) == nil && in.From != "pemeriksa" {
 			return in
 		}
 	}

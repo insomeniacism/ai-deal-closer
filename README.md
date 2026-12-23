@@ -22,7 +22,8 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 │   ├── domain/         # SKU, mandat owner, formula kontribusi bersih
 │   ├── ledger/         # Stock ledger & promise ledger transaksional (anti-oversell)
 │   ├── agent/          # Agent loop, tool registry/executor, approval pause/resume, trace
-│   ├── llm/            # Kontrak model bahasa (tanpa provider)
+│   ├── llm/            # Multi-model: klien provider, failover, konfigurasi
+│   ├── evals/          # Skenario perilaku agen untuk model asli
 │   ├── channel/        # Kontrak ChannelAdapter & simulator kanal (WA, Shopee, Tokopedia/TikTok, Shopify)
 │   ├── store/          # Migrasi & query SQLite WAL
 │   └── api/            # REST API & SSE stream untuk dashboard
@@ -73,7 +74,14 @@ Semua kanal adalah simulator.
 - **Alokasi antar-permintaan** (`internal/agent/agent.go`) deterministik.
 - **Percakapan buyer** (`internal/agent/loop.go`) dijalankan model lewat tool, maksimal 12 langkah per run. Run disimpan tiap langkah, berhenti saat butuh approval owner, dan bisa diteruskan setelah restart.
 - **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
-- **Model:** LLM belum terpasang. Saat ini memakai `agent.Rules`, negosiator berbasis aturan dengan kontrak `llm.Model` yang sama.
+- **Multi-model:** urutan bawaan `nvidia > openrouter > gemini > groq > cerebras`, dengan Nemotron 3.5 Super sebagai utama. Model yang gagal, lambat, atau kena limit diistirahatkan dan diganti otomatis, termasuk di tengah percakapan. Bila semuanya gagal, negosiator berbasis aturan mengambil alih.
+
+Salin `.env.example` menjadi `.env`, isi minimal satu kunci, lalu jalankan server. Eval perilaku dengan model asli:
+
+```bash
+go run ./cmd/eval          # tiap model yang punya kunci diuji terpisah
+go run ./cmd/eval -rules   # negosiator aturan, tanpa kunci
+```
 
 Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
 
