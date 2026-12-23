@@ -124,6 +124,17 @@ func TestRencanaDitandaiServer(t *testing.T) {
 		"cek=done,nego=active,bayar=pending")
 }
 
+func TestRencanaIkutTahapApproval(t *testing.T) {
+	w := newWorld(t, agent.Rules{})
+	w.chat("430rb transfer")
+	w.ok(w.Say(t.Context(), 1, "440rb aja"))
+	w.ok(w.Say(t.Context(), 1, "tetap 440rb"))
+	w.ok(w.l.DecideApproval(t.Context(), 1, true, ""))
+	w.ok(w.ResumeApproval(t.Context(), 1))
+	w.want(`SELECT group_concat((value ->> 'stage') || '=' || (value ->> 'status')) FROM conversations, json_each(plan)`,
+		"cek=done,nego=done,approval=done,reservasi=done,bayar=done")
+}
+
 func TestModelTidakBisaBersepakatAtasNamaBuyer(t *testing.T) {
 	w := newWorld(t, &script{steps: []step{
 		calls("submit_offer", `{"qty":1,"price":470000,"payment":"transfer"}`), // buyer tidak pernah menyebutnya
@@ -131,11 +142,13 @@ func TestModelTidakBisaBersepakatAtasNamaBuyer(t *testing.T) {
 		calls("counteroffer", `{}`, "accept_offer", `{}`), // buyer belum melihat tawaran
 		text("Bisa di 475rb, setuju?"),
 		calls("accept_offer", `{}`), // buyer menawar 440, belum setuju
-		text("Tetap di 475rb ya, setuju?"),
+		calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`),
+		text("Mentoknya 450rb ya, setuju?"),
 		text("Terima kasih! Saya akan memproses pesanan Anda. Mohon tunggu sebentar."), // ditolak
 		calls("accept_offer", `{}`),
 		calls("reserve_stock", `{}`),
-		text("Siap, Rp475.000."),
+		text("Siap, Rp450.000."),
 	}})
 	w.chat("430 bisa ga?")
 	w.want(`SELECT count(*) FROM promises`, "0")
@@ -143,7 +156,60 @@ func TestModelTidakBisaBersepakatAtasNamaBuyer(t *testing.T) {
 	w.ok(w.Say(t.Context(), 1, "440 aja"))
 	w.want(`SELECT count(*) FROM promises`, "0")
 	w.ok(w.Say(t.Context(), 1, "ok"))
-	w.want(`SELECT d.price || ' ' || d.status FROM demands d`, "475000 reserved")
-	w.want(lastMessage, "Siap, Rp475.000.")
+	w.want(`SELECT d.price || ' ' || d.status FROM demands d`, "450000 reserved")
+	w.want(lastMessage, "Siap, Rp450.000.")
 	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%Mohon tunggu%'`, "0")
+}
+
+func TestApprovalMemakaiHargaTerakhirBuyer(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`),
+		text("Bisa di 475rb?"),
+		calls("request_approval", `{"reason":"buyer minta 440rb"}`), // 440rb belum dicatat
+		calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`),
+		calls("request_approval", `{"reason":"buyer minta 440rb"}`),
+	}})
+	w.chat("430rb transfer")
+	w.ok(w.Say(t.Context(), 1, "440 aja, tanya owner"))
+	w.want(`SELECT group_concat(price) FROM approvals`, "440000")
+	w.want(runStatus, "waiting_approval")
+}
+
+func TestHargaBaruHarusDicatatSebelumMenjawab(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`),
+		text("Bisa di 475rb?"),
+		text("Harga terendah kami 475rb."), // ditolak: 440rb belum dicatat
+		calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`),
+		text("Bisa di Rp450.000."),
+		text("Ongkir dikonfirmasi admin."),
+	}})
+	w.chat("430rb transfer")
+	w.ok(w.Say(t.Context(), 1, "440rb aja"))
+	w.want(lastMessage, "Bisa di Rp450.000.")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%terendah%'`, "0")
+	w.ok(w.Say(t.Context(), 1, "ongkirnya 20rb ya?")) // bukan tawaran harga
+	w.want(lastMessage, "Ongkir dikonfirmasi admin.")
+}
+
+func TestPersetujuanBuyerTidakDiabaikan(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`),
+		text("Bisa di 475rb?"),
+		text("Baik, kabari saja."),                       // buyer ragu: tidak perlu diingatkan
+		text("Admin akan segera mengonfirmasi pesanan."), // buyer setuju: ditahan
+		calls("accept_offer", `{}`),
+		calls("reserve_stock", `{}`),
+		text("Siap, Rp475.000."),
+	}})
+	w.chat("430rb transfer")
+	w.ok(w.Say(t.Context(), 1, "oke nanti saya pikir dulu"))
+	w.want(lastMessage, "Baik, kabari saja.")
+	w.ok(w.Say(t.Context(), 1, "oke setuju, saya ambil"))
+	w.want(lastMessage, "Siap, Rp475.000.")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE 'Admin akan%'`, "0")
 }

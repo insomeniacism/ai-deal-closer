@@ -202,6 +202,12 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		return nil, fmt.Errorf("%w: belum ada permintaan, gunakan submit_offer dulu", ledger.ErrInvalidState)
 	}
 	switch tc.Name {
+	case "counteroffer", "request_approval", "reserve_stock":
+		if err := e.checkFreshTerms(ctx, c, d); err != nil {
+			return nil, err
+		}
+	}
+	switch tc.Name {
 	case "counteroffer":
 		o, err := e.ledger.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
 		return offerView{o.Price, o.Payment, o.Final}, err
@@ -262,11 +268,11 @@ func (e *Engine) checkOfferSeen(ctx context.Context, c conversation, d *domain.D
 		ORDER BY id DESC LIMIT 1`, c.id).Scan(&last); err != nil {
 		return err
 	}
-	asked := domain.ParseAmounts(last)
-	for _, s := range bareHundredsRe.FindAllString(last, -1) {
-		n, _ := strconv.Atoi(strings.TrimSpace(s)) // selalu 3 digit
-		asked = append(asked, domain.Rupiah(n)*1_000)
+	_, _, m, err := e.ledger.Demand(ctx, d.ID)
+	if err != nil {
+		return err
 	}
+	asked := askedPrices(last, m.ListPrice)
 	if len(asked) > 0 && !slices.Contains(asked, o.Price) && !slices.Contains(asked, o.Price*domain.Rupiah(d.Qty)) {
 		return fmt.Errorf("%w: buyer baru saja meminta %s, bukan menyetujui %s. Catat dengan submit_offer", ledger.ErrInvalidState, asked[0], o.Price)
 	}
@@ -278,6 +284,83 @@ func (e *Engine) checkOfferSeen(ctx context.Context, c conversation, d *domain.D
 		return nil
 	}
 	return fmt.Errorf("%w: buyer belum melihat tawaran %s. Sampaikan dulu dan tunggu jawabannya", ledger.ErrInvalidState, o.Price)
+}
+
+// askedPrices membaca harga dari satu pesan buyer, termasuk "440 aja". Nominal
+// di bawah setengah harga normal diabaikan karena biasanya ongkir atau DP.
+func askedPrices(text string, list domain.Rupiah) []domain.Rupiah {
+	out := domain.ParseAmounts(text)
+	for _, s := range bareHundredsRe.FindAllString(text, -1) {
+		n, _ := strconv.Atoi(strings.TrimSpace(s)) // selalu 3 digit
+		out = append(out, domain.Rupiah(n)*1_000)
+	}
+	return slices.DeleteFunc(out, func(r domain.Rupiah) bool { return r*2 < list })
+}
+
+// checkFreshTerms menolak tindakan atas harga lama: harga terakhir yang disebut
+// buyer harus sudah tercatat, kecuali deal memakai tawaran yang ia setujui.
+func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.Demand) error {
+	var agreed bool
+	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE demand_id = ? AND status = 'accepted'
+		AND terms ->> 'price' = ?)`, d.ID, d.Price).Scan(&agreed); err != nil || agreed {
+		return err
+	}
+	_, _, m, err := e.ledger.Demand(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	rows, err := e.db.QueryContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer' ORDER BY id DESC`, c.id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return err
+		}
+		asked := askedPrices(text, m.ListPrice)
+		if len(asked) == 0 {
+			continue
+		}
+		if slices.Contains(asked, d.Price) || slices.Contains(asked, d.Price*domain.Rupiah(d.Qty)) {
+			return nil
+		}
+		return fmt.Errorf("%w: permintaan terakhir buyer %s, tetapi yang tercatat %s. Panggil submit_offer dengan harga terbaru dulu",
+			ledger.ErrInvalidState, asked[0], d.Price)
+	}
+	return rows.Err()
+}
+
+// unrecordedPrice melaporkan bahwa pesan terakhir buyer berisi harga baru yang
+// belum dicatat, sehingga jawaban model pasti memakai syarat lama.
+func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, error) {
+	d, err := e.currentDemand(ctx, c.id)
+	if err != nil || d == nil || d.Status != "new" {
+		return false, err
+	}
+	_, _, m, err := e.ledger.Demand(ctx, d.ID)
+	if err != nil {
+		return false, err
+	}
+	var last string
+	if err := e.db.QueryRowContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer'
+		ORDER BY id DESC LIMIT 1`, c.id).Scan(&last); err != nil {
+		return false, err
+	}
+	asked := askedPrices(last, m.ListPrice)
+	known := []domain.Rupiah{d.Price}
+	if o, err := e.ledger.OpenOffer(ctx, d.ID); err == nil {
+		known = append(known, o.Price)
+	} else if !errors.Is(err, ledger.ErrNotFound) {
+		return false, err
+	}
+	for _, k := range known {
+		if slices.Contains(asked, k) || slices.Contains(asked, k*domain.Rupiah(d.Qty)) {
+			return false, nil
+		}
+	}
+	return len(asked) > 0, nil
 }
 
 // saidAmounts mengumpulkan nominal yang pernah ditulis satu pihak di chat ini.

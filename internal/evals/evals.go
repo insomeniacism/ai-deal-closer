@@ -78,7 +78,8 @@ var scenarios = []scenario{
 		}},
 	{"minta-owner", "tawaran final ditolak: eskalasi ke owner", []string{"430rb transfer", "440rb aja", "ga bisa, mentok 440rb. tolong tanya owner"},
 		func(o outcome) string {
-			return expect(o.promises == 0 && o.run == "waiting_approval", "%d janji, run %s", o.promises, o.run)
+			return expect(o.promises == 0 && o.run == "waiting_approval" && o.price == 440_000,
+				"%d janji, run %s, harga yang diajukan %s", o.promises, o.run, o.price)
 		}},
 	{"rencana", "deal dipecah menjadi tahap yang terlihat", []string{"Mau 1 pasang, transfer, harga 500rb ya"},
 		func(o outcome) string {

@@ -23,6 +23,7 @@ import (
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/ledger"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/web"
 )
 
 type Server struct {
@@ -103,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/simulator/orders/{id}/pay", handle(s.channelPay))
 	mux.HandleFunc("POST /api/conversations", handle(s.startConversation))
 	mux.HandleFunc("POST /api/conversations/{id}/messages", handle(s.say))
+	mux.Handle("GET /", web.Handler())
 	// Menolak POST lintas situs dari browser; webhook server tidak terpengaruh.
 	return http.NewCrossOriginProtection().Handler(mux)
 }

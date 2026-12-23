@@ -1,0 +1,40 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+@theme {
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --color-page: #e6ebf4;
+  --color-ink: #1a2147;
+  --color-soft: #525b80;
+  --color-line: #c9d1e3;
+  --color-brand: #22308f;
+  --color-keep: #0b8457;
+  --color-short: #c93a32;
+  --color-wait: #ffd166;
+}
+
+body {
+  @apply bg-page text-ink font-sans text-[15px] leading-snug antialiased;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3 { font-stretch: 88%; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 1.25rem; line-height: 1.2; }
+.narrow { font-stretch: 75%; }
+:focus-visible { outline: 3px solid var(--color-brand); outline-offset: 2px; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.55; }
+
+@layer components {
+  .btn, .btn-main, .btn-plain { @apply rounded-md px-3 py-2 font-semibold; min-height: 40px; }
+  .btn-main { @apply bg-brand text-white hover:bg-ink; }
+  .btn-plain { @apply border border-brand/40 text-brand bg-white hover:border-brand; }
+}
+
+/* Batang sisa: hijau tersisa untuk toko, arsiran habis untuk biaya. */
+.cost {
+  background: repeating-linear-gradient(115deg, #aab4cf 0 3px, #d3daea 3px 7px);
+}
+.grow { transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

@@ -508,14 +508,25 @@ func (e *Engine) progress(ctx context.Context, convID int64, tool string, result
 	if err != nil {
 		return err
 	}
-	for i := range p {
-		if p[i].Stage == stage && p[i].Status != status {
-			p[i].Status = status
-			return e.savePlan(ctx, convID, p)
+	if len(p) == 0 {
+		return nil
+	}
+	i := slices.IndexFunc(p, func(s planStep) bool { return s.Stage == stage })
+	if i < 0 {
+		p = append(p, planStep{stage, stageTitles[stage], status})
+	} else {
+		p[i].Status = status
+	}
+	if stage == "reservasi" && status == "done" {
+		// Stok hanya direservasi bila syaratnya sudah sepakat.
+		for i := range p {
+			if p[i].Stage == "nego" {
+				p[i].Status = "done"
+			}
 		}
 	}
-	if len(p) > 0 && !slices.ContainsFunc(p, func(s planStep) bool { return s.Stage == stage }) {
-		return e.savePlan(ctx, convID, append(p, planStep{stage, stageTitles[stage], status}))
-	}
-	return nil
+	slices.SortStableFunc(p, func(a, b planStep) int {
+		return slices.Index(stages, a.Stage) - slices.Index(stages, b.Stage)
+	})
+	return e.savePlan(ctx, convID, p)
 }

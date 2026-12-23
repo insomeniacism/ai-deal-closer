@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"ai-deal-closer/internal/domain"
@@ -165,7 +166,7 @@ func (l *Ledger) decide(ctx context.Context, tx *sql.Tx, s sku, d domain.Demand)
 		dec.Outcome, dec.Promise, dec.Reason = Reserved, &p, "kontribusi sesuai mandat atau disetujui owner, dan stok tersedia"
 		return dec, nil
 	case errors.Is(err, ErrOutsideMandate):
-		dec.Outcome, dec.Reason = NeedsApproval, fmt.Sprintf("melanggar mandat: %v", dec.Evaluation.Violations)
+		dec.Outcome, dec.Reason = NeedsApproval, reason(dec.Evaluation.Violations)
 	case errors.Is(err, ErrInsufficientStock):
 		dec.Outcome, dec.Reason = Waitlisted, "stok sudah dijanjikan ke permintaan lain"
 	default:
@@ -506,4 +507,12 @@ func validTerms(qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain
 		return fmt.Errorf("%w: qty dan harga harus positif, biaya tidak boleh negatif", ErrInvalidInput)
 	}
 	return nil
+}
+
+func reason(vs []domain.Violation) string {
+	var out []string
+	for _, v := range vs {
+		out = append(out, v.String())
+	}
+	return "Di luar mandat: " + strings.Join(out, ", ")
 }

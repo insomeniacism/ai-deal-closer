@@ -33,7 +33,7 @@ const (
 	textHandover = "Maaf, permintaan ini saya teruskan ke admin kami supaya tidak salah informasi."
 )
 
-const systemPrompt = `Anda adalah agen penjualan sebuah toko. Balas buyer dalam bahasa Indonesia yang ramah dan singkat.
+const systemPrompt = `Anda adalah agen penjualan sebuah toko. Balas buyer dalam bahasa Indonesia yang ramah dan singkat. Sapa ia dengan "Anda" atau "Kak", jangan menyebutnya "buyer".
 
 Tujuan: menutup deal yang sehat sampai buyer menerima tautan bayar.
 
@@ -235,8 +235,21 @@ func (e *Engine) loop(ctx context.Context, c conversation, r *run) error {
 			if err != nil {
 				return err
 			}
+			unrecorded, err := e.unrecordedPrice(ctx, c)
+			if err != nil {
+				return err
+			}
+			agreed, err := e.offerAgreed(ctx, c)
+			if err != nil {
+				return err
+			}
 			if next := requiredTool(r.transcript); next != "" {
 				problem = "deal belum diproses, panggil " + next + " dulu sebelum menjawab buyer"
+			} else if unrecorded {
+				problem = "buyer menyebut harga baru yang belum dicatat, panggil submit_offer dengan harga itu dulu"
+			} else if agreed && corrections == 0 {
+				// Diingatkan sekali saja; maksud kalimatnya tetap dinilai model.
+				problem = "buyer tampaknya menyetujui tawaran yang masih terbuka. Bila benar, panggil accept_offer sekarang. Bila tidak, ulangi jawaban Anda"
 			} else if claim != "" {
 				problem = claim
 			} else if len(bad) > 0 {
@@ -313,6 +326,34 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 		return "", nil
 	}
 	return "Anda mengaku ada proses atau tautan, padahal belum ada yang dijalankan. " + v.Hint, nil
+}
+
+var (
+	assentRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|sip|jadi|gas|ambil)\b`)
+	doubtRe  = regexp.MustCompile(`(?i)\?|\b(tidak|tdk|nggak|enggak|gak|ga|belum|jangan|batal|tapi|nanti|pikir)\b`)
+)
+
+// offerAgreed melaporkan bahwa buyer baru saja menyetujui dengan jelas, tetapi
+// tawaran kita masih terbuka karena model belum menerapkannya.
+func (e *Engine) offerAgreed(ctx context.Context, c conversation) (bool, error) {
+	var last string
+	if err := e.db.QueryRowContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer'
+		ORDER BY id DESC LIMIT 1`, c.id).Scan(&last); err != nil {
+		return false, err
+	}
+	if !assentRe.MatchString(last) || doubtRe.MatchString(last) {
+		return false, nil
+	}
+	d, err := e.currentDemand(ctx, c.id)
+	if err != nil || d == nil || d.Status != "new" {
+		return false, err
+	}
+	if _, err := e.ledger.OpenOffer(ctx, d.ID); errors.Is(err, ledger.ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return e.checkOfferSeen(ctx, c, d) == nil, nil
 }
 
 // requiredTool membaca next_tool dari tool terakhir yang mengubah deal. Kosong

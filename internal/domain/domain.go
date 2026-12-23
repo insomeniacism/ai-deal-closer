@@ -73,6 +73,19 @@ const (
 	CODRequiresApproval  Violation = "cod_requires_approval"
 )
 
+// String adalah alasan yang dibaca owner; nilai aslinya tetap dipakai di JSON.
+func (v Violation) String() string {
+	switch v {
+	case BelowMinPrice:
+		return "harga di bawah minimum"
+	case BelowMinContribution:
+		return "sisa bersih di bawah batas"
+	case CODRequiresApproval:
+		return "COD wajib disetujui"
+	}
+	return string(v)
+}
+
 // Demand adalah permintaan buyer beserta syarat deal saat ini.
 type Demand struct {
 	ID        int64         `json:"id"`

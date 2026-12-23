@@ -53,8 +53,6 @@ func main() {
 	go every(2*time.Second, "recover", func() error { return app.Recover(ctx) })
 	go every(time.Second, "analis", func() error { return app.BriefApprovals(ctx) })
 
-	// TODO: sematkan hasil build web/dist menggunakan //go:embed.
-
 	srv := &http.Server{
 		Addr:              ":" + port,
 		Handler:           app.Handler(),

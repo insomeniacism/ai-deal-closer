@@ -17,7 +17,7 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 
 ```text
 .
-├── cmd/server/         # Entry point HTTP server (nantinya embed web/dist)
+├── cmd/server/         # Entry point HTTP server (menyajikan API dan dashboard)
 ├── internal/
 │   ├── domain/         # SKU, mandat owner, formula kontribusi bersih
 │   ├── ledger/         # Stock ledger & promise ledger transaksional (anti-oversell)
@@ -34,9 +34,16 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 
 ## Menjalankan Secara Lokal
 
+Butuh Go 1.26+ dan Node 22+.
+
 ```bash
-go run ./cmd/server
+cd web && npm ci && npm run build && cd ..   # bangun dashboard, lalu disematkan ke binary
+go run ./cmd/server                          # buka http://localhost:8080
 ```
+
+Tanpa langkah pertama, API tetap jalan dan halaman utama menampilkan petunjuk build. Saat mengubah tampilan, jalankan server lalu `cd web && npm run dev`.
+
+> Dashboard belum memakai login: siapa pun yang membuka alamatnya bisa melihat modal dan memutuskan approval. Jangan deploy publik sebelum login owner ada.
 
 Cek health endpoint:
 
@@ -99,9 +106,11 @@ Hasil 23 Desember 2026 lewat NVIDIA, tiap model diuji sendiri tanpa failover:
 
 | Model | Hasil |
 |---|---|
-| Nemotron 3.5 Super (utama) | 11/11 tiga putaran, lalu 10/11 (satu timeout layanan) |
-| Nemotron 3 Ultra (cadangan) | 11/11; dua putaran lain tidak sah karena limit 429 |
-| Nemotron 3.5 Lightning (cadangan terakhir) | 8/11 karena perilaku, lalu 4/11 karena timeout |
+| Nemotron 3.5 Super (utama) | 10/11 dan 11/11 di kode terakhir (sekali tidak menyusun rencana, deal tetap benar) |
+| Nemotron 3 Ultra (cadangan) | 11/11, diuji sebelum perbaikan terakhir |
+| Nemotron 3.5 Lightning (cadangan terakhir) | 8/11 karena perilaku, lalu 4/11 karena timeout; belum diuji ulang |
+
+NVIDIA sempat timeout dan membalas 429 saat beberapa eval berjalan bersamaan, jadi siapkan provider kedua untuk demo.
 
 Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
 
