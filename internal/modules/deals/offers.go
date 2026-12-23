@@ -16,18 +16,18 @@ import (
 // syarat yang sama masih terbuka, tawaran itu dikembalikan lagi.
 func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee domain.Rupiah) (o domain.Offer, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		o, err = openOffer(ctx, tx, demandID)
+		o, err = openOffer(ctx, tx, l.store, demandID)
 		if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
-		ds, err := loadDemands(ctx, tx, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
+		ds, err := loadDemands(ctx, tx, l.store, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
 		if err != nil {
 			return err
 		}
 		if len(ds) == 0 {
 			return domain.ErrInvalidState
 		}
-		s, err := catalog.Load(ctx, tx, ds[0].SKUID)
+		s, err := catalog.Load(ctx, tx, l.store, ds[0].SKUID)
 		if err != nil {
 			return err
 		}
@@ -35,7 +35,7 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 			return fmt.Errorf("%w: syarat buyer sudah sesuai mandat", domain.ErrInvalidState)
 		}
 		var round int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offers WHERE demand_id = ?`, demandID).Scan(&round); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offers WHERE demand_id = ? AND store_id = ?`, demandID, l.store).Scan(&round); err != nil {
 			return err
 		}
 		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round)
@@ -43,8 +43,8 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO offers (demand_id, terms, created_at) VALUES (?,?,?)`,
-			demandID, string(b), l.now().UnixMilli())
+		_, err = tx.ExecContext(ctx, `INSERT INTO offers (store_id, demand_id, terms, created_at) VALUES (?,?,?,?)`,
+			l.store, demandID, string(b), l.now().UnixMilli())
 		return err
 	})
 	return o, err
@@ -54,7 +54,7 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 // bukan dari buyer atau model.
 func (l *Ledger) AcceptOffer(ctx context.Context, demandID int64) (o domain.Offer, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		o, err = openOffer(ctx, tx, demandID)
+		o, err = openOffer(ctx, tx, l.store, demandID)
 		if errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("%w: tidak ada tawaran yang menunggu", domain.ErrInvalidState)
 		}
@@ -62,8 +62,8 @@ func (l *Ledger) AcceptOffer(ctx context.Context, demandID int64) (o domain.Offe
 			return err
 		}
 		var qty int
-		if err := tx.QueryRowContext(ctx, `UPDATE offers SET status = 'accepted' WHERE demand_id = ? AND status = 'open'
-			RETURNING (SELECT qty FROM demands WHERE id = demand_id)`, demandID).Scan(&qty); err != nil {
+		if err := tx.QueryRowContext(ctx, `UPDATE offers SET status = 'accepted' WHERE demand_id = ? AND store_id = ? AND status = 'open'
+			RETURNING (SELECT qty FROM demands WHERE id = demand_id)`, demandID, l.store).Scan(&qty); err != nil {
 			return err
 		}
 		return l.changeTerms(ctx, tx, demandID, qty, o.Price, o.Payment, o.Costs)
@@ -73,19 +73,19 @@ func (l *Ledger) AcceptOffer(ctx context.Context, demandID int64) (o domain.Offe
 
 // OpenOffer mengembalikan tawaran yang menunggu jawaban buyer, atau domain.ErrNotFound.
 func (l *Ledger) OpenOffer(ctx context.Context, demandID int64) (domain.Offer, error) {
-	return openOffer(ctx, l.db, demandID)
+	return openOffer(ctx, l.db, l.store, demandID)
 }
 
 // FinalOfferMade melaporkan apakah tawaran di batas mandat sudah pernah dikirim.
 func (l *Ledger) FinalOfferMade(ctx context.Context, demandID int64) (made bool, err error) {
-	err = l.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE demand_id = ? AND terms ->> 'final')`,
-		demandID).Scan(&made)
+	err = l.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE demand_id = ? AND store_id = ? AND terms ->> 'final')`,
+		demandID, l.store).Scan(&made)
 	return made, err
 }
 
-func openOffer(ctx context.Context, q database.Querier, demandID int64) (o domain.Offer, err error) {
+func openOffer(ctx context.Context, q database.Querier, store domain.StoreID, demandID int64) (o domain.Offer, err error) {
 	var b string
-	err = q.QueryRowContext(ctx, `SELECT terms FROM offers WHERE demand_id = ? AND status = 'open'`, demandID).Scan(&b)
+	err = q.QueryRowContext(ctx, `SELECT terms FROM offers WHERE demand_id = ? AND store_id = ? AND status = 'open'`, demandID, store).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return o, domain.ErrNotFound
 	}
@@ -115,16 +115,16 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 		return c, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT id, status FROM demands WHERE channel = ? AND external_order_id = ?`,
-			d.Channel, externalID).Scan(&c.DemandID, &c.Status)
+		err := tx.QueryRowContext(ctx, `SELECT id, status FROM demands WHERE store_id = ? AND channel = ? AND external_order_id = ?`,
+			l.store, d.Channel, externalID).Scan(&c.DemandID, &c.Status)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err // webhook ganda, atau error database
 		}
-		held, err := Held(ctx, tx, d.SKUID)
+		held, err := Held(ctx, tx, l.store, d.SKUID)
 		if err != nil {
 			return err
 		}
-		taken, err := catalog.TakeStock(ctx, tx, d.SKUID, d.Qty, held)
+		taken, err := catalog.TakeStock(ctx, tx, l.store, d.SKUID, d.Qty, held)
 		if err != nil {
 			return err
 		}
@@ -133,15 +133,15 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 			c.Status = "fulfilled"
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO demands
-			(sku_id, channel, buyer, qty, price, payment, status, external_order_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-			d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, c.Status, externalID, l.now().UnixMilli())
+			(store_id, sku_id, channel, buyer, qty, price, payment, status, external_order_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+			l.store, d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, c.Status, externalID, l.now().UnixMilli())
 		if err != nil {
 			return err
 		}
 		if c.DemandID, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		return saveCosts(ctx, tx, c.DemandID, d.Costs)
+		return l.saveCosts(ctx, tx, c.DemandID, d.Costs)
 	})
 	return c, err
 }

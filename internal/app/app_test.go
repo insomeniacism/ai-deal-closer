@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,7 @@ type row struct {
 type snapshot struct {
 	SKUs, Demands, Promises, Approvals, Orders, Channels, Traces []row
 	Conversations, Messages, Runs, Tasks                         []row
+	StoreID                                                      int64 `json:"store_id"`
 	Restock                                                      struct{ Qty int }
 	Comparison                                                   struct{ Naive, Engine struct{ Contribution int64 } }
 }
@@ -48,6 +50,8 @@ type client struct {
 	srv      *App
 	now      time.Time
 	contract *contract
+	http     *http.Client
+	store    int64
 }
 
 func start(t *testing.T) *client {
@@ -57,7 +61,7 @@ func start(t *testing.T) *client {
 	}
 	t.Cleanup(func() { db.Close() })
 	c := &client{t: t, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
-	c.srv, err = New(t.Context(), Options{DB: db, Env: config.Demo, WebhookSecret: []byte("rahasia"), Model: agent.Rules{},
+	c.srv, err = New(Options{DB: db, Env: config.Demo, WebhookSecret: []byte("rahasia"), Model: agent.Rules{},
 		Now: func() time.Time { return c.now }})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +70,17 @@ func start(t *testing.T) *client {
 	ts := httptest.NewServer(c.srv.Handler())
 	t.Cleanup(ts.Close)
 	c.url = ts.URL
+	c.visitor()
 	return c
+}
+
+// visitor mengganti sesi client dengan pengunjung baru yang punya toko sendiri.
+func (c *client) visitor() {
+	c.t.Helper()
+	jar, _ := cookiejar.New(nil)
+	c.http = &http.Client{Jar: jar}
+	c.post("/api/demo/session", "", 200)
+	c.store = c.get("/api/session").StoreID
 }
 
 func (c *client) post(path, body string, want int, headers ...string) (s snapshot) {
@@ -88,7 +102,7 @@ func (c *client) get(path string) snapshot {
 
 func (c *client) do(req *http.Request, sent string, want int) (s snapshot) {
 	c.t.Helper()
-	res, err := http.DefaultClient.Do(req)
+	res, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -178,7 +192,8 @@ func TestAlurDemoLengkap(t *testing.T) {
 	c.post("/api/webhooks/payment", body, 401, "X-Signature", "00")
 	c.post("/api/webhooks/payment", body+" ", 401, "X-Signature", sig)
 	c.post("/api/webhooks/payment", body, 200, "X-Signature", sig)
-	s = c.post("/api/webhooks/payment", body, 200, "X-Signature", sig)
+	c.post("/api/webhooks/payment", body, 200, "X-Signature", sig)
+	s = c.state()
 	c.check(s, 0, 0, map[string]string{wa: "fulfilled", shopify: "fulfilled", shopee: "waitlisted", cod: "waitlisted"})
 
 	// Demo bisa diulang.
@@ -230,7 +245,7 @@ func TestApprovalOwner(t *testing.T) {
 
 func TestSSEMengirimJejak(t *testing.T) {
 	c := start(t)
-	res, err := http.Get(c.url + "/api/events")
+	res, err := c.http.Get(c.url + "/api/events")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,16 +271,19 @@ func sign(body string) string {
 func TestPesananFinalMarketplace(t *testing.T) {
 	c := start(t)
 	c.post("/api/demo/run", "", 200)
-	body := `{"channel":"tokopedia","order_id":"T-1","external_sku":"tokopedia-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`
+	body := fmt.Sprintf(`{"store_id":%d,"channel":"tokopedia","order_id":"T-1","external_sku":"tokopedia-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
 	c.post("/api/webhooks/orders", body, 401)
-	s := c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	s := c.state()
 	// Kedua unit sudah dijanjikan: tidak ada janji yang digeser diam-diam.
 	c.check(s, 2, 0, map[string]string{wa: "reserved", shopify: "reserved", "Tono": "conflict"})
 
 	c.post("/api/demo/reset", "", 200)
-	s = c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	s = c.state()
 	c.check(s, 1, 1, map[string]string{"Tono": "fulfilled"})
-	s = c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
+	s = c.state()
 	c.check(s, 1, 1, nil)
 }
 

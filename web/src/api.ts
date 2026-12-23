@@ -16,8 +16,9 @@ export type Task = Schemas["Task"];
 export type Run = Schemas["Run"];
 export type Trace = Schemas["Trace"];
 export type State = Schemas["State"];
+export type Session = Schemas["Session"];
 
-export async function post(path: string, body?: unknown): Promise<State> {
+export async function post<T = State>(path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
@@ -29,8 +30,16 @@ export async function post(path: string, body?: unknown): Promise<State> {
   return data;
 }
 
+/** Sesi di browser ini: undefined selama dicek, null bila perlu masuk. */
+export async function currentSession(): Promise<Session | null> {
+  const res = await fetch("/api/session");
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error();
+  return res.json();
+}
+
 /** State terbaru dari server: dimuat ulang tiap ada jejak baru, dan tiap 4 detik sebagai cadangan. */
-export function useLiveState() {
+export function useLiveState(onExpired: () => void) {
   const [state, setState] = useState<State | null>(null);
   const [online, setOnline] = useState(true);
   const seq = useRef({ sent: 0, shown: 0 });
@@ -39,6 +48,7 @@ export function useLiveState() {
     const mine = ++seq.current.sent;
     try {
       const res = await fetch("/api/state");
+      if (res.status === 401) return onExpired();
       if (!res.ok) throw new Error();
       const data: State = await res.json();
       // Jawaban lama yang datang terlambat tidak boleh menimpa yang baru.
@@ -50,7 +60,7 @@ export function useLiveState() {
     } catch {
       setOnline(false);
     }
-  }, []);
+  }, [onExpired]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;

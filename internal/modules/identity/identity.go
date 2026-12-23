@@ -1,0 +1,203 @@
+// Package identity memiliki toko, pengguna, keanggotaan, dan sesi login.
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+
+	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/platform/database"
+	"ai-deal-closer/internal/platform/httpapi"
+)
+
+const (
+	SessionTTL = 7 * 24 * time.Hour
+	// maxGuests membatasi toko pengunjung yang hidup bersamaan.
+	maxGuests   = 500
+	minPassword = 12
+	maxPassword = 200
+)
+
+// Principal adalah pemilik sesi yang sudah terbukti.
+type Principal struct {
+	UserID    int64
+	Store     domain.StoreID
+	StoreName string
+	Email     string // kosong untuk pengunjung demo
+	Guest     bool
+}
+
+type Service struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+// New: now boleh nil (memakai time.Now).
+func New(db *sql.DB, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{db, now}
+}
+
+// CreateStore membuat toko kosong tanpa anggota.
+func CreateStore(ctx context.Context, q database.Querier, name string, guest bool, at time.Time) (domain.StoreID, error) {
+	res, err := q.ExecContext(ctx, `INSERT INTO stores (name, guest, created_at) VALUES (?,?,?)`, name, guest, at.UnixMilli())
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	return domain.StoreID(id), err
+}
+
+// CreateOwner mendaftarkan pemilik beserta tokonya. Tidak ada pendaftaran
+// lewat web; dipanggil dari cmd/owner.
+func (s *Service) CreateOwner(ctx context.Context, email, password, storeName string) error {
+	a, err := mail.ParseAddress(email)
+	if err != nil || a.Address != email {
+		return fmt.Errorf("%w: email", domain.ErrInvalidInput)
+	}
+	if len(password) < minPassword || len(password) > maxPassword {
+		return fmt.Errorf("%w: password harus %d-%d karakter", domain.ErrInvalidInput, minPassword, maxPassword)
+	}
+	if strings.TrimSpace(storeName) == "" {
+		return fmt.Errorf("%w: nama toko wajib diisi", domain.ErrInvalidInput)
+	}
+	hash := hashPassword(password)
+	return database.Tx(ctx, s.db, func(tx *sql.Tx) error {
+		_, _, err := s.addMember(ctx, tx, email, hash, storeName, false)
+		return err
+	})
+}
+
+func (s *Service) addMember(ctx context.Context, tx *sql.Tx, email, hash, storeName string, guest bool) (store domain.StoreID, user int64, err error) {
+	if store, err = CreateStore(ctx, tx, storeName, guest, s.now()); err != nil {
+		return 0, 0, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (email, password_hash, created_at) VALUES (nullif(?, ''), nullif(?, ''), ?)`,
+		email, hash, s.now().UnixMilli())
+	if err != nil {
+		return 0, 0, err
+	}
+	if user, err = res.LastInsertId(); err != nil {
+		return 0, 0, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO store_members (store_id, user_id) VALUES (?,?)`, store, user)
+	return store, user, err
+}
+
+// StartGuest membuat toko demo milik satu pengunjung dan sesinya.
+func (s *Service) StartGuest(ctx context.Context) (token string, err error) {
+	err = database.Tx(ctx, s.db, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stores WHERE guest`).Scan(&n); err != nil {
+			return err
+		}
+		if n >= maxGuests {
+			return fmt.Errorf("%w: demo sedang penuh", httpapi.ErrRateLimited)
+		}
+		store, user, err := s.addMember(ctx, tx, "", "", "Toko demo", true)
+		if err != nil {
+			return err
+		}
+		token, err = s.startSession(ctx, tx, store, user)
+		return err
+	})
+	return token, err
+}
+
+// Login memeriksa password. Email yang tidak terdaftar tetap menghitung hash,
+// supaya lama jawabannya tidak membocorkan akun mana yang ada.
+func (s *Service) Login(ctx context.Context, email, password string) (token string, err error) {
+	if len(password) > maxPassword {
+		return "", httpapi.ErrBadLogin
+	}
+	var user int64
+	var store domain.StoreID
+	hash := dummyHash()
+	err = database.One(ctx, s.db, []any{&user, &store, &hash}, `SELECT u.id, m.store_id, u.password_hash
+		FROM users u JOIN store_members m ON m.user_id = u.id WHERE u.email = ? ORDER BY m.store_id LIMIT 1`, email)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return "", err
+	}
+	if !checkPassword(hash, password) || err != nil {
+		return "", httpapi.ErrBadLogin
+	}
+	return s.startSession(ctx, s.db, store, user)
+}
+
+func (s *Service) startSession(ctx context.Context, q database.Querier, store domain.StoreID, user int64) (string, error) {
+	token := rand.Text() + rand.Text()
+	now := s.now()
+	_, err := q.ExecContext(ctx, `INSERT INTO sessions (token_hash, store_id, user_id, created_at, expires_at) VALUES (?,?,?,?,?)`,
+		tokenHash(token), store, user, now.UnixMilli(), now.Add(SessionTTL).UnixMilli())
+	return token, err
+}
+
+func tokenHash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// Authenticate membuktikan sesi sekaligus keanggotaan tokonya.
+func (s *Service) Authenticate(ctx context.Context, token string) (p Principal, err error) {
+	if token == "" {
+		return p, httpapi.ErrLogin
+	}
+	err = database.One(ctx, s.db, []any{&p.UserID, &p.Store, &p.StoreName, &p.Email, &p.Guest},
+		`SELECT u.id, t.id, t.name, coalesce(u.email, ''), t.guest FROM sessions s
+		JOIN store_members m ON m.store_id = s.store_id AND m.user_id = s.user_id
+		JOIN stores t ON t.id = m.store_id JOIN users u ON u.id = m.user_id
+		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash(token), s.now().UnixMilli())
+	if errors.Is(err, domain.ErrNotFound) {
+		return p, httpapi.ErrLogin
+	}
+	return p, err
+}
+
+func (s *Service) Logout(ctx context.Context, token string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash(token))
+	return err
+}
+
+func (s *Service) Exists(ctx context.Context, store domain.StoreID) (ok bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM stores WHERE id = ?)`, store).Scan(&ok)
+	return ok, err
+}
+
+// AbandonedGuests menghapus sesi yang habis, lalu mengembalikan toko pengunjung
+// yang tidak lagi punya sesi.
+func (s *Service) AbandonedGuests(ctx context.Context) ([]domain.StoreID, error) {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, s.now().UnixMilli()); err != nil {
+		return nil, err
+	}
+	return database.List(ctx, s.db, database.Scalar[domain.StoreID],
+		`SELECT id FROM stores WHERE guest AND NOT EXISTS (SELECT 1 FROM sessions WHERE store_id = stores.id)`)
+}
+
+// DeleteGuest menghapus toko pengunjung beserta penggunanya. Data operasionalnya
+// harus sudah dihapus dalam transaksi yang sama.
+func DeleteGuest(ctx context.Context, q database.Querier, store domain.StoreID) error {
+	users, err := database.List(ctx, q, database.Scalar[int64], `SELECT user_id FROM store_members WHERE store_id = ?`, store)
+	if err != nil {
+		return err
+	}
+	if err := database.DeleteStore(ctx, q, store, "sessions", "store_members"); err != nil {
+		return err
+	}
+	for _, u := range users {
+		if _, err := q.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND email IS NULL`, u); err != nil {
+			return err
+		}
+	}
+	_, err = q.ExecContext(ctx, `DELETE FROM stores WHERE id = ? AND guest`, store)
+	return err
+}

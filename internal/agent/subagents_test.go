@@ -82,7 +82,7 @@ func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
 func TestAnalisTerputusDiulang(t *testing.T) {
 	w := newWorld(t, &script{steps: []step{calls("submit_offer", codOffer), calls("request_approval", `{"reason":"x"}`)}})
 	w.chat("COD 510rb")
-	_, err := w.db.Exec(`INSERT INTO agent_tasks (role, approval_id, created_at, updated_at) VALUES ('analis_harga', 1, 0, 0)`)
+	_, err := w.db.Exec(`INSERT INTO agent_tasks (store_id, role, approval_id, created_at, updated_at) VALUES (1, 'analis_harga', 1, 0, 0)`)
 	w.ok(err)
 	w.restart(agent.Rules{})
 	w.ok(w.BriefApprovals(t.Context()))

@@ -71,6 +71,7 @@ var allowed = map[string][]string{
 	"internal/modules/catalog":       {"internal/domain", "internal/platform"},
 	"internal/modules/channels":      {"internal/domain", "internal/platform"},
 	"internal/modules/conversations": {"internal/domain", "internal/platform"},
+	"internal/modules/identity":      {"internal/domain", "internal/platform"},
 	"internal/modules/deals":         {"internal/domain", "internal/platform", "internal/modules/catalog"},
 	"internal/modules/reports": {"internal/domain", "internal/platform", "internal/modules/catalog",
 		"internal/modules/conversations", "internal/modules/deals"},
@@ -119,11 +120,12 @@ var owners = map[string]string{
 	"approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",
 	"agent_tasks": "conversations", "audit_traces": "conversations",
+	"stores": "identity", "users": "identity", "store_members": "identity", "sessions": "identity",
 }
 
 var (
 	tableRe  = regexp.MustCompile(`\b(?:FROM|JOIN|INTO|UPDATE)\s+([a-z_]+)`)
-	createRe = regexp.MustCompile(`CREATE (?:TABLE|VIEW) ([a-z_]+)`)
+	createRe = regexp.MustCompile(`CREATE (?:TABLE|VIEW) (?:new_)?([a-z_]+)`)
 	starRe   = regexp.MustCompile(`(?i)SELECT\s+(\w+\.)?\*`)
 )
 
@@ -140,6 +142,34 @@ func TestTabelHanyaDisentuhPemiliknya(t *testing.T) {
 				if owner, ok := owners[m[1]]; ok && f.pkg != "internal/modules/"+owner {
 					t.Errorf("%s menyentuh tabel %s milik modul %s", f.path, m[1], owner)
 				}
+			}
+		}
+	}
+}
+
+// Fungsi yang memang bekerja lintas toko: pencarian token bayar yang rahasia dan
+// pekerja latar yang hanya mengambil daftar toko.
+var acrossStores = []string{
+	`SELECT store_id FROM orders WHERE payment_token = ?`,
+	`SELECT DISTINCT p.store_id FROM promises p`,
+	`SELECT DISTINCT store_id FROM approvals WHERE status = 'pending'`,
+	`SELECT DISTINCT store_id FROM agent_runs WHERE status IN`,
+}
+
+var scopedRe = regexp.MustCompile(`store_id = \?|\(store_id, `)
+
+func TestSetiapQueryDibatasiToko(t *testing.T) {
+	for _, f := range sources(t) {
+		if !under(f.pkg, "internal/modules") || f.pkg == "internal/modules/identity" {
+			continue
+		}
+		for _, s := range f.strings {
+			tables := tableRe.FindAllStringSubmatch(s, -1)
+			if len(tables) == 0 || owners[tables[0][1]] == "" || scopedRe.MatchString(s) {
+				continue
+			}
+			if !slices.ContainsFunc(acrossStores, func(p string) bool { return strings.HasPrefix(s, p) }) {
+				t.Errorf("%s: query tanpa store_id: %s", f.path, s)
 			}
 		}
 	}

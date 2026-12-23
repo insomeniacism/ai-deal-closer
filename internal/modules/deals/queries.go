@@ -3,6 +3,7 @@ package deals
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/catalog"
@@ -20,18 +21,18 @@ type Approval struct {
 func (l *Ledger) Approval(ctx context.Context, id int64) (a Approval, err error) {
 	err = database.One(ctx, l.db, []any{&a.ID, &a.DemandID, &a.ConversationID, &a.Reason, &a.Status},
 		`SELECT a.id, a.demand_id, coalesce(d.conversation_id, 0), a.reason, a.status
-		FROM approvals a JOIN demands d ON d.id = a.demand_id WHERE a.id = ?`, id)
+		FROM approvals a JOIN demands d ON d.id = a.demand_id WHERE a.id = ? AND a.store_id = ?`, id, l.store)
 	return a, err
 }
 
 // PendingApprovals mengembalikan ID approval yang menunggu owner.
 func (l *Ledger) PendingApprovals(ctx context.Context) ([]int64, error) {
-	return database.List(ctx, l.db, database.Scalar[int64], `SELECT id FROM approvals WHERE status = 'pending' ORDER BY id`)
+	return database.List(ctx, l.db, database.Scalar[int64], `SELECT id FROM approvals WHERE store_id = ? AND status = 'pending' ORDER BY id`, l.store)
 }
 
 // ChatDemand adalah permintaan terbaru satu percakapan, atau domain.ErrNotFound.
 func (l *Ledger) ChatDemand(ctx context.Context, convID int64) (domain.Demand, error) {
-	ds, err := loadDemands(ctx, l.db, `d.conversation_id = ? ORDER BY d.id DESC LIMIT 1`, convID)
+	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? ORDER BY d.id DESC LIMIT 1`, convID)
 	if err != nil {
 		return domain.Demand{}, err
 	}
@@ -43,7 +44,7 @@ func (l *Ledger) ChatDemand(ctx context.Context, convID int64) (domain.Demand, e
 
 // PromiseDemand mengembalikan permintaan pemilik sebuah janji.
 func (l *Ledger) PromiseDemand(ctx context.Context, promiseID int64) (domain.Demand, error) {
-	ds, err := loadDemands(ctx, l.db, `d.id = (SELECT demand_id FROM promises WHERE id = ?)`, promiseID)
+	ds, err := loadDemands(ctx, l.db, l.store, `d.id = (SELECT demand_id FROM promises WHERE id = ? AND store_id = ?)`, promiseID, l.store)
 	if err != nil {
 		return domain.Demand{}, err
 	}
@@ -55,26 +56,26 @@ func (l *Ledger) PromiseDemand(ctx context.Context, promiseID int64) (domain.Dem
 
 // ActivePromise mengembalikan ID janji aktif, atau domain.ErrNotFound.
 func (l *Ledger) ActivePromise(ctx context.Context, demandID int64) (id int64, err error) {
-	err = database.One(ctx, l.db, []any{&id}, `SELECT id FROM promises WHERE demand_id = ? AND status = 'active'`, demandID)
+	err = database.One(ctx, l.db, []any{&id}, `SELECT id FROM promises WHERE demand_id = ? AND store_id = ? AND status = 'active'`, demandID, l.store)
 	return id, err
 }
 
 // DemandOrders mengembalikan ID semua order yang pernah dibuat untuk permintaan.
 func (l *Ledger) DemandOrders(ctx context.Context, demandID int64) ([]int64, error) {
 	return database.List(ctx, l.db, database.Scalar[int64],
-		`SELECT o.id FROM orders o JOIN promises p ON p.id = o.promise_id WHERE p.demand_id = ?`, demandID)
+		`SELECT o.id FROM orders o JOIN promises p ON p.id = o.promise_id WHERE p.demand_id = ? AND p.store_id = ?`, demandID, l.store)
 }
 
 // OrderToken mengembalikan token bayar sebuah order.
 func (l *Ledger) OrderToken(ctx context.Context, orderID int64) (token string, err error) {
-	err = database.One(ctx, l.db, []any{&token}, `SELECT payment_token FROM orders WHERE id = ?`, orderID)
+	err = database.One(ctx, l.db, []any{&token}, `SELECT payment_token FROM orders WHERE id = ? AND store_id = ?`, orderID, l.store)
 	return token, err
 }
 
 // OfferAccepted melaporkan apakah buyer pernah menyetujui tawaran di harga ini.
 func (l *Ledger) OfferAccepted(ctx context.Context, demandID int64, price domain.Rupiah) (ok bool, err error) {
-	err = l.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE demand_id = ? AND status = 'accepted'
-		AND terms ->> 'price' = ?)`, demandID, price).Scan(&ok)
+	err = l.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE demand_id = ? AND store_id = ? AND status = 'accepted'
+		AND terms ->> 'price' = ?)`, demandID, l.store, price).Scan(&ok)
 	return ok, err
 }
 
@@ -88,14 +89,14 @@ type Position struct {
 
 func (l *Ledger) Position(ctx context.Context, skuID int64) (p Position, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		if p.SKU, err = catalog.Load(ctx, tx, skuID); err != nil {
+		if p.SKU, err = catalog.Load(ctx, tx, l.store, skuID); err != nil {
 			return err
 		}
-		if p.Held, err = Held(ctx, tx, skuID); err != nil {
+		if p.Held, err = Held(ctx, tx, l.store, skuID); err != nil {
 			return err
 		}
 		p.Available = max(0, p.SKU.Physical-p.SKU.Safety-p.Held)
-		p.Open, err = loadDemands(ctx, tx, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
+		p.Open, err = loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
 		return err
 	})
 	return p, err
@@ -109,15 +110,15 @@ type Restock struct {
 }
 
 func (l *Ledger) Restock(ctx context.Context, skuID int64) (Restock, error) {
-	return RestockFor(ctx, l.db, skuID)
+	return RestockFor(ctx, l.db, l.store, skuID)
 }
 
-func RestockFor(ctx context.Context, q database.Querier, skuID int64) (r Restock, err error) {
-	s, err := catalog.Load(ctx, q, skuID)
+func RestockFor(ctx context.Context, q database.Querier, store domain.StoreID, skuID int64) (r Restock, err error) {
+	s, err := catalog.Load(ctx, q, store, skuID)
 	if err != nil {
 		return r, err
 	}
-	ds, err := loadDemands(ctx, q, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
+	ds, err := loadDemands(ctx, q, store, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
 	for _, d := range ds {
 		r.Qty += d.Qty
 		r.Buyers++
@@ -126,9 +127,26 @@ func RestockFor(ctx context.Context, q database.Querier, skuID int64) (r Restock
 	return r, err
 }
 
-// Clear mengosongkan tabel modul ini untuk mengulang demo.
-func Clear(ctx context.Context, q database.Querier) error {
-	_, err := q.ExecContext(ctx, `DELETE FROM orders; DELETE FROM offers; DELETE FROM approvals; DELETE FROM promises;
-		DELETE FROM allocations; DELETE FROM cost_components; DELETE FROM demands`)
-	return err
+// OrderStore menemukan toko pemilik token bayar. Token itu sendiri rahasia, jadi
+// pencarian ini satu-satunya yang tidak dibatasi toko.
+func OrderStore(ctx context.Context, q database.Querier, token string) (store domain.StoreID, err error) {
+	err = database.One(ctx, q, []any{&store}, `SELECT store_id FROM orders WHERE payment_token = ?`, token)
+	return store, err
+}
+
+// StoresToSettle adalah toko dengan reservasi lewat waktu atau janji tanpa
+// tautan bayar.
+func StoresToSettle(ctx context.Context, q database.Querier, now time.Time) ([]domain.StoreID, error) {
+	return database.List(ctx, q, database.Scalar[domain.StoreID], `SELECT DISTINCT p.store_id FROM promises p
+		LEFT JOIN orders o ON o.promise_id = p.id WHERE p.status = 'active' AND (p.expires_at <= ? OR o.id IS NULL)`, now.UnixMilli())
+}
+
+// StoresWithPendingApproval adalah toko yang ownernya sedang ditunggu.
+func StoresWithPendingApproval(ctx context.Context, q database.Querier) ([]domain.StoreID, error) {
+	return database.List(ctx, q, database.Scalar[domain.StoreID], `SELECT DISTINCT store_id FROM approvals WHERE status = 'pending'`)
+}
+
+// Clear mengosongkan data satu toko.
+func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
+	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demands")
 }

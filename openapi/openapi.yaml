@@ -6,9 +6,9 @@ info:
     Kontrak API server. Tes di internal/app gagal bila rute, klasifikasi akses,
     atau bentuk respons berbeda dari file ini.
 
-    x-access: public (siapa saja), owner (data toko; di production ditolak
-    sampai login tersedia), signed (HMAC di X-Signature), demo (simulator,
-    tidak dipasang di production).
+    x-access: public (siapa saja), auth (membuka atau menutup sesi), owner (data
+    toko pemegang sesi), signed (HMAC di X-Signature), demo (simulator, butuh
+    sesi, tidak dipasang di production). Toko selalu diambil dari sesi.
 paths:
   /health:
     get:
@@ -28,6 +28,49 @@ paths:
         '200':
           description: Halaman dashboard
           content: { text/html: { schema: { type: string } } }
+  /api/session:
+    get:
+      operationId: getSession
+      summary: Pemegang sesi dan tokonya
+      x-access: owner
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '401': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/login:
+    post:
+      operationId: login
+      summary: Masuk sebagai owner
+      x-access: auth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Login' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/logout:
+    post:
+      operationId: logout
+      summary: Akhiri sesi
+      x-access: auth
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/demo/session:
+    post:
+      operationId: startDemo
+      summary: Buat toko demo sendiri untuk pengunjung (tidak ada di production)
+      x-access: auth
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/state:
     get:
       operationId: getState
@@ -62,6 +105,7 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/demands/{id}/accept-offer:
     post:
       operationId: acceptOffer
@@ -77,6 +121,7 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/approvals/{id}:
     post:
       operationId: decideApproval
@@ -95,6 +140,7 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/webhooks/payment:
     post:
       operationId: paymentWebhook
@@ -105,7 +151,7 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/PaymentNotice' } } }
       responses:
-        '200': { $ref: '#/components/responses/State' }
+        '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -121,7 +167,7 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ChannelOrder' } } }
       responses:
-        '200': { $ref: '#/components/responses/State' }
+        '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -141,6 +187,8 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/conversations/{id}/messages:
     post:
       operationId: sendMessage
@@ -157,6 +205,8 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/demo/reset:
     post:
       operationId: resetDemo
@@ -166,6 +216,8 @@ paths:
         '200': { $ref: '#/components/responses/State' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/demo/run:
     post:
       operationId: runDemo
@@ -175,6 +227,8 @@ paths:
         '200': { $ref: '#/components/responses/State' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /pay/{token}:
     post:
       operationId: sandboxPay
@@ -188,6 +242,8 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/simulator/orders/{id}/pay:
     post:
       operationId: channelPay
@@ -202,6 +258,8 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     signature:
@@ -210,6 +268,12 @@ components:
       name: X-Signature
       description: Hex HMAC-SHA256 dari body mentah dengan PAYMENT_WEBHOOK_SECRET
   responses:
+    Ok:
+      description: Berhasil
+      content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } }
+    Session:
+      description: Sesi aktif; cookie sesi dikirim bila baru dibuat
+      content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } }
     State:
       description: State terbaru setelah aksi
       content: { application/json: { schema: { $ref: '#/components/schemas/State' } } }
@@ -225,9 +289,30 @@ components:
       additionalProperties: false
       required: [code, message, request_id]
       properties:
-        code: { type: string, enum: [invalid_input, invalid_signature, login_required, cross_site, not_found, invalid_state, insufficient_stock, outside_mandate, internal] }
+        code: { type: string, enum: [invalid_input, invalid_signature, login_required, invalid_login, rate_limited, cross_site, not_found, invalid_state, insufficient_stock, outside_mandate, internal] }
         message: { type: string }
         request_id: { type: string }
+    Ok:
+      type: object
+      additionalProperties: false
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [store_id, store_name, email, guest]
+      properties:
+        store_id: { type: integer, format: int64 }
+        store_name: { type: string }
+        email: { type: string, description: Kosong untuk pengunjung demo }
+        guest: { type: boolean }
+    Login:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
     Health:
       type: object
       additionalProperties: false
@@ -470,8 +555,9 @@ components:
         amount: { $ref: '#/components/schemas/Rupiah' }
     ChannelOrder:
       type: object
-      required: [channel, order_id, external_sku, buyer, qty, price]
+      required: [store_id, channel, order_id, external_sku, buyer, qty, price]
       properties:
+        store_id: { type: integer, format: int64 }
         channel: { type: string }
         order_id: { type: string, minLength: 1, description: 'Kunci idempotensi per kanal' }
         external_sku: { type: string }

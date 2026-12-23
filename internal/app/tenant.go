@@ -1,0 +1,262 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"ai-deal-closer/internal/agent"
+	"ai-deal-closer/internal/demo"
+	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/modules/channels"
+	"ai-deal-closer/internal/modules/conversations"
+	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/reports"
+	"ai-deal-closer/internal/platform/config"
+	"ai-deal-closer/internal/platform/httpapi"
+)
+
+// tenant adalah satu toko yang sedang dipakai. Semua facade di dalamnya sudah
+// terikat ke toko itu, dan tiap toko punya agen, kanal, dan SSE sendiri.
+type tenant struct {
+	app      *App
+	store    domain.StoreID
+	ledger   *deals.Ledger
+	catalog  *catalog.Store
+	engine   *agent.Engine
+	hub      httpapi.Hub
+	handlers map[string]http.HandlerFunc
+	used     atomic.Int64 // detik unix permintaan terakhir
+	briefing sync.Mutex
+}
+
+func (a *App) newTenant(store domain.StoreID) *tenant {
+	t := &tenant{app: a, store: store, ledger: deals.New(a.db, store, a.now), catalog: catalog.New(a.db, store), handlers: map[string]http.HandlerFunc{}}
+	t.engine = newEngine(a.db, store, t.ledger, a.env, a.model, func(tr agent.Trace) { t.hub.Send(tr) })
+	for _, r := range t.routes() {
+		t.handlers[r.Pattern()] = r.Handler
+	}
+	return t
+}
+
+// tenant memuat toko saat pertama kali dipakai.
+func (a *App) tenant(ctx context.Context, store domain.StoreID) (*tenant, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if t := a.tenants[store]; t != nil {
+		return t, nil
+	}
+	if ok, err := a.identity.Exists(ctx, store); err != nil || !ok {
+		return nil, errors.Join(err, domain.ErrNotFound)
+	}
+	t := a.newTenant(store)
+	if a.env.Simulated() {
+		if _, err := t.catalog.Default(ctx); errors.Is(err, domain.ErrNotFound) {
+			if _, err := demo.Reset(ctx, a.db, store); err != nil {
+				return nil, err
+			}
+		} else if err != nil {
+			return nil, err
+		}
+		// Stok simulator hanya ada di memori, jadi sinkron ulang setelah restart.
+		if err := t.catalog.ForgetSync(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if err := t.tick(ctx); err != nil {
+		return nil, err
+	}
+	a.tenants[store] = t
+	return t, nil
+}
+
+func (t *tenant) routes() []httpapi.Route {
+	d := t.deals()
+	var comparison *reports.Comparison
+	if t.app.env.Simulated() {
+		comparison = demo.Compare()
+	}
+	var out []httpapi.Route
+	for _, m := range []interface{ Routes() []httpapi.Route }{
+		reports.Reports{DB: t.app.db, Store: t.store, Events: &t.hub, Comparison: comparison},
+		d,
+		conversations.HTTP{Start: t.startChat, Say: t.engine.Say, State: t.state},
+		demo.HTTP{Restart: t.restartDemo, Act: t.act, State: t.state, Ledger: t.ledger, Pay: d.Pay, Direct: t.engine.DirectPayment},
+	} {
+		out = append(out, m.Routes()...)
+	}
+	return out
+}
+
+func (t *tenant) deals() deals.HTTP {
+	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Quote: quote(t.app.env), Resume: t.engine.ResumeApproval}
+}
+
+func (t *tenant) orders() channels.Shop {
+	return channels.Shop{Act: t.act, FindSKU: t.catalog.FindExternal,
+		Commit: func(ctx context.Context, d domain.Demand, id string) (any, error) {
+			return t.ledger.CommitOrder(ctx, d, id)
+		}}
+}
+
+func (t *tenant) state(ctx context.Context) (any, error) {
+	r := reports.Reports{DB: t.app.db, Store: t.store}
+	if t.app.env.Simulated() {
+		r.Comparison = demo.Compare()
+	}
+	return r.State(ctx)
+}
+
+func (t *tenant) act(r *http.Request, actor, action string, args any, f func(context.Context, int64) (any, error)) (any, error) {
+	// Alur yang sudah dimulai diselesaikan walau browser menutup koneksi.
+	ctx := context.WithoutCancel(r.Context())
+	sku, err := t.catalog.Default(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := t.engine.Do(ctx, sku, actor, action, args, func(ctx context.Context) (any, error) { return f(ctx, sku) }); err != nil {
+		return nil, err
+	}
+	return t.state(ctx)
+}
+
+func (t *tenant) startChat(ctx context.Context, channel, buyer, text string) error {
+	sku, err := t.catalog.Default(ctx)
+	if err != nil {
+		return err
+	}
+	return t.engine.StartConversation(ctx, sku, channel, buyer, text)
+}
+
+func (t *tenant) restartDemo(ctx context.Context) error {
+	if err := t.engine.Exclusive(func() error {
+		_, err := demo.Reset(ctx, t.app.db, t.store)
+		return err
+	}); err != nil {
+		return err
+	}
+	return t.tick(ctx)
+}
+
+func (t *tenant) tick(ctx context.Context) error {
+	id, err := t.catalog.Default(ctx)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil // toko belum punya produk
+	}
+	if err != nil {
+		return err
+	}
+	return t.engine.Tick(ctx, id)
+}
+
+// active melaporkan apakah dashboard toko ini baru saja dibuka.
+func (t *tenant) active() bool { return time.Since(time.Unix(t.used.Load(), 0)) < 10*time.Minute }
+
+// each menjalankan f untuk setiap toko secara paralel, supaya model yang lambat
+// di satu toko tidak menahan toko lain.
+func (a *App) each(ctx context.Context, stores []domain.StoreID, f func(*tenant) error) error {
+	errs := make([]error, len(stores))
+	var wg sync.WaitGroup
+	for i, id := range stores {
+		t, err := a.tenant(ctx, id)
+		if err != nil {
+			errs[i] = err
+			continue
+		}
+		wg.Go(func() { errs[i] = f(t) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// Tick dipanggil berkala: melepas reservasi yang lewat waktu di toko mana pun,
+// dan menyamakan stok kanal di toko yang sedang dibuka.
+func (a *App) Tick(ctx context.Context) error {
+	stores, err := deals.StoresToSettle(ctx, a.db, a.now())
+	if err != nil {
+		return err
+	}
+	due := map[domain.StoreID]bool{}
+	for _, id := range stores {
+		due[id] = true
+	}
+	a.mu.Lock()
+	for id, t := range a.tenants {
+		if !due[id] && t.active() {
+			stores = append(stores, id)
+		}
+	}
+	a.mu.Unlock()
+	return a.each(ctx, stores, func(t *tenant) error { return t.tick(ctx) })
+}
+
+// Recover meneruskan percakapan agen yang terputus karena restart. Aman
+// dipanggil bertumpuk; percakapan yang sedang berjalan dilewati.
+func (a *App) Recover(ctx context.Context) error {
+	stores, err := conversations.StoresWithUnfinishedRun(ctx, a.db)
+	if err != nil {
+		return err
+	}
+	return a.each(ctx, stores, func(t *tenant) error { return t.engine.Recover(ctx) })
+}
+
+// BriefApprovals meminta sub-agent menganalisis approval yang menunggu. Aman
+// dipanggil bertumpuk; toko yang sedang dianalisis dilewati.
+func (a *App) BriefApprovals(ctx context.Context) error {
+	stores, err := deals.StoresWithPendingApproval(ctx, a.db)
+	if err != nil {
+		return err
+	}
+	return a.each(ctx, stores, func(t *tenant) error {
+		if !t.briefing.TryLock() {
+			return nil
+		}
+		defer t.briefing.Unlock()
+		return t.engine.BriefApprovals(ctx)
+	})
+}
+
+// Sweep menghapus toko pengunjung yang sesinya sudah habis.
+func (a *App) Sweep(ctx context.Context) error {
+	stores, err := a.identity.AbandonedGuests(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range stores {
+		errs = append(errs, a.deleteGuest(ctx, id))
+	}
+	return errors.Join(errs...)
+}
+
+func (a *App) deleteGuest(ctx context.Context, id domain.StoreID) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	wipe := func() error { return deleteStore(ctx, a.db, id) }
+	if t := a.tenants[id]; t != nil {
+		if err := t.engine.Exclusive(wipe); err != nil {
+			return err
+		}
+		delete(a.tenants, id)
+		return nil
+	}
+	return wipe()
+}
+
+func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env, model llm.Model, notify func(agent.Trace)) *agent.Engine {
+	// Production belum punya kanal resmi, jadi agen tidak bisa menghubungi siapa pun.
+	var chs []channels.Adapter
+	if env.Simulated() {
+		chs = demo.Simulators()
+	}
+	return agent.New(agent.Config{
+		Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store),
+		TransferFee: demo.TransferFee, Quote: quote(env), Model: model, Notify: notify,
+	}, chs...)
+}

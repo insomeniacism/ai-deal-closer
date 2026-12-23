@@ -24,8 +24,8 @@ type Trace struct {
 }
 
 func (s *Store) AddTrace(ctx context.Context, t Trace) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO audit_traces (run_id, actor, tool, args, result, error, duration_us, created_at)
-		VALUES (nullif(?, 0),?,?,?,?,?,?,?)`, t.RunID, t.Actor, t.Tool, string(t.Args), string(t.Result), t.Error, t.DurationUS, t.CreatedAt)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO audit_traces (store_id, run_id, actor, tool, args, result, error, duration_us, created_at)
+		VALUES (?,nullif(?, 0),?,?,?,?,?,?,?)`, s.id, t.RunID, t.Actor, t.Tool, string(t.Args), string(t.Result), t.Error, t.DurationUS, t.CreatedAt)
 	if err != nil {
 		return 0, fmt.Errorf("mencatat audit: %w", err)
 	}
@@ -35,7 +35,7 @@ func (s *Store) AddTrace(ctx context.Context, t Trace) (int64, error) {
 // ToolSucceeded melaporkan apakah tool pernah berhasil di percakapan ini.
 func (s *Store) ToolSucceeded(ctx context.Context, convID int64, tool string) (ok bool, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_traces t JOIN agent_runs r ON r.id = t.run_id
-		WHERE r.conversation_id = ? AND t.tool = ? AND t.error = '')`, convID, tool).Scan(&ok)
+		WHERE r.conversation_id = ? AND t.store_id = ? AND t.tool = ? AND t.error = '')`, convID, s.id, tool).Scan(&ok)
 	return ok, err
 }
 
@@ -43,9 +43,9 @@ func (s *Store) ToolSucceeded(ctx context.Context, convID int64, tool string) (o
 // bernilai false bila tugasnya sudah selesai.
 func (s *Store) StartApprovalTask(ctx context.Context, role string, approvalID int64) (id int64, ok bool, err error) {
 	t := now()
-	err = database.One(ctx, s.db, []any{&id}, `INSERT INTO agent_tasks (role, approval_id, created_at, updated_at) VALUES (?,?,?,?)
+	err = database.One(ctx, s.db, []any{&id}, `INSERT INTO agent_tasks (store_id, role, approval_id, created_at, updated_at) VALUES (?,?,?,?,?)
 		ON CONFLICT (approval_id, role) WHERE approval_id IS NOT NULL DO UPDATE SET updated_at = excluded.updated_at
-		WHERE status = 'running' RETURNING id`, role, approvalID, t, t)
+		WHERE status = 'running' RETURNING id`, s.id, role, approvalID, t, t)
 	if errors.Is(err, domain.ErrNotFound) {
 		return 0, false, nil
 	}
@@ -54,7 +54,7 @@ func (s *Store) StartApprovalTask(ctx context.Context, role string, approvalID i
 
 func (s *Store) StartRunTask(ctx context.Context, role string, runID int64) (int64, error) {
 	t := now()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO agent_tasks (role, run_id, created_at, updated_at) VALUES (?,?,?,?)`, role, runID, t, t)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO agent_tasks (store_id, role, run_id, created_at, updated_at) VALUES (?,?,?,?,?)`, s.id, role, runID, t, t)
 	if err != nil {
 		return 0, err
 	}
@@ -62,13 +62,13 @@ func (s *Store) StartRunTask(ctx context.Context, role string, runID int64) (int
 }
 
 func (s *Store) FinishTask(ctx context.Context, id int64, status, model, result, msg string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE agent_tasks SET status = ?, model = ?, result = ?, error = ?, updated_at = ? WHERE id = ?`,
-		status, model, result, msg, now(), id)
+	_, err := s.db.ExecContext(ctx, `UPDATE agent_tasks SET status = ?, model = ?, result = ?, error = ?, updated_at = ? WHERE id = ? AND store_id = ?`,
+		status, model, result, msg, now(), id, s.id)
 	return err
 }
 
 // FinishedTasks menghitung tugas analis yang sudah berakhir untuk satu approval.
 func (s *Store) FinishedTasks(ctx context.Context, approvalID int64) (n int, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM agent_tasks WHERE approval_id = ? AND status <> 'running'`, approvalID).Scan(&n)
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM agent_tasks WHERE approval_id = ? AND store_id = ? AND status <> 'running'`, approvalID, s.id).Scan(&n)
 	return n, err
 }

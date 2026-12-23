@@ -22,16 +22,18 @@ import (
 )
 
 type Ledger struct {
-	db  *sql.DB
-	now func() time.Time
+	db    *sql.DB
+	store domain.StoreID
+	now   func() time.Time
 }
 
-// New membuat ledger. now boleh nil (memakai time.Now).
-func New(db *sql.DB, now func() time.Time) *Ledger {
+// New membuat ledger yang hanya melihat data satu toko. now boleh nil (memakai
+// time.Now).
+func New(db *sql.DB, store domain.StoreID, now func() time.Time) *Ledger {
 	if now == nil {
 		now = time.Now
 	}
-	return &Ledger{db: db, now: now}
+	return &Ledger{db: db, store: store, now: now}
 }
 
 type Promise struct {
@@ -69,16 +71,16 @@ func (l *Ledger) AddDemand(ctx context.Context, d domain.Demand) (id int64, err 
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO demands (sku_id, channel, buyer, qty, price, payment, conversation_id, created_at)
-			VALUES (?,?,?,?,?,?,nullif(?, 0),?)`,
-			d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, d.ConversationID, l.now().UnixMilli())
+			`INSERT INTO demands (store_id, sku_id, channel, buyer, qty, price, payment, conversation_id, created_at)
+			VALUES (?,?,?,?,?,?,?,nullif(?, 0),?)`,
+			l.store, d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, d.ConversationID, l.now().UnixMilli())
 		if err != nil {
 			return err
 		}
 		if id, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		return saveCosts(ctx, tx, id, d.Costs)
+		return l.saveCosts(ctx, tx, id, d.Costs)
 	})
 	return id, err
 }
@@ -95,19 +97,19 @@ func (l *Ledger) changeTerms(ctx context.Context, tx *sql.Tx, demandID int64, qt
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE demands SET qty = ?, price = ?, payment = ?, status = 'new'
-		WHERE id = ? AND status IN ('new', 'waitlisted', 'needs_approval')`, qty, price, pay, demandID)
+		WHERE id = ? AND store_id = ? AND status IN ('new', 'waitlisted', 'needs_approval')`, qty, price, pay, demandID, l.store)
 	if err := mustAffect(res, err); err != nil {
 		return err
 	}
 	for _, q := range []string{
-		`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND status = 'pending'`,
-		`UPDATE offers SET status = 'superseded' WHERE demand_id = ? AND status = 'open'`,
+		`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'pending'`,
+		`UPDATE offers SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'open'`,
 	} {
-		if _, err := tx.ExecContext(ctx, q, demandID); err != nil {
+		if _, err := tx.ExecContext(ctx, q, demandID, l.store); err != nil {
 			return err
 		}
 	}
-	return saveCosts(ctx, tx, demandID, c)
+	return l.saveCosts(ctx, tx, demandID, c)
 }
 
 // Allocate memeringkat semua permintaan yang belum terkomitmen untuk satu SKU,
@@ -117,11 +119,11 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		return nil, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		s, err := catalog.Load(ctx, tx, skuID)
+		s, err := catalog.Load(ctx, tx, l.store, skuID)
 		if err != nil {
 			return err
 		}
-		ds, err := loadDemands(ctx, tx, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
+		ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
 		if err != nil {
 			return err
 		}
@@ -132,8 +134,8 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 			}
 			dec.Rank = i + 1
 			if _, err := tx.ExecContext(ctx, `INSERT INTO allocations
-				(demand_id, rank, contribution, outcome, reason, created_at) VALUES (?,?,?,?,?,?)`,
-				d.ID, dec.Rank, dec.Evaluation.Contribution, dec.Outcome, dec.Reason, l.now().UnixMilli()); err != nil {
+				(store_id, demand_id, rank, contribution, outcome, reason, created_at) VALUES (?,?,?,?,?,?,?)`,
+				l.store, d.ID, dec.Rank, dec.Evaluation.Contribution, dec.Outcome, dec.Reason, l.now().UnixMilli()); err != nil {
 				return err
 			}
 			out = append(out, dec)
@@ -160,7 +162,7 @@ func (l *Ledger) decide(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domain
 	default:
 		return dec, err
 	}
-	return dec, setStatus(ctx, tx, d.ID, string(dec.Outcome))
+	return dec, l.setStatus(ctx, tx, d.ID, string(dec.Outcome))
 }
 
 // Reserve menjanjikan stok untuk satu permintaan tanpa pemeringkatan.
@@ -169,14 +171,14 @@ func (l *Ledger) Reserve(ctx context.Context, demandID int64) (p Promise, err er
 		return p, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		ds, err := loadDemands(ctx, tx, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
+		ds, err := loadDemands(ctx, tx, l.store, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
 		if err != nil {
 			return err
 		}
 		if len(ds) == 0 {
 			return domain.ErrInvalidState
 		}
-		s, err := catalog.Load(ctx, tx, ds[0].SKUID)
+		s, err := catalog.Load(ctx, tx, l.store, ds[0].SKUID)
 		if err != nil {
 			return err
 		}
@@ -192,16 +194,16 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domai
 	if !e.WithinMandate() {
 		// Approval hanya berlaku untuk syarat yang disetujui atau yang lebih baik.
 		var ok bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE demand_id = ?
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE demand_id = ? AND store_id = ?
 			AND status = 'approved' AND qty = ? AND payment = ? AND price <= ? AND contribution <= ?)`,
-			d.ID, d.Qty, d.Payment, d.Price, e.Contribution).Scan(&ok); err != nil {
+			d.ID, l.store, d.Qty, d.Payment, d.Price, e.Contribution).Scan(&ok); err != nil {
 			return Promise{}, err
 		}
 		if !ok {
 			return Promise{}, domain.ErrOutsideMandate
 		}
 	}
-	free, err := AvailableIn(ctx, tx, s.ID)
+	free, err := AvailableIn(ctx, tx, l.store, s.ID)
 	if err != nil {
 		return Promise{}, err
 	}
@@ -211,8 +213,8 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domai
 	now := l.now()
 	exp := now.Add(s.Mandate.ReservationTTL)
 	res, err := tx.ExecContext(ctx, `INSERT INTO promises
-		(demand_id, sku_id, qty, price, payment, created_at, expires_at) VALUES (?,?,?,?,?,?,?)`,
-		d.ID, s.ID, d.Qty, d.Price, d.Payment, now.UnixMilli(), exp.UnixMilli())
+		(store_id, demand_id, sku_id, qty, price, payment, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)`,
+		l.store, d.ID, s.ID, d.Qty, d.Price, d.Payment, now.UnixMilli(), exp.UnixMilli())
 	if err != nil {
 		return Promise{}, err
 	}
@@ -220,7 +222,7 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domai
 	if err != nil {
 		return Promise{}, err
 	}
-	return Promise{ID: id, DemandID: d.ID, Qty: d.Qty, ExpiresAt: exp}, setStatus(ctx, tx, d.ID, "reserved")
+	return Promise{ID: id, DemandID: d.ID, Qty: d.Qty, ExpiresAt: exp}, l.setStatus(ctx, tx, d.ID, "reserved")
 }
 
 // Fulfill menutup janji setelah pembayaran masuk dan mengurangi stok fisik.
@@ -234,7 +236,7 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 	var demandID, skuID int64
 	var qty int
 	var status string
-	err := tx.QueryRowContext(ctx, `SELECT demand_id, sku_id, qty, status FROM promises WHERE id = ?`, promiseID).
+	err := tx.QueryRowContext(ctx, `SELECT demand_id, sku_id, qty, status FROM promises WHERE id = ? AND store_id = ?`, promiseID, l.store).
 		Scan(&demandID, &skuID, &qty, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrNotFound
@@ -248,15 +250,15 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 	if status != "active" {
 		return fmt.Errorf("%w: janji %s", domain.ErrInvalidState, status)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE promises SET status = 'fulfilled' WHERE id = ?`, promiseID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE promises SET status = 'fulfilled' WHERE id = ? AND store_id = ?`, promiseID, l.store); err != nil {
 		return err
 	}
-	if ok, err := catalog.TakeStock(ctx, tx, skuID, qty, 0); err != nil {
+	if ok, err := catalog.TakeStock(ctx, tx, l.store, skuID, qty, 0); err != nil {
 		return err
 	} else if !ok {
 		return fmt.Errorf("stok fisik kurang dari janji %d", promiseID) // melanggar invarian ledger
 	}
-	return setStatus(ctx, tx, demandID, "fulfilled")
+	return l.setStatus(ctx, tx, demandID, "fulfilled")
 }
 
 // Release melepas janji aktif (mis. buyer batal) dan mempromosikan waitlist.
@@ -291,7 +293,7 @@ func (l *Ledger) ExpireDue(ctx context.Context) (promoted []Promise, err error) 
 // slice non-nil (mungkin kosong) bila ada.
 func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where string, arg any) ([]Promise, error) {
 	rows, err := tx.QueryContext(ctx,
-		`UPDATE promises SET status = ? WHERE status = 'active' AND `+where+` RETURNING demand_id, sku_id`, status, arg)
+		`UPDATE promises SET status = ? WHERE store_id = ? AND status = 'active' AND `+where+` RETURNING demand_id, sku_id`, status, l.store, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -316,17 +318,17 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 		return nil, nil
 	}
 	for _, id := range demandIDs {
-		if err := setStatus(ctx, tx, id, status); err != nil {
+		if err := l.setStatus(ctx, tx, id, status); err != nil {
 			return nil, err
 		}
 	}
 	promoted := []Promise{}
 	for _, id := range skuIDs {
-		s, err := catalog.Load(ctx, tx, id)
+		s, err := catalog.Load(ctx, tx, l.store, id)
 		if err != nil {
 			return nil, err
 		}
-		ds, err := loadDemands(ctx, tx, `d.sku_id = ? AND d.status = 'waitlisted'`, id)
+		ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status = 'waitlisted'`, id)
 		if err != nil {
 			return nil, err
 		}
@@ -347,7 +349,7 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 // RequestApproval membuat kartu approval untuk syarat deal saat ini.
 func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason string) (id int64, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		ds, err := loadDemands(ctx, tx, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
+		ds, err := loadDemands(ctx, tx, l.store, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
 		if err != nil {
 			return err
 		}
@@ -355,7 +357,7 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 			return domain.ErrInvalidState
 		}
 		d := ds[0]
-		s, err := catalog.Load(ctx, tx, d.SKUID)
+		s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
 		if err != nil {
 			return err
 		}
@@ -363,19 +365,19 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 			return fmt.Errorf("%w: syarat sudah sesuai mandat", domain.ErrInvalidState)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND status = 'pending'`, d.ID); err != nil {
+			`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, d.ID, l.store); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO approvals
-			(demand_id, qty, price, payment, contribution, reason, created_at) VALUES (?,?,?,?,?,?,?)`,
-			d.ID, d.Qty, d.Price, d.Payment, domain.Contribution(d.Price, s.COGS, d.Costs), reason, l.now().UnixMilli())
+			(store_id, demand_id, qty, price, payment, contribution, reason, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+			l.store, d.ID, d.Qty, d.Price, d.Payment, domain.Contribution(d.Price, s.COGS, d.Costs), reason, l.now().UnixMilli())
 		if err != nil {
 			return err
 		}
 		if id, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		return setStatus(ctx, tx, d.ID, "needs_approval")
+		return l.setStatus(ctx, tx, d.ID, "needs_approval")
 	})
 	return id, err
 }
@@ -390,15 +392,15 @@ func (l *Ledger) DecideApproval(ctx context.Context, approvalID int64, approve b
 	return l.tx(ctx, func(tx *sql.Tx) error {
 		var demandID int64
 		err := tx.QueryRowContext(ctx, `UPDATE approvals SET status = ?, note = ?, decided_at = ?
-			WHERE id = ? AND status = 'pending' RETURNING demand_id`,
-			status, note, l.now().UnixMilli(), approvalID).Scan(&demandID)
+			WHERE id = ? AND store_id = ? AND status = 'pending' RETURNING demand_id`,
+			status, note, l.now().UnixMilli(), approvalID, l.store).Scan(&demandID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrInvalidState
 		}
 		if err != nil {
 			return err
 		}
-		return setStatus(ctx, tx, demandID, demandStatus)
+		return l.setStatus(ctx, tx, demandID, demandStatus)
 	})
 }
 
@@ -406,32 +408,32 @@ func (l *Ledger) DecideApproval(ctx context.Context, approvalID int64, approve b
 func (l *Ledger) Available(ctx context.Context, skuID int64) (n int, err error) {
 	// Satu transaksi, supaya stok fisik dan janji dibaca di saat yang sama.
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		n, err = AvailableIn(ctx, tx, skuID)
+		n, err = AvailableIn(ctx, tx, l.store, skuID)
 		return err
 	})
 	return n, err
 }
 
 // AvailableIn adalah Available di dalam transaksi pemanggil.
-func AvailableIn(ctx context.Context, q database.Querier, skuID int64) (int, error) {
-	s, err := catalog.Load(ctx, q, skuID)
+func AvailableIn(ctx context.Context, q database.Querier, store domain.StoreID, skuID int64) (int, error) {
+	s, err := catalog.Load(ctx, q, store, skuID)
 	if err != nil {
 		return 0, err
 	}
-	held, err := Held(ctx, q, skuID)
+	held, err := Held(ctx, q, store, skuID)
 	return max(0, s.Physical-s.Safety-held), err
 }
 
 // Held adalah jumlah unit yang sedang dijanjikan.
-func Held(ctx context.Context, q database.Querier, skuID int64) (n int, err error) {
-	err = q.QueryRowContext(ctx, `SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = ? AND status = 'active'`, skuID).Scan(&n)
+func Held(ctx context.Context, q database.Querier, store domain.StoreID, skuID int64) (n int, err error) {
+	err = q.QueryRowContext(ctx, `SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = ? AND store_id = ? AND status = 'active'`, skuID, store).Scan(&n)
 	return n, err
 }
 
-func loadDemands(ctx context.Context, q database.Querier, where string, args ...any) ([]domain.Demand, error) {
+func loadDemands(ctx context.Context, q database.Querier, store domain.StoreID, where string, args ...any) ([]domain.Demand, error) {
 	rows, err := q.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at, coalesce(d.conversation_id, 0),
 		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
-		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE `+where, args...)
+		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE d.store_id = ? AND `+where, append([]any{store}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -451,15 +453,15 @@ func loadDemands(ctx context.Context, q database.Querier, where string, args ...
 	return out, rows.Err()
 }
 
-func saveCosts(ctx context.Context, tx *sql.Tx, demandID int64, c domain.Costs) error {
+func (l *Ledger) saveCosts(ctx context.Context, tx *sql.Tx, demandID int64, c domain.Costs) error {
 	_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO cost_components
-		(demand_id, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss) VALUES (?,?,?,?,?,?,?)`,
-		demandID, c.ChannelFee, c.PaymentFee, c.ShippingSubsidy, c.Promo, c.Packing, c.ExpectedLoss)
+		(store_id, demand_id, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss) VALUES (?,?,?,?,?,?,?,?)`,
+		l.store, demandID, c.ChannelFee, c.PaymentFee, c.ShippingSubsidy, c.Promo, c.Packing, c.ExpectedLoss)
 	return err
 }
 
-func setStatus(ctx context.Context, tx *sql.Tx, demandID int64, status string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE demands SET status = ? WHERE id = ?`, status, demandID)
+func (l *Ledger) setStatus(ctx context.Context, tx *sql.Tx, demandID int64, status string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE demands SET status = ? WHERE id = ? AND store_id = ?`, status, demandID, l.store)
 	return err
 }
 

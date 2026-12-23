@@ -3,6 +3,7 @@ package conversations
 import (
 	"context"
 
+	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -71,29 +72,29 @@ type Activity struct {
 	Traces        []TraceView        `json:"traces"`
 }
 
-func LoadActivity(ctx context.Context, q database.Querier) (v Activity, err error) {
+func LoadActivity(ctx context.Context, q database.Querier, store domain.StoreID) (v Activity, err error) {
 	if v.Conversations, err = database.List(ctx, q, func(c *ConversationView) []any {
 		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Plan, &c.CreatedAt}
-	}, `SELECT id, sku_id, channel, buyer, plan, created_at FROM conversations ORDER BY id DESC LIMIT 200`); err != nil {
+	}, `SELECT id, sku_id, channel, buyer, plan, created_at FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Messages, err = database.List(ctx, q, func(m *MessageView) []any {
 		return []any{&m.ID, &m.ConversationID, &m.Sender, &m.Text, &m.OrderID, &m.CreatedAt}
-	}, `SELECT id, conversation_id, sender, text, order_id, created_at FROM messages ORDER BY id DESC LIMIT 500`); err != nil {
+	}, `SELECT id, conversation_id, sender, text, order_id, created_at FROM messages WHERE store_id = ? ORDER BY id DESC LIMIT 500`, store); err != nil {
 		return v, err
 	}
 	if v.Tasks, err = database.List(ctx, q, func(t *TaskView) []any {
 		return []any{&t.ID, &t.Role, &t.ApprovalID, &t.RunID, &t.Status, &t.Model, &t.Result, &t.Error, &t.CreatedAt, &t.UpdatedAt}
-	}, `SELECT id, role, approval_id, run_id, status, model, result, error, created_at, updated_at FROM agent_tasks ORDER BY id DESC LIMIT 200`); err != nil {
+	}, `SELECT id, role, approval_id, run_id, status, model, result, error, created_at, updated_at FROM agent_tasks WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Runs, err = database.List(ctx, q, func(r *RunView) []any {
 		return []any{&r.ID, &r.ConversationID, &r.Model, &r.Status, &r.Steps, &r.ApprovalID, &r.Error, &r.CreatedAt, &r.UpdatedAt}
-	}, `SELECT id, conversation_id, model, status, steps, approval_id, error, created_at, updated_at FROM agent_runs ORDER BY id DESC LIMIT 200`); err != nil {
+	}, `SELECT id, conversation_id, model, status, steps, approval_id, error, created_at, updated_at FROM agent_runs WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	v.Traces, err = database.List(ctx, q, func(t *TraceView) []any {
 		return []any{&t.ID, &t.RunID, &t.Actor, &t.Tool, &t.Args, &t.Result, &t.Error, &t.DurationUS, &t.CreatedAt}
-	}, `SELECT id, run_id, actor, tool, args, result, error, duration_us, created_at FROM audit_traces ORDER BY id DESC LIMIT 200`)
+	}, `SELECT id, run_id, actor, tool, args, result, error, duration_us, created_at FROM audit_traces WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store)
 	return v, err
 }

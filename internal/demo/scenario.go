@@ -76,32 +76,40 @@ func Compare() *reports.Comparison {
 	return &c
 }
 
-// Reset mengosongkan seluruh data, lalu mengisi SKU dan pemetaan kanal demo.
-func Reset(ctx context.Context, db *sql.DB) (id int64, err error) {
+// Reset mengosongkan data satu toko, lalu mengisi SKU dan pemetaan kanal demo.
+func Reset(ctx context.Context, db *sql.DB, store domain.StoreID) (id int64, err error) {
 	err = database.Tx(ctx, db, func(tx *sql.Tx) error {
-		// Relasi antar-modul diperiksa saat commit, jadi urutan modul bebas.
-		if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
+		if err := Wipe(ctx, tx, store); err != nil {
 			return err
 		}
-		for _, clear := range []func(context.Context, database.Querier) error{conversations.Clear, deals.Clear, catalog.Clear} {
-			if err := clear(ctx, tx); err != nil {
-				return err
-			}
-		}
-		id, err = SeedSKU(ctx, tx)
+		id, err = SeedSKU(ctx, tx, store)
 		return err
 	})
 	return id, err
 }
 
+// Wipe menghapus semua data operasional satu toko. Relasi antar-modul diperiksa
+// saat commit, jadi urutan modul bebas.
+func Wipe(ctx context.Context, tx *sql.Tx, store domain.StoreID) error {
+	if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
+		return err
+	}
+	for _, clear := range []func(context.Context, database.Querier, domain.StoreID) error{conversations.Clear, deals.Clear, catalog.Clear} {
+		if err := clear(ctx, tx, store); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SeedSKU membuat SKU demo beserta mandat dan pemetaan kanalnya.
-func SeedSKU(ctx context.Context, q database.Querier) (int64, error) {
+func SeedSKU(ctx context.Context, q database.Querier, store domain.StoreID) (int64, error) {
 	const code = "SPT-HTM-42"
 	var ms []catalog.Mapping
 	for _, ch := range Channels {
 		ms = append(ms, catalog.Mapping{Channel: ch, ExternalSKU: ch + "-" + code})
 	}
-	return catalog.Add(ctx, q, code, catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate}, ms)
+	return catalog.Add(ctx, q, store, code, catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate}, ms)
 }
 
 // Simulators membuat kanal tiruan di memori. Hanya kanal langsung yang boleh

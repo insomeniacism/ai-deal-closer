@@ -107,7 +107,7 @@ func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
 	registered := map[string]string{}
 	for _, r := range start(t).srv.Routes() {
 		registered[r.Pattern()] = string(r.Access)
-		if !slices.Contains([]httpapi.Access{httpapi.Public, httpapi.Owner, httpapi.Signed, httpapi.Demo}, r.Access) {
+		if !slices.Contains([]httpapi.Access{httpapi.Public, httpapi.Auth, httpapi.Owner, httpapi.Signed, httpapi.Demo}, r.Access) {
 			t.Errorf("%s tidak punya klasifikasi akses", r.Pattern())
 		}
 		if r.Access == httpapi.Public && r.Method != "GET" {
@@ -123,13 +123,16 @@ func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
 func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c := start(t)
 	c.get("/health")
+	addOwner(t, c.srv)
+	c.post("/api/login", loginBody, 200)
+	c.store = c.get("/api/session").StoreID
 	c.post("/api/demo/reset", "", 200)
 	s := c.post("/api/demo/run", "", 200)
 	c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 200)
 	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
 	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", orderOf(s, shopify).ID), "", 200)
 	c.post("/api/demo/reset", "", 200)
-	order := `{"channel":"shopee","order_id":"S-1","external_sku":"shopee-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`
+	order := fmt.Sprintf(`{"store_id":%d,"channel":"shopee","order_id":"S-1","external_sku":"shopee-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
 	c.post("/api/webhooks/orders", order, 200, "X-Signature", sign(order))
 	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Ani","qty":1,"price":510000,"payment":"cod"}`, 200)
 	if err := c.srv.BriefApprovals(t.Context()); err != nil {
@@ -142,6 +145,7 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"halo"}`, 200)
 	c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"500rb transfer"}`, 200)
 	c.state()
+	c.post("/api/logout", "", 200)
 
 	for _, r := range c.srv.Routes() {
 		// Dashboard dan SSE bukan JSON; keduanya diuji terpisah.
@@ -175,17 +179,16 @@ func TestProductionTanpaDemoDanMenutupRuteOwner(t *testing.T) {
 	}
 	defer db.Close()
 	o := Options{DB: db, Env: config.Production, WebhookSecret: []byte("rahasia"), Model: agent.Rules{}}
-	a, err := New(t.Context(), o)
+	a, err := New(o)
 	if err != nil {
 		t.Fatal(err)
-	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM skus`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("production terisi %d produk demo, error %v", n, err)
 	}
 	h := a.Handler()
 	for _, r := range start(t).srv.Routes() {
 		want := map[httpapi.Access]int{httpapi.Owner: 401, httpapi.Signed: 401, httpapi.Demo: 404}[r.Access]
+		if r.Path == "/api/demo/session" {
+			want = 404
+		}
 		if want == 0 {
 			continue
 		}
@@ -195,8 +198,23 @@ func TestProductionTanpaDemoDanMenutupRuteOwner(t *testing.T) {
 			t.Errorf("%s: %s, mau %d", r.Pattern(), strconv.Itoa(w.Code), want)
 		}
 	}
+	// Owner sungguhan bisa masuk; tokonya kosong, tanpa produk demo.
+	addOwner(t, a)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/api/login", strings.NewReader(loginBody)))
+	cookies := w.Result().Cookies()
+	if w.Code != 200 || len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("login production: %d %+v", w.Code, cookies)
+	}
+	req := httptest.NewRequest("GET", "/api/state", nil)
+	req.AddCookie(cookies[0])
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if !strings.Contains(w.Body.String(), `"skus":[]`) || !strings.Contains(w.Body.String(), `"comparison":null`) {
+		t.Errorf("toko production: %d %s", w.Code, w.Body)
+	}
 	o.WebhookSecret = nil
-	if _, err := New(t.Context(), o); err == nil {
+	if _, err := New(o); err == nil {
 		t.Error("secret kosong diterima")
 	}
 }

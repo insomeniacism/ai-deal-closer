@@ -11,6 +11,10 @@ import (
 // Rupiah adalah nominal uang dalam rupiah utuh.
 type Rupiah int64
 
+// StoreID adalah batas data. Nilainya berasal dari sesi login atau webhook
+// bertanda tangan, tidak pernah dari body atau header biasa.
+type StoreID int64
+
 type PaymentMethod string
 
 const (

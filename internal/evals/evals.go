@@ -164,11 +164,10 @@ func play(ctx context.Context, m llm.Model, buyer []string) (o outcome, err erro
 		return o, err
 	}
 	defer db.Close()
-	sku, err := demo.Reset(ctx, db)
+	e, sku, err := app.NewDemoStore(ctx, db, m)
 	if err != nil {
 		return o, err
 	}
-	e := app.NewEngine(db, m)
 	for i, text := range buyer {
 		if i == 0 {
 			err = e.StartConversation(ctx, sku, "whatsapp", "Budi", text)

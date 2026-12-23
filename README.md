@@ -17,12 +17,13 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 
 ```text
 .
-├── cmd/{server,eval}/      # Entry point HTTP server dan eval agen
+├── cmd/{server,eval,owner}/ # HTTP server, eval agen, pembuatan akun owner
 ├── openapi/openapi.yaml    # Kontrak API; diperiksa tes, sumber tipe TypeScript
 ├── internal/
 │   ├── app/                # Satu-satunya tempat merangkai modul, agen, dan HTTP
 │   ├── domain/             # Formula kontribusi, mandat, peringkat (tanpa I/O)
 │   ├── modules/
+│   │   ├── identity/       # Toko, pengguna, sesi login
 │   │   ├── catalog/        # SKU, mandat, pemetaan kanal
 │   │   ├── deals/          # Permintaan, tawaran, approval, janji stok, order (ledger anti-oversell)
 │   │   ├── conversations/  # Chat, run agen, tugas sub-agent, jejak audit
@@ -50,7 +51,16 @@ go run ./cmd/server                          # buka http://localhost:8080
 
 Tanpa langkah pertama, API tetap jalan dan halaman utama menampilkan petunjuk build. Saat mengubah tampilan, jalankan server lalu `cd web && npm run dev`.
 
-> Dashboard belum memakai login: siapa pun yang membuka alamatnya bisa melihat modal dan memutuskan approval. Jangan deploy publik sebelum login owner ada.
+Halaman pertama menawarkan dua jalan masuk:
+
+- **Coba demo tanpa akun:** setiap pengunjung mendapat toko sendiri. Toko itu dihapus setelah sesinya habis (7 hari).
+- **Owner:** akun dibuat dari terminal, tidak ada pendaftaran lewat web.
+
+  ```bash
+  go run ./cmd/owner -email owner@contoh.id -store "Toko Contoh"   # lalu ketik password
+  ```
+
+Sesi disimpan di cookie `HttpOnly`, password memakai Argon2id. Semua tabel operasional punya `store_id`, dan toko selalu diambil dari sesi, bukan dari body atau header. Data dari versi sebelum ada toko dipindah ke toko 1 dan belum punya pemilik.
 
 Cek health endpoint:
 
@@ -63,20 +73,23 @@ Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PAYMENT_WEBHO
 | `APP_ENV` | Perilaku |
 |---|---|
 | `development` (bawaan), `demo` | Data demo, kanal simulator, dan pembayaran sandbox aktif |
-| `production` | Wajib ada webhook secret, tanpa endpoint demo, dan semua rute owner dijawab 401 sampai login dibuat. Belum bisa dipakai berjualan |
+| `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: belum ada kanal resmi dan pengelolaan produk |
 
-Nilai lain membuat server menolak jalan.
+Nilai lain membuat server menolak jalan. Isi `TRUST_PROXY=true` bila server di belakang reverse proxy, supaya batas percobaan login dihitung per alamat pengunjung.
 
 Menjalankan skenario demo:
 
 ```bash
-curl -X POST http://localhost:8080/api/demo/run
+curl -c sesi.txt -X POST http://localhost:8080/api/demo/session
+curl -b sesi.txt -X POST http://localhost:8080/api/demo/run
 ```
 
-Setiap rute punya klasifikasi akses (`public`, `owner`, `signed`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
+Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
 
 | Endpoint | Fungsi |
 |---|---|
+| `POST /api/demo/session` | Buat toko demo sendiri |
+| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Sesi owner |
 | `GET /api/state` | Potret lengkap untuk dashboard |
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
 | `POST /api/demo/reset`, `POST /api/demo/run` | Reset data / jalankan skenario emas |
@@ -87,7 +100,7 @@ Setiap rute punya klasifikasi akses (`public`, `owner`, `signed`, `demo`) di [`o
 | `POST /api/conversations/{id}/messages` | Pesan buyer berikutnya: `text` |
 | `POST /pay/{token}` | Simulasi pembayaran lewat tautan sendiri (WhatsApp/toko sendiri) |
 | `POST /api/simulator/orders/{id}/pay` | Simulasi pembayaran di checkout marketplace |
-| `POST /api/webhooks/orders` | Pesanan final marketplace (bertanda tangan): `channel`, `order_id`, `external_sku`, `buyer`, `qty`, `price` |
+| `POST /api/webhooks/orders` | Pesanan final marketplace (bertanda tangan): `store_id`, `channel`, `order_id`, `external_sku`, `buyer`, `qty`, `price` |
 | `POST /api/webhooks/payment` | Webhook: `token`, `ref`, `amount`; header `X-Signature` = hex HMAC-SHA256 body |
 
 Semua kanal adalah simulator.

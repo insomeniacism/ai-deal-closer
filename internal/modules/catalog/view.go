@@ -30,14 +30,14 @@ type ChannelView struct {
 	SyncedStock *int   `json:"synced_stock"` // null: belum pernah tersinkron
 }
 
-func SKUViews(ctx context.Context, q database.Querier) ([]SKUView, error) {
+func SKUViews(ctx context.Context, q database.Querier, store domain.StoreID) ([]SKUView, error) {
 	return database.List(ctx, q, func(v *SKUView) []any {
 		return []any{&v.ID, &v.Code, &v.Name, &v.PhysicalStock, &v.SafetyStock, &v.COGS, &v.ListPrice, &v.MinPrice, &v.MinContribution, &v.ReservationTTLMS}
 	}, `SELECT s.id, s.code, s.name, s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms
-		FROM skus s JOIN mandates m ON m.sku_id = s.id ORDER BY s.id`)
+		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.store_id = ? ORDER BY s.id`, store)
 }
 
-func ChannelViews(ctx context.Context, q database.Querier) ([]ChannelView, error) {
+func ChannelViews(ctx context.Context, q database.Querier, store domain.StoreID) ([]ChannelView, error) {
 	return database.List(ctx, q, func(v *ChannelView) []any { return []any{&v.Channel, &v.SKUID, &v.ExternalSKU, &v.SyncedStock} },
-		`SELECT channel, sku_id, external_sku, synced_stock FROM channel_mappings ORDER BY channel`)
+		`SELECT channel, sku_id, external_sku, synced_stock FROM channel_mappings WHERE store_id = ? ORDER BY channel`, store)
 }

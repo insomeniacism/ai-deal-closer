@@ -15,9 +15,13 @@ import (
 
 const historyLimit = 30
 
-type Store struct{ db *sql.DB }
+// Store terikat ke satu toko.
+type Store struct {
+	db *sql.DB
+	id domain.StoreID
+}
 
-func New(db *sql.DB) *Store { return &Store{db} }
+func New(db *sql.DB, store domain.StoreID) *Store { return &Store{db, store} }
 
 type Conversation struct {
 	ID, SKUID      int64
@@ -42,8 +46,8 @@ type Run struct {
 func now() int64 { return time.Now().UnixMilli() }
 
 func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO conversations (sku_id, channel, buyer, created_at) VALUES (?,?,?,?)`,
-		skuID, channel, buyer, now())
+	res, err := s.db.ExecContext(ctx, `INSERT INTO conversations (store_id, sku_id, channel, buyer, created_at) VALUES (?,?,?,?,?)`,
+		s.id, skuID, channel, buyer, now())
 	if err != nil {
 		return 0, err
 	}
@@ -52,7 +56,7 @@ func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (i
 
 func (s *Store) Load(ctx context.Context, id int64) (Conversation, error) {
 	c := Conversation{ID: id}
-	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer}, `SELECT sku_id, channel, buyer FROM conversations WHERE id = ?`, id)
+	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer}, `SELECT sku_id, channel, buyer FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
 	return c, err
 }
 
@@ -62,16 +66,16 @@ func (s *Store) StartRun(ctx context.Context, convID int64, sender, text, model 
 	err = database.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		t := now()
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_runs SET status = 'superseded', updated_at = ?
-			WHERE conversation_id = ? AND status IN ('running', 'waiting_approval')`, t, convID); err != nil {
+			WHERE conversation_id = ? AND store_id = ? AND status IN ('running', 'waiting_approval')`, t, convID, s.id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (conversation_id, sender, text, created_at) VALUES (?,?,?,?)`,
-			convID, sender, text, t); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
+			s.id, convID, sender, text, t); err != nil {
 			return err
 		}
 		history, err := database.List(ctx, tx, func(m *Message) []any { return []any{&m.Sender, &m.Text} },
 			`SELECT sender, text FROM (SELECT id, sender, text FROM messages
-			WHERE conversation_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id`, convID, historyLimit)
+			WHERE conversation_id = ? AND store_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id`, convID, s.id, historyLimit)
 		if err != nil {
 			return err
 		}
@@ -79,8 +83,8 @@ func (s *Store) StartRun(ctx context.Context, convID int64, sender, text, model 
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO agent_runs (conversation_id, model, transcript, created_at, updated_at)
-			VALUES (?,?,?,?,?)`, convID, model, b, t, t)
+		res, err := tx.ExecContext(ctx, `INSERT INTO agent_runs (store_id, conversation_id, model, transcript, created_at, updated_at)
+			VALUES (?,?,?,?,?,?)`, s.id, convID, model, b, t, t)
 		if err != nil {
 			return err
 		}
@@ -93,7 +97,7 @@ func (s *Store) StartRun(ctx context.Context, convID int64, sender, text, model 
 func (s *Store) LoadRun(ctx context.Context, id int64) (Run, error) {
 	r := Run{ID: id}
 	err := database.One(ctx, s.db, []any{&r.ConvID, &r.Status, &r.Steps, &r.Transcript, &r.ApprovalID, &r.PendingCall},
-		`SELECT conversation_id, status, steps, transcript, coalesce(approval_id, 0), pending_call FROM agent_runs WHERE id = ?`, id)
+		`SELECT conversation_id, status, steps, transcript, coalesce(approval_id, 0), pending_call FROM agent_runs WHERE id = ? AND store_id = ?`, id, s.id)
 	return r, err
 }
 
@@ -102,33 +106,33 @@ func (s *Store) LoadRun(ctx context.Context, id int64) (Run, error) {
 func (s *Store) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 	return database.List(ctx, s.db, func(r *Run) []any { return []any{&r.ID, &r.ConvID, &r.Status, &r.ApprovalID} },
 		`SELECT id, conversation_id, status, coalesce(approval_id, 0) FROM agent_runs
-		WHERE status IN ('running', 'waiting_approval') ORDER BY id`)
+		WHERE store_id = ? AND status IN ('running', 'waiting_approval') ORDER BY id`, s.id)
 }
 
 // WaitingRun mengembalikan run yang menunggu approval ini, atau domain.ErrNotFound.
 func (s *Store) WaitingRun(ctx context.Context, approvalID int64) (id int64, err error) {
-	err = database.One(ctx, s.db, []any{&id}, `SELECT id FROM agent_runs WHERE status = 'waiting_approval' AND approval_id = ?`, approvalID)
+	err = database.One(ctx, s.db, []any{&id}, `SELECT id FROM agent_runs WHERE store_id = ? AND status = 'waiting_approval' AND approval_id = ?`, s.id, approvalID)
 	return id, err
 }
 
-func (s *Store) SaveRun(ctx context.Context, r Run) error { return saveRun(ctx, s.db, r) }
+func (s *Store) SaveRun(ctx context.Context, r Run) error { return s.saveRun(ctx, s.db, r) }
 
 // FinishRun menyimpan status akhir (atau jeda) bersama pesan untuk buyer.
 func (s *Store) FinishRun(ctx context.Context, r Run, text string) error {
 	return database.Tx(ctx, s.db, func(tx *sql.Tx) error {
-		if err := saveRun(ctx, tx, r); err != nil {
+		if err := s.saveRun(ctx, tx, r); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO messages (conversation_id, sender, text, created_at) VALUES (?, 'agent', ?, ?)`,
-			r.ConvID, text, now())
+		_, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?, ?, 'agent', ?, ?)`,
+			s.id, r.ConvID, text, now())
 		return err
 	})
 }
 
-func saveRun(ctx context.Context, q database.Querier, r Run) error {
+func (s *Store) saveRun(ctx context.Context, q database.Querier, r Run) error {
 	res, err := q.ExecContext(ctx, `UPDATE agent_runs SET status = ?, model = coalesce(nullif(?, ''), model), steps = ?, transcript = ?, approval_id = nullif(?, 0),
-		pending_call = ?, error = ?, updated_at = ? WHERE id = ?`,
-		r.Status, r.Model, r.Steps, r.Transcript, r.ApprovalID, r.PendingCall, r.Error, now(), r.ID)
+		pending_call = ?, error = ?, updated_at = ? WHERE id = ? AND store_id = ?`,
+		r.Status, r.Model, r.Steps, r.Transcript, r.ApprovalID, r.PendingCall, r.Error, now(), r.ID, s.id)
 	if err != nil {
 		return err
 	}
@@ -141,27 +145,27 @@ func saveRun(ctx context.Context, q database.Querier, r Run) error {
 // Said mengembalikan semua pesan satu pihak, terbaru lebih dulu.
 func (s *Store) Said(ctx context.Context, convID int64, sender string) ([]string, error) {
 	return database.List(ctx, s.db, database.Scalar[string],
-		`SELECT text FROM messages WHERE conversation_id = ? AND sender = ? ORDER BY id DESC`, convID, sender)
+		`SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender = ? ORDER BY id DESC`, convID, s.id, sender)
 }
 
 // LastSaid mengembalikan pesan terbaru satu pihak, atau domain.ErrNotFound.
 func (s *Store) LastSaid(ctx context.Context, convID int64, sender string) (text string, err error) {
-	err = database.One(ctx, s.db, []any{&text}, `SELECT text FROM messages WHERE conversation_id = ? AND sender = ?
-		ORDER BY id DESC LIMIT 1`, convID, sender)
+	err = database.One(ctx, s.db, []any{&text}, `SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender = ?
+		ORDER BY id DESC LIMIT 1`, convID, s.id, sender)
 	return text, err
 }
 
 // SendLink menulis pesan tautan bayar, paling banyak sekali per order.
 func (s *Store) SendLink(ctx context.Context, convID, orderID int64, text string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (conversation_id, sender, text, order_id, created_at)
-		VALUES (?, 'system', ?, ?, ?) ON CONFLICT (order_id) DO NOTHING`, convID, text, orderID, now())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, order_id, created_at)
+		VALUES (?, ?, 'system', ?, ?, ?) ON CONFLICT (order_id) DO NOTHING`, s.id, convID, text, orderID, now())
 	return err
 }
 
 // LinkSent melaporkan apakah tautan untuk salah satu order sudah terkirim.
 func (s *Store) LinkSent(ctx context.Context, orderIDs []int64) (sent bool, err error) {
 	for _, id := range orderIDs {
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE order_id = ?)`, id).Scan(&sent); err != nil || sent {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE order_id = ? AND store_id = ?)`, id, s.id).Scan(&sent); err != nil || sent {
 			return sent, err
 		}
 	}
@@ -170,18 +174,22 @@ func (s *Store) LinkSent(ctx context.Context, orderIDs []int64) (sent bool, err 
 
 // Plan mengembalikan rencana kerja agen sebagai JSON.
 func (s *Store) Plan(ctx context.Context, convID int64) (plan string, err error) {
-	err = database.One(ctx, s.db, []any{&plan}, `SELECT plan FROM conversations WHERE id = ?`, convID)
+	err = database.One(ctx, s.db, []any{&plan}, `SELECT plan FROM conversations WHERE id = ? AND store_id = ?`, convID, s.id)
 	return plan, err
 }
 
 func (s *Store) SavePlan(ctx context.Context, convID int64, plan string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE conversations SET plan = ? WHERE id = ?`, plan, convID)
+	_, err := s.db.ExecContext(ctx, `UPDATE conversations SET plan = ? WHERE id = ? AND store_id = ?`, plan, convID, s.id)
 	return err
 }
 
-// Clear mengosongkan tabel modul ini untuk mengulang demo.
-func Clear(ctx context.Context, q database.Querier) error {
-	_, err := q.ExecContext(ctx, `DELETE FROM audit_traces; DELETE FROM messages; DELETE FROM agent_tasks;
-		DELETE FROM agent_runs; DELETE FROM conversations`)
-	return err
+// StoresWithUnfinishedRun adalah toko dengan percakapan yang belum selesai.
+func StoresWithUnfinishedRun(ctx context.Context, q database.Querier) ([]domain.StoreID, error) {
+	return database.List(ctx, q, database.Scalar[domain.StoreID],
+		`SELECT DISTINCT store_id FROM agent_runs WHERE status IN ('running', 'waiting_approval')`)
+}
+
+// Clear mengosongkan data satu toko.
+func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
+	return database.DeleteStore(ctx, q, store, "audit_traces", "messages", "agent_tasks", "agent_runs", "conversations")
 }

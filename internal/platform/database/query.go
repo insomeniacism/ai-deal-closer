@@ -56,5 +56,16 @@ func One(ctx context.Context, q Querier, dest []any, query string, args ...any) 
 	return err
 }
 
+// DeleteStore menghapus baris satu toko dari tabel milik pemanggil. Nama tabel
+// selalu konstanta dari kode.
+func DeleteStore(ctx context.Context, q Querier, store domain.StoreID, tables ...string) error {
+	for _, t := range tables {
+		if _, err := q.ExecContext(ctx, `DELETE FROM `+t+` WHERE store_id = ?`, store); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Scalar adalah dest untuk List dengan satu kolom.
 func Scalar[T any](v *T) []any { return []any{v} }

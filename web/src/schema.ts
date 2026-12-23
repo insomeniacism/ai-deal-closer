@@ -38,6 +38,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pemegang sesi dan tokonya */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Masuk sebagai owner */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Akhiri sesi */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buat toko demo sendiri untuk pengunjung (tidak ada di production) */
+        post: operations["startDemo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/state": {
         parameters: {
             query?: never;
@@ -277,9 +345,24 @@ export interface components {
         Payment: "transfer" | "cod" | "channel";
         Error: {
             /** @enum {string} */
-            code: "invalid_input" | "invalid_signature" | "login_required" | "cross_site" | "not_found" | "invalid_state" | "insufficient_stock" | "outside_mandate" | "internal";
+            code: "invalid_input" | "invalid_signature" | "login_required" | "invalid_login" | "rate_limited" | "cross_site" | "not_found" | "invalid_state" | "insufficient_stock" | "outside_mandate" | "internal";
             message: string;
             request_id: string;
+        };
+        Ok: {
+            ok: boolean;
+        };
+        Session: {
+            /** Format: int64 */
+            store_id: number;
+            store_name: string;
+            /** @description Kosong untuk pengunjung demo */
+            email: string;
+            guest: boolean;
+        };
+        Login: {
+            email: string;
+            password: string;
         };
         Health: {
             ok: boolean;
@@ -512,6 +595,8 @@ export interface components {
             amount: components["schemas"]["Rupiah"];
         };
         ChannelOrder: {
+            /** Format: int64 */
+            store_id: number;
             channel: string;
             /** @description Kunci idempotensi per kanal */
             order_id: string;
@@ -530,6 +615,24 @@ export interface components {
         };
     };
     responses: {
+        /** @description Berhasil */
+        Ok: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Ok"];
+            };
+        };
+        /** @description Sesi aktif; cookie sesi dikirim bila baru dibuat */
+        Session: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Session"];
+            };
+        };
         /** @description State terbaru setelah aksi */
         State: {
             headers: {
@@ -596,6 +699,70 @@ export interface operations {
             };
         };
     };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Session"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Session"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    startDemo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Session"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     getState: {
         parameters: {
             query?: never;
@@ -649,6 +816,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -669,6 +837,7 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -693,6 +862,7 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -709,7 +879,7 @@ export interface operations {
             };
         };
         responses: {
-            200: components["responses"]["State"];
+            200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
@@ -730,7 +900,7 @@ export interface operations {
             };
         };
         responses: {
-            200: components["responses"]["State"];
+            200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
@@ -753,8 +923,10 @@ export interface operations {
         responses: {
             200: components["responses"]["State"];
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -775,8 +947,10 @@ export interface operations {
         responses: {
             200: components["responses"]["State"];
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -790,7 +964,9 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["State"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -804,7 +980,9 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["State"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -820,9 +998,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["State"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -839,9 +1019,11 @@ export interface operations {
         responses: {
             200: components["responses"]["State"];
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

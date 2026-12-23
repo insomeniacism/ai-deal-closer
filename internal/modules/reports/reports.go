@@ -37,6 +37,7 @@ type Comparison struct {
 
 type Reports struct {
 	DB         *sql.DB
+	Store      domain.StoreID
 	Comparison *Comparison
 	Events     *httpapi.Hub
 }
@@ -45,27 +46,27 @@ type Reports struct {
 func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
 	s.Comparison = h.Comparison
 	err = database.Tx(ctx, h.DB, func(tx *sql.Tx) error {
-		if s.SKUs, err = catalog.SKUViews(ctx, tx); err != nil {
+		if s.SKUs, err = catalog.SKUViews(ctx, tx, h.Store); err != nil {
 			return err
 		}
 		for i := range s.SKUs {
 			k := &s.SKUs[i]
-			if k.Available, err = deals.AvailableIn(ctx, tx, k.ID); err != nil {
+			if k.Available, err = deals.AvailableIn(ctx, tx, h.Store, k.ID); err != nil {
 				return err
 			}
 		}
 		if len(s.SKUs) > 0 { // MVP hanya menangani satu SKU
-			if s.Restock, err = deals.RestockFor(ctx, tx, s.SKUs[0].ID); err != nil {
+			if s.Restock, err = deals.RestockFor(ctx, tx, h.Store, s.SKUs[0].ID); err != nil {
 				return err
 			}
 		}
-		if s.Channels, err = catalog.ChannelViews(ctx, tx); err != nil {
+		if s.Channels, err = catalog.ChannelViews(ctx, tx, h.Store); err != nil {
 			return err
 		}
-		if s.Views, err = deals.LoadViews(ctx, tx); err != nil {
+		if s.Views, err = deals.LoadViews(ctx, tx, h.Store); err != nil {
 			return err
 		}
-		s.Activity, err = conversations.LoadActivity(ctx, tx)
+		s.Activity, err = conversations.LoadActivity(ctx, tx, h.Store)
 		return err
 	})
 	return s, err

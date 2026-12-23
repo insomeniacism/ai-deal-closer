@@ -26,6 +26,7 @@ type Config struct {
 	DBPath          string
 	WebhookSecret   string // kosong hanya mungkin di luar production
 	LLMCallsPerHour int    // 0 berarti tanpa batas
+	TrustProxy      bool   // alamat klien dibaca dari X-Forwarded-For
 }
 
 // Load gagal pada nilai yang tidak dikenal, supaya salah ketik APP_ENV tidak
@@ -42,6 +43,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if n, err := strconv.Atoi(c.Port); err != nil || n < 1 || n > 65535 {
 		return c, errors.New("PORT harus angka 1-65535")
+	}
+	switch v := getenv("TRUST_PROXY"); v {
+	case "", "false":
+	case "true":
+		c.TrustProxy = true
+	default:
+		return c, fmt.Errorf("TRUST_PROXY %q harus true atau false", v)
 	}
 	n, err := strconv.Atoi(cmp.Or(getenv("LLM_MAX_CALLS_PER_HOUR"), "300"))
 	if err != nil || n < 0 {

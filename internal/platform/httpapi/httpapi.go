@@ -24,9 +24,10 @@ type Access string
 
 const (
 	Public Access = "public" // boleh dibuka siapa saja
-	Owner  Access = "owner"  // data dan keputusan toko
+	Auth   Access = "auth"   // membuka atau menutup sesi, dengan batas percobaan
+	Owner  Access = "owner"  // data dan keputusan toko; wajib punya sesi
 	Signed Access = "signed" // sistem luar dengan X-Signature
-	Demo   Access = "demo"   // simulator; tidak pernah dipasang di production
+	Demo   Access = "demo"   // simulator; wajib punya sesi, tidak pernah dipasang di production
 )
 
 type Route struct {
@@ -43,29 +44,37 @@ type Act func(r *http.Request, actor, action string, args any, f func(ctx contex
 
 var (
 	ErrSignature = errors.New("tanda tangan webhook tidak valid")
-	ErrLogin     = errors.New("perlu login owner")
-	errCrossSite = errors.New("permintaan dari situs lain ditolak")
-	errNoRoute   = errors.New("alamat tidak ditemukan")
+	ErrLogin     = errors.New("sesi habis, silakan masuk lagi")
+	ErrBadLogin  = errors.New("email atau password salah")
+	// ErrRateLimited dipakai semua pembatas, termasuk kapasitas demo.
+	ErrRateLimited = errors.New("terlalu banyak permintaan, coba lagi nanti")
+	errCrossSite   = errors.New("permintaan dari situs lain ditolak")
+	errNoRoute     = errors.New("alamat tidak ditemukan")
 )
 
-// Mount memasang semua rute. allow memutuskan akses tiap permintaan.
-func Mount(routes []Route, allow func(*http.Request, Access) error) http.Handler {
+// OK adalah jawaban untuk aksi tanpa data.
+var OK = map[string]bool{"ok": true}
+
+// Mount memasang semua rute. allow memutuskan akses tiap permintaan dan
+// mengembalikan context yang dibawa ke handler.
+func Mount(routes []Route, allow func(*http.Request, Access) (context.Context, error)) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range routes {
 		mux.HandleFunc(rt.Pattern(), func(w http.ResponseWriter, r *http.Request) {
-			if err := allow(r, rt.Access); err != nil {
-				writeError(w, r, err)
+			ctx, err := allow(r, rt.Access)
+			if err != nil {
+				WriteError(w, r, err)
 				return
 			}
-			rt.Handler(w, r)
+			rt.Handler(w, r.WithContext(ctx))
 		})
 	}
-	missing := func(w http.ResponseWriter, r *http.Request) { writeError(w, r, errNoRoute) }
+	missing := func(w http.ResponseWriter, r *http.Request) { WriteError(w, r, errNoRoute) }
 	mux.HandleFunc("/", missing)
 	mux.HandleFunc("GET /api/", missing) // bukan halaman dashboard
 	// Menolak POST lintas situs dari browser; webhook server tidak terpengaruh.
 	guard := http.NewCrossOriginProtection()
-	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeError(w, r, errCrossSite) }))
+	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { WriteError(w, r, errCrossSite) }))
 	next := guard.Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := rand.Text()[:12]
@@ -81,7 +90,7 @@ func Handle(f func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, err := f(r)
 		if err != nil {
-			writeError(w, r, err)
+			WriteError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, v)
@@ -102,6 +111,8 @@ var statuses = []struct {
 }{
 	{ErrSignature, http.StatusUnauthorized, "invalid_signature"},
 	{ErrLogin, http.StatusUnauthorized, "login_required"},
+	{ErrBadLogin, http.StatusUnauthorized, "invalid_login"},
+	{ErrRateLimited, http.StatusTooManyRequests, "rate_limited"},
 	{errCrossSite, http.StatusForbidden, "cross_site"},
 	{errNoRoute, http.StatusNotFound, "not_found"},
 	{domain.ErrInvalidInput, http.StatusBadRequest, "invalid_input"},
@@ -111,7 +122,7 @@ var statuses = []struct {
 	{domain.ErrOutsideMandate, http.StatusConflict, "outside_mandate"},
 }
 
-func writeError(w http.ResponseWriter, r *http.Request, err error) {
+func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	id, _ := r.Context().Value(requestKey{}).(string)
 	for _, s := range statuses {
 		if errors.Is(err, s.err) {

@@ -2,6 +2,7 @@ package deals
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,7 +11,7 @@ import (
 	"ai-deal-closer/internal/platform/httpapi"
 )
 
-// HTTP melayani permintaan, approval, dan pembayaran.
+// HTTP melayani permintaan dan approval satu toko.
 type HTTP struct {
 	Ledger *Ledger
 	Act    httpapi.Act
@@ -18,7 +19,6 @@ type HTTP struct {
 	// Quote menghitung biaya per unit; false bila kombinasinya tidak didukung.
 	Quote  func(channel string, pay domain.PaymentMethod) (domain.Costs, bool)
 	Resume func(ctx context.Context, approvalID int64) error // meneruskan chat yang menunggu
-	Secret []byte
 }
 
 func (h HTTP) Routes() []httpapi.Route {
@@ -26,7 +26,6 @@ func (h HTTP) Routes() []httpapi.Route {
 		{Method: "POST", Path: "/api/demands", Access: httpapi.Owner, Handler: httpapi.Handle(h.addDemand)},
 		{Method: "POST", Path: "/api/demands/{id}/accept-offer", Access: httpapi.Owner, Handler: httpapi.Handle(h.acceptOffer)},
 		{Method: "POST", Path: "/api/approvals/{id}", Access: httpapi.Owner, Handler: httpapi.Handle(h.decideApproval)},
-		{Method: "POST", Path: "/api/webhooks/payment", Access: httpapi.Signed, Handler: httpapi.Handle(h.paymentWebhook)},
 	}
 }
 
@@ -96,12 +95,36 @@ type Payment struct {
 	Amount domain.Rupiah `json:"amount"`
 }
 
-func (h HTTP) paymentWebhook(r *http.Request) (any, error) {
+// Webhook menerima kabar pembayaran. Tokonya ditentukan dari token bayar.
+type Webhook struct {
+	DB     *sql.DB
+	Secret []byte
+	Open   func(context.Context, domain.StoreID) (HTTP, error)
+}
+
+func (h Webhook) Routes() []httpapi.Route {
+	return []httpapi.Route{
+		{Method: "POST", Path: "/api/webhooks/payment", Access: httpapi.Signed, Handler: httpapi.Handle(h.payment)},
+	}
+}
+
+func (h Webhook) payment(r *http.Request) (any, error) {
 	var p Payment
 	if err := httpapi.ReadSigned(r, h.Secret, &p); err != nil {
 		return nil, err
 	}
-	return h.Pay(r, p)
+	store, err := OrderStore(r.Context(), h.DB, p.Token)
+	if err != nil {
+		return nil, err
+	}
+	shop, err := h.Open(r.Context(), store)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := shop.Pay(r, p); err != nil {
+		return nil, err
+	}
+	return httpapi.OK, nil // pengirim webhook tidak perlu melihat isi toko
 }
 
 // Pay mencatat pembayaran yang sudah dibuktikan pemanggilnya.

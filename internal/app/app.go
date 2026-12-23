@@ -6,18 +6,20 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
+	"strconv"
+	"sync"
 	"time"
 
 	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
-	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/channels"
-	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
-	"ai-deal-closer/internal/modules/reports"
+	"ai-deal-closer/internal/modules/identity"
 	"ai-deal-closer/internal/platform/config"
+	"ai-deal-closer/internal/platform/database"
 	"ai-deal-closer/internal/platform/httpapi"
 	"ai-deal-closer/web"
 )
@@ -27,62 +29,61 @@ type Options struct {
 	Env           config.Env
 	WebhookSecret []byte
 	Model         llm.Model
+	TrustProxy    bool
 	Now           func() time.Time // boleh nil
 }
 
 type App struct {
-	env     config.Env
-	db      *sql.DB
-	secret  []byte
-	ledger  *deals.Ledger
-	catalog *catalog.Store
-	engine  *agent.Engine
-	reports reports.Reports
-	hub     httpapi.Hub
+	env      config.Env
+	db       *sql.DB
+	secret   []byte
+	model    llm.Model
+	now      func() time.Time
+	identity *identity.Service
+	login    identity.HTTP
+	actions  httpapi.Limiter // aksi per toko, supaya satu pengunjung tidak menghabiskan kuota LLM
+
+	mu      sync.Mutex
+	tenants map[domain.StoreID]*tenant
 }
 
-func New(ctx context.Context, o Options) (*App, error) {
+func New(o Options) (*App, error) {
 	if len(o.WebhookSecret) == 0 {
 		return nil, errors.New("webhook secret kosong")
 	}
 	if !o.Env.Simulated() && o.Env != config.Production {
 		return nil, errors.New("mode aplikasi tidak dikenal")
 	}
-	a := &App{env: o.Env, db: o.DB, secret: o.WebhookSecret, ledger: deals.New(o.DB, o.Now), catalog: catalog.New(o.DB)}
-	a.engine = newEngine(o.DB, a.ledger, o.Env, o.Model, func(t agent.Trace) { a.hub.Send(t) })
-	a.reports = reports.Reports{DB: o.DB, Events: &a.hub}
-	if o.Env.Simulated() {
-		a.reports.Comparison = demo.Compare()
-		if _, err := a.catalog.Default(ctx); errors.Is(err, domain.ErrNotFound) {
-			if _, err := demo.Reset(ctx, o.DB); err != nil {
-				return nil, err
-			}
-		} else if err != nil {
-			return nil, err
-		}
-		// Stok simulator hanya ada di memori, jadi sinkron ulang setelah restart.
-		if err := a.catalog.ForgetSync(ctx); err != nil {
-			return nil, err
-		}
+	if o.Now == nil {
+		o.Now = time.Now
 	}
-	return a, a.Tick(ctx)
+	a := &App{env: o.Env, db: o.DB, secret: o.WebhookSecret, model: o.Model, now: o.Now,
+		identity: identity.New(o.DB, o.Now), tenants: map[domain.StoreID]*tenant{},
+		actions: httpapi.Limiter{Max: 120, Window: time.Hour}}
+	a.login = identity.HTTP{Service: a.identity, Guests: o.Env.Simulated(), Secure: o.Env == config.Production,
+		ClientIP: httpapi.ClientIP(o.TrustProxy),
+		Logins:   &httpapi.Limiter{Max: 20, Window: 15 * time.Minute},
+		Starts:   &httpapi.Limiter{Max: 30, Window: time.Hour}}
+	return a, nil
 }
 
-// NewEngine merangkai agen di atas kanal simulator, tanpa HTTP. Dipakai eval.
-func NewEngine(db *sql.DB, model llm.Model) *agent.Engine {
-	return newEngine(db, deals.New(db, nil), config.Demo, model, func(agent.Trace) {})
+// NewDemoStore membuat toko demo tanpa HTTP dan tanpa login. Dipakai eval.
+func NewDemoStore(ctx context.Context, db *sql.DB, model llm.Model) (*agent.Engine, int64, error) {
+	store, err := identity.CreateStore(ctx, db, "Eval", false, time.Now())
+	if err != nil {
+		return nil, 0, err
+	}
+	sku, err := demo.Reset(ctx, db, store)
+	return newEngine(db, store, deals.New(db, store, nil), config.Demo, model, func(agent.Trace) {}), sku, err
 }
 
-func newEngine(db *sql.DB, l *deals.Ledger, env config.Env, model llm.Model, notify func(agent.Trace)) *agent.Engine {
-	// Production belum punya kanal resmi, jadi agen tidak bisa menghubungi siapa pun.
-	var chs []channels.Adapter
-	if env.Simulated() {
-		chs = demo.Simulators()
-	}
-	return agent.New(agent.Config{
-		Deals: l, Catalog: catalog.New(db), Chats: conversations.New(db),
-		TransferFee: demo.TransferFee, Quote: quote(env), Model: model, Notify: notify,
-	}, chs...)
+func deleteStore(ctx context.Context, db *sql.DB, id domain.StoreID) error {
+	return database.Tx(ctx, db, func(tx *sql.Tx) error {
+		if err := demo.Wipe(ctx, tx, id); err != nil {
+			return err
+		}
+		return identity.DeleteGuest(ctx, tx, id)
+	})
 }
 
 // quote: biaya demo hanya ilustrasi, jadi tidak pernah dipakai di production.
@@ -93,97 +94,67 @@ func quote(env config.Env) func(string, domain.PaymentMethod) (domain.Costs, boo
 	return func(string, domain.PaymentMethod) (domain.Costs, bool) { return domain.Costs{}, false }
 }
 
-// Tick dipanggil berkala untuk melepas reservasi yang lewat waktu.
-func (a *App) Tick(ctx context.Context) error {
-	id, err := a.catalog.Default(ctx)
-	if errors.Is(err, domain.ErrNotFound) {
-		return nil // toko belum punya produk
-	}
-	if err != nil {
-		return err
-	}
-	return a.engine.Tick(ctx, id)
-}
-
-// Recover meneruskan percakapan agen yang terputus karena restart.
-func (a *App) Recover(ctx context.Context) error { return a.engine.Recover(ctx) }
-
-// BriefApprovals meminta sub-agent menganalisis approval yang menunggu.
-func (a *App) BriefApprovals(ctx context.Context) error { return a.engine.BriefApprovals(ctx) }
-
 // Routes adalah daftar lengkap rute yang dipasang pada mode ini.
 func (a *App) Routes() []httpapi.Route {
-	dealsHTTP := deals.HTTP{Ledger: a.ledger, Act: a.act, State: a.state, Quote: quote(a.env),
-		Resume: a.engine.ResumeApproval, Secret: a.secret}
-	channelsHTTP := channels.HTTP{Act: a.act, Quote: quote(a.env), FindSKU: a.catalog.FindExternal, Secret: a.secret,
-		Commit: func(ctx context.Context, d domain.Demand, id string) (any, error) {
-			return a.ledger.CommitOrder(ctx, d, id)
-		}}
-	chatHTTP := conversations.HTTP{Start: a.startChat, Say: a.engine.Say, State: a.state}
-	demoHTTP := demo.HTTP{Restart: a.restartDemo, Act: a.act, State: a.state, Ledger: a.ledger,
-		Pay: dealsHTTP.Pay, Direct: a.engine.DirectPayment}
-
-	all := []httpapi.Route{
+	out := []httpapi.Route{
 		{Method: "GET", Path: "/health", Access: httpapi.Public, Handler: httpapi.Handle(func(*http.Request) (any, error) {
 			return map[string]any{"ok": true, "service": "ai-deal-closer"}, nil
 		})},
 		{Method: "GET", Path: "/", Access: httpapi.Public, Handler: web.Handler().ServeHTTP},
 	}
-	for _, m := range []interface{ Routes() []httpapi.Route }{a.reports, dealsHTTP, channelsHTTP, chatHTTP, demoHTTP} {
-		all = append(all, m.Routes()...)
+	out = append(out, a.login.Routes()...)
+	out = append(out, deals.Webhook{DB: a.db, Secret: a.secret, Open: func(ctx context.Context, id domain.StoreID) (deals.HTTP, error) {
+		t, err := a.tenant(ctx, id)
+		if err != nil {
+			return deals.HTTP{}, err
+		}
+		return t.deals(), nil
+	}}.Routes()...)
+	out = append(out, channels.HTTP{Secret: a.secret, Quote: quote(a.env), Open: func(ctx context.Context, id domain.StoreID) (channels.Shop, error) {
+		t, err := a.tenant(ctx, id)
+		if err != nil {
+			return channels.Shop{}, err
+		}
+		return t.orders(), nil
+	}}.Routes()...)
+	// Toko 0 tidak pernah ada; dipakai hanya untuk membaca daftar rutenya.
+	for _, r := range a.newTenant(0).routes() {
+		r.Handler = a.dispatch(r.Pattern())
+		out = append(out, r)
 	}
 	if a.env.Simulated() {
-		return all
+		return out
 	}
-	var out []httpapi.Route
-	for _, r := range all {
-		if r.Access != httpapi.Demo {
-			out = append(out, r)
+	return slices.DeleteFunc(out, func(r httpapi.Route) bool { return r.Access == httpapi.Demo })
+}
+
+// dispatch meneruskan permintaan ke handler milik toko pemegang sesi.
+func (a *App) dispatch(pattern string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t, err := a.tenant(r.Context(), identity.From(r.Context()).Store)
+		if err != nil {
+			httpapi.WriteError(w, r, err)
+			return
 		}
+		t.used.Store(time.Now().Unix())
+		t.handlers[pattern](w, r)
 	}
-	return out
 }
 
 func (a *App) Handler() http.Handler { return httpapi.Mount(a.Routes(), a.allow) }
 
-// allow: login owner belum ada. Sampai modul identity dibuat, production
-// menutup semua rute owner; mode simulasi membukanya untuk demo.
-func (a *App) allow(_ *http.Request, access httpapi.Access) error {
-	if access == httpapi.Owner && !a.env.Simulated() {
-		return httpapi.ErrLogin
+// allow membuktikan sesi untuk semua rute toko, termasuk simulator.
+func (a *App) allow(r *http.Request, access httpapi.Access) (context.Context, error) {
+	switch access {
+	case httpapi.Public, httpapi.Auth, httpapi.Signed: // Signed memeriksa tanda tangannya sendiri
+		return r.Context(), nil
 	}
-	return nil
-}
-
-func (a *App) state(ctx context.Context) (any, error) { return a.reports.State(ctx) }
-
-func (a *App) act(r *http.Request, actor, action string, args any, f func(context.Context, int64) (any, error)) (any, error) {
-	// Alur yang sudah dimulai diselesaikan walau browser menutup koneksi.
-	ctx := context.WithoutCancel(r.Context())
-	sku, err := a.catalog.Default(ctx)
+	ctx, err := a.login.Authorize(r)
 	if err != nil {
-		return nil, err
+		return ctx, err
 	}
-	if _, err := a.engine.Do(ctx, sku, actor, action, args, func(ctx context.Context) (any, error) { return f(ctx, sku) }); err != nil {
-		return nil, err
+	if r.Method != http.MethodGet && a.env.Simulated() && !a.actions.Allow(strconv.FormatInt(int64(identity.From(ctx).Store), 10)) {
+		return ctx, httpapi.ErrRateLimited
 	}
-	return a.state(ctx)
-}
-
-func (a *App) startChat(ctx context.Context, channel, buyer, text string) error {
-	sku, err := a.catalog.Default(ctx)
-	if err != nil {
-		return err
-	}
-	return a.engine.StartConversation(ctx, sku, channel, buyer, text)
-}
-
-func (a *App) restartDemo(ctx context.Context) error {
-	if err := a.engine.Exclusive(func() error {
-		_, err := demo.Reset(ctx, a.db)
-		return err
-	}); err != nil {
-		return err
-	}
-	return a.Tick(ctx)
+	return ctx, nil
 }

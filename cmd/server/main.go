@@ -40,14 +40,16 @@ func main() {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	a, err := app.New(ctx, app.Options{DB: db, Env: cfg.Env, WebhookSecret: []byte(cfg.WebhookSecret), Model: model})
+	a, err := app.New(app.Options{DB: db, TrustProxy: cfg.TrustProxy, Env: cfg.Env, WebhookSecret: []byte(cfg.WebhookSecret), Model: model})
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Terpisah, supaya model yang lambat tidak menunda pelepasan reservasi.
 	go every(2*time.Second, "tick", func() error { return a.Tick(ctx) })
-	go every(2*time.Second, "recover", func() error { return a.Recover(ctx) })
-	go every(time.Second, "analis", func() error { return a.BriefApprovals(ctx) })
+	// Keduanya aman bertumpuk: toko baru tidak menunggu toko yang modelnya lambat.
+	go every(2*time.Second, "recover", func() error { return overlap("recover", func() error { return a.Recover(ctx) }) })
+	go every(time.Second, "analis", func() error { return overlap("analis", func() error { return a.BriefApprovals(ctx) }) })
+	go every(10*time.Minute, "bersihkan demo", func() error { return a.Sweep(ctx) })
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -56,6 +58,15 @@ func main() {
 	}
 	log.Printf("ai-deal-closer server listening on :%s", cfg.Port)
 	log.Fatal(srv.ListenAndServe())
+}
+
+func overlap(name string, f func() error) error {
+	go func() {
+		if err := f(); err != nil {
+			log.Printf("%s: %v", name, err)
+		}
+	}()
+	return nil
 }
 
 func every(d time.Duration, name string, f func() error) {

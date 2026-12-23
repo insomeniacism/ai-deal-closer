@@ -80,20 +80,20 @@ type Views struct {
 	Offers    []OfferView    `json:"offers"`
 }
 
-func LoadViews(ctx context.Context, q database.Querier) (v Views, err error) {
+func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v Views, err error) {
 	if v.Demands, err = database.List(ctx, q, func(d *DemandView) []any {
 		return []any{&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &d.ConversationID, &d.ExternalOrderID, &d.CreatedAt,
 			&d.ChannelFee, &d.PaymentFee, &d.ShippingSubsidy, &d.Promo, &d.Packing, &d.ExpectedLoss}
 	}, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.conversation_id, d.external_order_id, d.created_at,
 		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
-		FROM demands d JOIN cost_components c ON c.demand_id = d.id ORDER BY d.id DESC LIMIT 200`); err != nil {
+		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE d.store_id = ? ORDER BY d.id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	cogs := map[int64]domain.Rupiah{}
 	for i := range v.Demands {
 		d := &v.Demands[i]
 		if _, ok := cogs[d.SKUID]; !ok {
-			s, err := catalog.Load(ctx, q, d.SKUID)
+			s, err := catalog.Load(ctx, q, store, d.SKUID)
 			if err != nil {
 				return v, err
 			}
@@ -104,22 +104,22 @@ func LoadViews(ctx context.Context, q database.Querier) (v Views, err error) {
 	}
 	if v.Promises, err = database.List(ctx, q, func(p *PromiseView) []any {
 		return []any{&p.ID, &p.DemandID, &p.SKUID, &p.Qty, &p.Price, &p.Payment, &p.Status, &p.CreatedAt, &p.ExpiresAt}
-	}, `SELECT id, demand_id, sku_id, qty, price, payment, status, created_at, expires_at FROM promises ORDER BY id DESC LIMIT 200`); err != nil {
+	}, `SELECT id, demand_id, sku_id, qty, price, payment, status, created_at, expires_at FROM promises WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Approvals, err = database.List(ctx, q, func(a *ApprovalView) []any {
 		return []any{&a.ID, &a.DemandID, &a.Qty, &a.Price, &a.Payment, &a.Contribution, &a.Reason, &a.Status, &a.Note, &a.CreatedAt, &a.DecidedAt}
-	}, `SELECT id, demand_id, qty, price, payment, contribution, reason, status, note, created_at, decided_at FROM approvals ORDER BY id DESC LIMIT 200`); err != nil {
+	}, `SELECT id, demand_id, qty, price, payment, contribution, reason, status, note, created_at, decided_at FROM approvals WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Orders, err = database.List(ctx, q, func(o *OrderView) []any {
 		return []any{&o.ID, &o.PromiseID, &o.DemandID, &o.Amount, &o.PaymentToken, &o.Status, &o.PaymentRef, &o.CreatedAt, &o.PaidAt}
 	}, `SELECT o.id, o.promise_id, p.demand_id, o.amount, o.payment_token, o.status, o.payment_ref, o.created_at, o.paid_at
-		FROM orders o JOIN promises p ON p.id = o.promise_id ORDER BY o.id DESC LIMIT 200`); err != nil {
+		FROM orders o JOIN promises p ON p.id = o.promise_id WHERE o.store_id = ? ORDER BY o.id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	v.Offers, err = database.List(ctx, q, func(o *OfferView) []any {
 		return []any{&o.ID, &o.DemandID, &o.Terms, &o.Status, &o.CreatedAt}
-	}, `SELECT id, demand_id, json(terms), status, created_at FROM offers ORDER BY id DESC LIMIT 200`)
+	}, `SELECT id, demand_id, json(terms), status, created_at FROM offers WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store)
 	return v, err
 }

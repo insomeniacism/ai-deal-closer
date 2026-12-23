@@ -12,11 +12,13 @@ import (
 
 	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/demo"
+	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
 	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/identity"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -52,10 +54,11 @@ func text(s string) step {
 
 type world struct {
 	*agent.Engine
-	t   *testing.T
-	db  *sql.DB
-	l   *deals.Ledger
-	sku int64
+	t     *testing.T
+	db    *sql.DB
+	l     *deals.Ledger
+	sku   int64
+	store domain.StoreID
 }
 
 func newWorld(t *testing.T, m llm.Model) *world {
@@ -65,11 +68,15 @@ func newWorld(t *testing.T, m llm.Model) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	sku, err := demo.Reset(t.Context(), db)
+	store, err := identity.CreateStore(t.Context(), db, "Uji", false, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, db: db, l: deals.New(db, nil), sku: sku}
+	sku, err := demo.Reset(t.Context(), db, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, db: db, l: deals.New(db, store, nil), store: store, sku: sku}
 	w.restart(m)
 	return w
 }
@@ -81,7 +88,7 @@ func (w *world) restart(m llm.Model) {
 		d := demo.DirectChannel(n)
 		chs = append(chs, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}
-	w.Engine = agent.New(agent.Config{Deals: w.l, Catalog: catalog.New(w.db), Chats: conversations.New(w.db),
+	w.Engine = agent.New(agent.Config{Deals: w.l, Catalog: catalog.New(w.db, w.store), Chats: conversations.New(w.db, w.store),
 		TransferFee: demo.TransferFee, Quote: demo.QuoteCosts, Model: m,
 		Notify: func(agent.Trace) {}}, chs...)
 }

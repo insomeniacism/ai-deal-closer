@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/demo"
@@ -14,6 +15,7 @@ import (
 	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/identity"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -24,11 +26,15 @@ func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	sku, err := demo.Reset(ctx, db)
+	store, err := identity.CreateStore(ctx, db, "Uji", false, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := deals.New(db, nil)
+	sku, err := demo.Reset(ctx, db, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := deals.New(db, store, nil)
 	var chs []channels.Adapter
 	sims := map[string]*channels.Simulator{}
 	for _, n := range demo.Channels {
@@ -36,7 +42,7 @@ func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 		chs = append(chs, sims[n])
 	}
 	var last agent.Trace
-	e := agent.New(agent.Config{Deals: l, Catalog: catalog.New(db), Chats: conversations.New(db), Notify: func(t agent.Trace) { last = t }}, chs...)
+	e := agent.New(agent.Config{Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store), Notify: func(t agent.Trace) { last = t }}, chs...)
 
 	// Seperti LLM nakal: langsung memanggil reserve_stock untuk COD 61rb.
 	id, err := l.AddDemand(ctx, demo.Demands(sku)[3])

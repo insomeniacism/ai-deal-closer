@@ -12,6 +12,7 @@ import (
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/identity"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -31,8 +32,10 @@ func setup(t *testing.T) *env {
 	}
 	t.Cleanup(func() { db.Close() })
 	e := &env{t: t, db: db, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
-	e.Ledger = deals.New(db, func() time.Time { return e.now })
-	e.sku, err = demo.SeedSKU(t.Context(), db)
+	store, err := identity.CreateStore(t.Context(), db, "Uji", false, e.now)
+	e.ok(err)
+	e.Ledger = deals.New(db, store, func() time.Time { return e.now })
+	e.sku, err = demo.SeedSKU(t.Context(), db, store)
 	e.ok(err)
 	return e
 }

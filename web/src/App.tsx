@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { post, useLiveState } from "./api";
+import { post, useLiveState, type Session } from "./api";
 import { Approvals } from "./Approvals";
 import { Chat } from "./Chat";
 import { Deals } from "./Deals";
@@ -8,8 +8,8 @@ import { Traces } from "./Traces";
 
 export type Act = (path: string, body?: unknown) => Promise<boolean>;
 
-export function App() {
-  const { state, online, refresh } = useLiveState();
+export function App({ session, onExit }: { session: Session; onExit: () => void }) {
+  const { state, online, refresh } = useLiveState(onExit);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -36,6 +36,16 @@ export function App() {
     setBusy(false);
   }
 
+  async function leave() {
+    if (session.guest && !confirm("Toko demo ini tidak bisa dibuka lagi setelah keluar. Lanjutkan?")) return;
+    try {
+      await post("/api/logout");
+      onExit();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   if (!state) {
     return (
       <p className="p-8" role="status">
@@ -43,7 +53,7 @@ export function App() {
       </p>
     );
   }
-  const sku = state.skus[0];
+  const sku = state.skus.at(0);
 
   return (
     <div className="mx-auto max-w-[1560px] p-4 lg:p-6">
@@ -52,12 +62,21 @@ export function App() {
           <h1 className="text-2xl">AI Deal Closer</h1>
           <p className="text-soft">Stok terakhir untuk deal yang paling sehat, bukan yang harganya paling tinggi.</p>
         </div>
-        <button className="btn-plain" disabled={busy} onClick={() => restart("/api/demo/reset")}>
-          Kosongkan
-        </button>
-        <button className="btn-main" disabled={busy} onClick={() => restart("/api/demo/run")}>
-          {busy ? "Menjalankan…" : "Jalankan skenario demo"}
-        </button>
+        <p className="text-soft">
+          {session.guest ? "Toko demo Anda, tidak terlihat pengunjung lain." : session.store_name}{" "}
+          <button className="font-semibold text-brand underline" onClick={leave}>Keluar</button>
+        </p>
+        {/* comparison hanya ada di mode simulasi, sama seperti kedua tombol ini. */}
+        {state.comparison && (
+          <>
+            <button className="btn-plain" disabled={busy} onClick={() => restart("/api/demo/reset")}>
+              Kosongkan
+            </button>
+            <button className="btn-main" disabled={busy} onClick={() => restart("/api/demo/run")}>
+              {busy ? "Menjalankan…" : "Jalankan skenario demo"}
+            </button>
+          </>
+        )}
       </header>
 
       <div aria-live="polite">
@@ -65,6 +84,9 @@ export function App() {
         {error && <Notice onClose={() => setError("")}>{error}</Notice>}
       </div>
 
+      {!sku ? (
+        <main>Toko ini belum punya produk. Pengelolaan produk belum tersedia di dashboard.</main>
+      ) : (
       <main className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[360px_minmax(0,1fr)_340px]">
         <div className="grid min-w-0 gap-5 2xl:order-2">
           <Shelf state={state} sku={sku} />
@@ -80,9 +102,12 @@ export function App() {
           </div>
         </div>
       </main>
-      <footer className="mt-6 text-sm text-soft">
-        Kanal dan pembayaran di halaman ini adalah simulator. Biaya tiap deal adalah asumsi ilustratif.
-      </footer>
+      )}
+      {state.comparison && (
+        <footer className="mt-6 text-sm text-soft">
+          Kanal dan pembayaran di halaman ini adalah simulator. Biaya tiap deal adalah asumsi ilustratif.
+        </footer>
+      )}
     </div>
   );
 }
