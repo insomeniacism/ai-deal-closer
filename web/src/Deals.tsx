@@ -11,7 +11,7 @@ export function Deals({ state, sku, act }: { state: State; sku: Sku; act: Act })
   );
   // Skala bersama, supaya panjang batang antar-buyer bisa dibandingkan.
   const scale = Math.max(sku.min_contribution * 1.5, ...demands.map((d) => d.price - d.cogs));
-  const { naive, engine } = state.comparison;
+  const compare = state.comparison;
   const preset = state.demands.filter((d) => d.conversation_id === null).length >= 4;
 
   return (
@@ -32,11 +32,11 @@ export function Deals({ state, sku, act }: { state: State; sku: Sku; act: Act })
               <Deal key={d.id} d={d} state={state} sku={sku} scale={scale} act={act} />
             ))}
           </ul>
-          {preset && (
+          {preset && compare && (
             <p className="mt-3 max-w-prose rounded-md bg-page px-4 py-3">
-              Kalau dua unit ini diberikan ke harga tertinggi, sisanya {rupiah(naive.contribution)}. Pilihan mesin menyisakan{" "}
-              <strong className="text-keep">{rupiah(engine.contribution)}</strong>, lebih sehat {rupiah(engine.contribution - naive.contribution)} walau
-              omzetnya {rupiah(naive.revenue - engine.revenue)} lebih rendah.
+              Kalau dua unit ini diberikan ke harga tertinggi, sisanya {rupiah(compare.naive.contribution)}. Pilihan mesin menyisakan{" "}
+              <strong className="text-keep">{rupiah(compare.engine.contribution)}</strong>, lebih sehat {rupiah(compare.engine.contribution - compare.naive.contribution)} walau
+              omzetnya {rupiah(compare.naive.revenue - compare.engine.revenue)} lebih rendah.
             </p>
           )}
         </>

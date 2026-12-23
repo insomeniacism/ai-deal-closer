@@ -1,4 +1,4 @@
-package api
+package app
 
 import (
 	"bufio"
@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/agent"
-	"ai-deal-closer/internal/store"
+	"ai-deal-closer/internal/platform/config"
+	"ai-deal-closer/internal/platform/database"
 )
 
 type row struct {
@@ -42,23 +43,26 @@ type snapshot struct {
 }
 
 type client struct {
-	t   *testing.T
-	url string
-	srv *Server
-	now time.Time
+	t        *testing.T
+	url      string
+	srv      *App
+	now      time.Time
+	contract *contract
 }
 
 func start(t *testing.T) *client {
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	c := &client{t: t, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
-	c.srv, err = New(t.Context(), db, []byte("rahasia"), agent.Rules{}, func() time.Time { return c.now })
+	c.srv, err = New(t.Context(), Options{DB: db, Env: config.Demo, WebhookSecret: []byte("rahasia"), Model: agent.Rules{},
+		Now: func() time.Time { return c.now }})
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.contract = newContract(t, c.srv.Routes())
 	ts := httptest.NewServer(c.srv.Handler())
 	t.Cleanup(ts.Close)
 	c.url = ts.URL
@@ -71,16 +75,18 @@ func (c *client) post(path, body string, want int, headers ...string) (s snapsho
 	for i := 0; i < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
-	return c.do(req, want)
+	return c.do(req, body, want)
 }
 
-func (c *client) state() snapshot {
+func (c *client) state() snapshot { return c.get("/api/state") }
+
+func (c *client) get(path string) snapshot {
 	c.t.Helper()
-	req, _ := http.NewRequest("GET", c.url+"/api/state", nil)
-	return c.do(req, 200)
+	req, _ := http.NewRequest("GET", c.url+path, nil)
+	return c.do(req, "", 200)
 }
 
-func (c *client) do(req *http.Request, want int) (s snapshot) {
+func (c *client) do(req *http.Request, sent string, want int) (s snapshot) {
 	c.t.Helper()
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -91,6 +97,9 @@ func (c *client) do(req *http.Request, want int) (s snapshot) {
 	b.ReadFrom(res.Body)
 	if res.StatusCode != want {
 		c.t.Fatalf("%s %s: %d, mau %d: %s", req.Method, req.URL.Path, res.StatusCode, want, b.String())
+	}
+	if err := c.contract.check(req, sent, res, b.Bytes()); err != nil {
+		c.t.Fatal(err)
 	}
 	if want != 200 {
 		return s

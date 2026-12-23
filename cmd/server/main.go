@@ -1,64 +1,60 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"time"
 
 	"ai-deal-closer/internal/agent"
-	"ai-deal-closer/internal/api"
+	"ai-deal-closer/internal/app"
 	"ai-deal-closer/internal/llm"
-	"ai-deal-closer/internal/store"
+	"ai-deal-closer/internal/platform/config"
+	"ai-deal-closer/internal/platform/database"
 )
 
 func main() {
-	if err := llm.LoadDotEnv(".env"); err != nil {
+	if err := config.LoadDotEnv(".env"); err != nil {
 		log.Fatal(err)
 	}
-	port := cmp.Or(os.Getenv("PORT"), "8080")
-	secret := os.Getenv("PAYMENT_WEBHOOK_SECRET")
-	if secret == "" {
-		secret = rand.Text()
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if cfg.WebhookSecret == "" { // config menolaknya di production
+		cfg.WebhookSecret = rand.Text()
 		log.Print("PAYMENT_WEBHOOK_SECRET kosong: webhook eksternal ditolak, sandbox /pay tetap jalan")
 	}
-
 	providers, err := llm.ProvidersFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
 	}
-	perHour, err := strconv.Atoi(cmp.Or(os.Getenv("LLM_MAX_CALLS_PER_HOUR"), "300"))
-	if err != nil || perHour < 0 {
-		log.Fatal("LLM_MAX_CALLS_PER_HOUR harus bilangan bulat, 0 berarti tanpa batas")
-	}
-	model := llm.NewRouter(providers, agent.Rules{}, perHour)
-	log.Printf("urutan model: %s", model.Name())
+	model := llm.NewRouter(providers, agent.Rules{}, cfg.LLMCallsPerHour)
+	log.Printf("mode: %s, urutan model: %s", cfg.Env, model.Name())
 
-	db, err := store.Open(cmp.Or(os.Getenv("DB_PATH"), "deal-closer.db"))
+	db, err := database.Open(cfg.DBPath)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
 	ctx := context.Background()
-	app, err := api.New(ctx, db, []byte(secret), model, nil)
+	a, err := app.New(ctx, app.Options{DB: db, Env: cfg.Env, WebhookSecret: []byte(cfg.WebhookSecret), Model: model})
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Terpisah, supaya model yang lambat tidak menunda pelepasan reservasi.
-	go every(2*time.Second, "tick", func() error { return app.Tick(ctx) })
-	go every(2*time.Second, "recover", func() error { return app.Recover(ctx) })
-	go every(time.Second, "analis", func() error { return app.BriefApprovals(ctx) })
+	go every(2*time.Second, "tick", func() error { return a.Tick(ctx) })
+	go every(2*time.Second, "recover", func() error { return a.Recover(ctx) })
+	go every(time.Second, "analis", func() error { return a.BriefApprovals(ctx) })
 
 	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           app.Handler(),
+		Addr:              ":" + cfg.Port,
+		Handler:           a.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	log.Printf("ai-deal-closer server listening on :%s", port)
+	log.Printf("ai-deal-closer server listening on :%s", cfg.Port)
 	log.Fatal(srv.ListenAndServe())
 }
 

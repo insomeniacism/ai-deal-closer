@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
-	"ai-deal-closer/internal/channel"
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/ledger"
+	"ai-deal-closer/internal/modules/channels"
+	"ai-deal-closer/internal/modules/deals"
 )
 
 type demandArg struct {
@@ -29,9 +28,9 @@ type approvalArg struct {
 }
 
 type PaymentLink struct {
-	Order  ledger.Order `json:"order"`
-	URL    string       `json:"url,omitempty"`
-	PayVia string       `json:"pay_via"` // link, atau channel_checkout untuk marketplace
+	Order  deals.Order `json:"order"`
+	URL    string      `json:"url,omitempty"`
+	PayVia string      `json:"pay_via"` // link, atau channel_checkout untuk marketplace
 }
 
 type SyncResult struct {
@@ -39,38 +38,32 @@ type SyncResult struct {
 	Channels  []string `json:"channels"`
 }
 
-type Restock struct {
-	Qty          int           `json:"qty"`
-	Buyers       int           `json:"buyers"`
-	Contribution domain.Rupiah `json:"contribution"` // potensi bila semua terpenuhi
-}
-
 func (e *Engine) evaluateDemand(ctx context.Context, a demandArg) (domain.Evaluation, error) {
-	d, cogs, m, err := e.ledger.Demand(ctx, a.DemandID)
+	d, cogs, m, err := e.cfg.Deals.Demand(ctx, a.DemandID)
 	if err != nil {
 		return domain.Evaluation{}, err
 	}
 	return domain.Evaluate(d, cogs, m), nil
 }
 
-func (e *Engine) allocateStock(ctx context.Context, a skuArg) ([]ledger.Decision, error) {
-	return e.ledger.Allocate(ctx, a.SKUID)
+func (e *Engine) allocateStock(ctx context.Context, a skuArg) ([]deals.Decision, error) {
+	return e.cfg.Deals.Allocate(ctx, a.SKUID)
 }
 
-func (e *Engine) reserveStock(ctx context.Context, a demandArg) (ledger.Promise, error) {
-	return e.ledger.Reserve(ctx, a.DemandID)
+func (e *Engine) reserveStock(ctx context.Context, a demandArg) (deals.Promise, error) {
+	return e.cfg.Deals.Reserve(ctx, a.DemandID)
 }
 
-func (e *Engine) expireReservation(ctx context.Context, _ struct{}) ([]ledger.Promise, error) {
-	return e.ledger.ExpireDue(ctx)
+func (e *Engine) expireReservation(ctx context.Context, _ struct{}) ([]deals.Promise, error) {
+	return e.cfg.Deals.ExpireDue(ctx)
 }
 
 func (e *Engine) requestApproval(ctx context.Context, a approvalArg) (int64, error) {
-	return e.ledger.RequestApproval(ctx, a.DemandID, a.Reason)
+	return e.cfg.Deals.RequestApproval(ctx, a.DemandID, a.Reason)
 }
 
 func (e *Engine) counteroffer(ctx context.Context, a demandArg) (domain.Offer, error) {
-	d, _, _, err := e.ledger.Demand(ctx, a.DemandID)
+	d, _, _, err := e.cfg.Deals.Demand(ctx, a.DemandID)
 	if err != nil {
 		return domain.Offer{}, err
 	}
@@ -79,9 +72,9 @@ func (e *Engine) counteroffer(ctx context.Context, a demandArg) (domain.Offer, e
 		return domain.Offer{}, err
 	}
 	if !ch.Policy().DirectNegotiation {
-		return domain.Offer{}, fmt.Errorf("%w: nego langsung tidak diizinkan di %s", ledger.ErrInvalidState, d.Channel)
+		return domain.Offer{}, fmt.Errorf("%w: nego langsung tidak diizinkan di %s", domain.ErrInvalidState, d.Channel)
 	}
-	o, err := e.ledger.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
+	o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
 	if err != nil {
 		return o, err
 	}
@@ -98,14 +91,13 @@ func (e *Engine) DirectPayment(ctx context.Context, promiseID int64) (bool, erro
 	return ch.Policy().DirectPayment, nil
 }
 
-func (e *Engine) promiseChannel(ctx context.Context, promiseID int64) (ch channel.Adapter, convID int64, err error) {
-	var name string
-	if err := e.db.QueryRowContext(ctx, `SELECT d.channel, coalesce(d.conversation_id, 0) FROM promises p
-		JOIN demands d ON d.id = p.demand_id WHERE p.id = ?`, promiseID).Scan(&name, &convID); err != nil {
+func (e *Engine) promiseChannel(ctx context.Context, promiseID int64) (ch channels.Adapter, convID int64, err error) {
+	d, err := e.cfg.Deals.PromiseDemand(ctx, promiseID)
+	if err != nil {
 		return nil, 0, err
 	}
-	ch, err = e.channel(name)
-	return ch, convID, err
+	ch, err = e.channel(d.Channel)
+	return ch, d.ConversationID, err
 }
 
 func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLink, error) {
@@ -113,7 +105,7 @@ func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLi
 	if err != nil {
 		return PaymentLink{}, err
 	}
-	o, err := e.ledger.CreateOrder(ctx, a.PromiseID)
+	o, err := e.cfg.Deals.CreateOrder(ctx, a.PromiseID)
 	if err != nil {
 		return PaymentLink{}, err
 	}
@@ -126,67 +118,44 @@ func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLi
 	}
 	if convID != 0 && l.URL != "" {
 		// Tautan ditulis server, bukan model, dan hanya sekali per order.
-		_, err = e.db.ExecContext(ctx, `INSERT INTO messages (conversation_id, sender, text, order_id, created_at)
-			VALUES (?, 'system', ?, ?, ?) ON CONFLICT (order_id) DO NOTHING`,
-			convID, fmt.Sprintf("Stok sudah direservasi. Total %s, bayar di %s", o.Amount, l.URL), o.ID, time.Now().UnixMilli())
+		err = e.cfg.Chats.SendLink(ctx, convID, o.ID, fmt.Sprintf("Stok sudah direservasi. Total %s, bayar di %s", o.Amount, l.URL))
 	}
 	return l, err
 }
 
 func (e *Engine) syncChannelStock(ctx context.Context, a skuArg) (SyncResult, error) {
-	n, err := e.ledger.Available(ctx, a.SKUID)
+	n, err := e.cfg.Deals.Available(ctx, a.SKUID)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	rows, err := e.db.QueryContext(ctx, `SELECT channel, external_sku FROM channel_mappings WHERE sku_id = ? ORDER BY channel`, a.SKUID)
+	targets, err := e.cfg.Catalog.Mappings(ctx, a.SKUID)
 	if err != nil {
-		return SyncResult{}, err
-	}
-	defer rows.Close()
-	var targets [][2]string
-	for rows.Next() {
-		var t [2]string
-		if err := rows.Scan(&t[0], &t[1]); err != nil {
-			return SyncResult{}, err
-		}
-		targets = append(targets, t)
-	}
-	if err := rows.Err(); err != nil {
 		return SyncResult{}, err
 	}
 	res := SyncResult{Available: n, Channels: []string{}}
 	var errs []error
 	for _, t := range targets {
-		ch, err := e.channel(t[0])
+		ch, err := e.channel(t.Channel)
 		if err == nil {
-			err = ch.PushStock(ctx, t[1], n)
+			err = ch.PushStock(ctx, t.ExternalSKU, n)
 		}
 		if err == nil {
-			_, err = e.db.ExecContext(ctx, `UPDATE channel_mappings SET synced_stock = ? WHERE channel = ? AND sku_id = ?`, n, t[0], a.SKUID)
+			err = e.cfg.Catalog.SetSynced(ctx, t.Channel, a.SKUID, n)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", t[0], err))
+			errs = append(errs, fmt.Errorf("%s: %w", t.Channel, err))
 			continue
 		}
-		res.Channels = append(res.Channels, t[0])
+		res.Channels = append(res.Channels, t.Channel)
 	}
 	return res, errors.Join(errs...)
 }
 
-func (e *Engine) proposeRestock(ctx context.Context, a skuArg) (r Restock, err error) {
-	err = e.db.QueryRowContext(ctx, `SELECT coalesce(sum(u.qty), 0), count(*), coalesce(sum(u.qty * (u.price - s.cogs
-		- c.channel_fee - c.payment_fee - c.shipping_subsidy - c.promo - c.packing - c.expected_loss)), 0)
-		FROM unmet_demands u JOIN skus s ON s.id = u.sku_id JOIN cost_components c ON c.demand_id = u.demand_id
-		WHERE u.sku_id = ?`, a.SKUID).Scan(&r.Qty, &r.Buyers, &r.Contribution)
-	return r, err
+func (e *Engine) proposeRestock(ctx context.Context, a skuArg) (deals.Restock, error) {
+	return e.cfg.Deals.Restock(ctx, a.SKUID)
 }
 
-// ProposeRestock menghitung usulan restock terkini tanpa mencatat audit.
-func (e *Engine) ProposeRestock(ctx context.Context, skuID int64) (Restock, error) {
-	return e.proposeRestock(ctx, skuArg{skuID})
-}
-
-func (e *Engine) channel(name string) (channel.Adapter, error) {
+func (e *Engine) channel(name string) (channels.Adapter, error) {
 	ch, ok := e.channels[name]
 	if !ok {
 		return nil, fmt.Errorf("kanal %q tidak terpasang", name)

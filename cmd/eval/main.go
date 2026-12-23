@@ -14,6 +14,7 @@ import (
 	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/evals"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/platform/config"
 )
 
 func main() {
@@ -27,7 +28,7 @@ func main() {
 	if *rules {
 		models = append(models, agent.Rules{})
 	} else {
-		if err := llm.LoadDotEnv(".env"); err != nil {
+		if err := config.LoadDotEnv(".env"); err != nil {
 			log.Fatal(err)
 		}
 		ps, err := llm.ProvidersFromEnv(os.Getenv)

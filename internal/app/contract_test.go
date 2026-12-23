@@ -1,0 +1,202 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+
+	"ai-deal-closer/internal/agent"
+	"ai-deal-closer/internal/platform/config"
+	"ai-deal-closer/internal/platform/database"
+	"ai-deal-closer/internal/platform/httpapi"
+)
+
+func loadSpec(t *testing.T) *openapi3.T {
+	t.Helper()
+	spec, err := openapi3.NewLoader().LoadFromFile("../../openapi/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.Validate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return spec
+}
+
+// contract memeriksa setiap permintaan sukses dan setiap jawaban terhadap
+// OpenAPI. Semua tes HTTP di paket ini lewat sini.
+type contract struct {
+	spec *openapi3.T
+	mux  *http.ServeMux
+	seen map[string]bool // pola rute yang pernah menjawab 200
+}
+
+func newContract(t *testing.T, routes []httpapi.Route) *contract {
+	c := &contract{spec: loadSpec(t), mux: http.NewServeMux(), seen: map[string]bool{}}
+	for _, r := range routes {
+		c.mux.HandleFunc(r.Pattern(), func(http.ResponseWriter, *http.Request) {})
+	}
+	return c
+}
+
+func (c *contract) check(req *http.Request, sent string, res *http.Response, got []byte) error {
+	_, pattern := c.mux.Handler(req)
+	method, path, _ := strings.Cut(pattern, " ")
+	item := c.spec.Paths.Value(path)
+	if item == nil || item.GetOperation(method) == nil {
+		return fmt.Errorf("%s %s tidak ada di OpenAPI", req.Method, req.URL.Path)
+	}
+	op := item.GetOperation(method)
+	if res.StatusCode == http.StatusOK {
+		c.seen[pattern] = true
+		if op.RequestBody != nil {
+			if err := visit(op.RequestBody.Value.Content, "application/json", []byte(sent)); err != nil {
+				return fmt.Errorf("body %s: %w", pattern, err)
+			}
+		}
+	}
+	want := op.Responses.Status(res.StatusCode)
+	if want == nil {
+		return fmt.Errorf("%s menjawab %d, tidak ada di OpenAPI", pattern, res.StatusCode)
+	}
+	media, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
+	if err := visit(want.Value.Content, media, got); err != nil {
+		return fmt.Errorf("respons %s %d: %w", pattern, res.StatusCode, err)
+	}
+	if res.StatusCode != http.StatusOK {
+		var e httpapi.Error
+		if err := json.Unmarshal(got, &e); err != nil || e.RequestID == "" || e.RequestID != res.Header.Get("X-Request-ID") {
+			return fmt.Errorf("%s: request_id %q tidak cocok dengan header", pattern, e.RequestID)
+		}
+	}
+	return nil
+}
+
+func visit(content openapi3.Content, media string, body []byte) error {
+	m := content.Get(media)
+	if m == nil {
+		return fmt.Errorf("jenis isi %q tidak ada di OpenAPI", media)
+	}
+	if media != "application/json" {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return err
+	}
+	return m.Schema.Value.VisitJSON(v)
+}
+
+func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
+	documented := map[string]string{}
+	for path, item := range loadSpec(t).Paths.Map() {
+		for method, op := range item.Operations() {
+			access, _ := op.Extensions["x-access"].(string)
+			documented[method+" "+path] = access
+		}
+	}
+	registered := map[string]string{}
+	for _, r := range start(t).srv.Routes() {
+		registered[r.Pattern()] = string(r.Access)
+		if !slices.Contains([]httpapi.Access{httpapi.Public, httpapi.Owner, httpapi.Signed, httpapi.Demo}, r.Access) {
+			t.Errorf("%s tidak punya klasifikasi akses", r.Pattern())
+		}
+		if r.Access == httpapi.Public && r.Method != "GET" {
+			t.Errorf("%s mengubah data tetapi publik", r.Pattern())
+		}
+	}
+	if !maps.Equal(documented, registered) {
+		t.Errorf("OpenAPI dan rute terpasang berbeda\n  OpenAPI %v\n  server  %v", documented, registered)
+	}
+}
+
+// Setiap rute JSON harus pernah menjawab 200 sesuai skema.
+func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
+	c := start(t)
+	c.get("/health")
+	c.post("/api/demo/reset", "", 200)
+	s := c.post("/api/demo/run", "", 200)
+	c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 200)
+	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
+	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", orderOf(s, shopify).ID), "", 200)
+	c.post("/api/demo/reset", "", 200)
+	order := `{"channel":"shopee","order_id":"S-1","external_sku":"shopee-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`
+	c.post("/api/webhooks/orders", order, 200, "X-Signature", sign(order))
+	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Ani","qty":1,"price":510000,"payment":"cod"}`, 200)
+	if err := c.srv.BriefApprovals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":true}`, 200)
+	o := orderOf(s, "Ani")
+	paid := fmt.Sprintf(`{"token":%q,"ref":"TX-9","amount":%d}`, o.Token, o.Amount)
+	c.post("/api/webhooks/payment", paid, 200, "X-Signature", sign(paid))
+	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"halo"}`, 200)
+	c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"500rb transfer"}`, 200)
+	c.state()
+
+	for _, r := range c.srv.Routes() {
+		// Dashboard dan SSE bukan JSON; keduanya diuji terpisah.
+		if r.Path != "/" && r.Path != "/api/events" && !c.contract.seen[r.Pattern()] {
+			t.Errorf("%s tidak diuji", r.Pattern())
+		}
+	}
+}
+
+func TestAlamatTakDikenalMenjawabJSON(t *testing.T) {
+	c := start(t)
+	for _, m := range []string{"GET", "POST"} {
+		req, _ := http.NewRequest(m, c.url+"/api/tidak-ada", nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e httpapi.Error
+		err = json.NewDecoder(res.Body).Decode(&e)
+		res.Body.Close()
+		if err != nil || res.StatusCode != 404 || e.Code != "not_found" || e.RequestID == "" {
+			t.Errorf("%s: %d %+v %v", m, res.StatusCode, e, err)
+		}
+	}
+}
+
+func TestProductionTanpaDemoDanMenutupRuteOwner(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	o := Options{DB: db, Env: config.Production, WebhookSecret: []byte("rahasia"), Model: agent.Rules{}}
+	a, err := New(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM skus`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("production terisi %d produk demo, error %v", n, err)
+	}
+	h := a.Handler()
+	for _, r := range start(t).srv.Routes() {
+		want := map[httpapi.Access]int{httpapi.Owner: 401, httpapi.Signed: 401, httpapi.Demo: 404}[r.Access]
+		if want == 0 {
+			continue
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(r.Method, strings.NewReplacer("{id}", "1", "{token}", "x").Replace(r.Path), strings.NewReader(`{}`)))
+		if w.Code != want {
+			t.Errorf("%s: %s, mau %d", r.Pattern(), strconv.Itoa(w.Code), want)
+		}
+	}
+	o.WebhookSecret = nil
+	if _, err := New(t.Context(), o); err == nil {
+		t.Error("secret kosong diterima")
+	}
+}

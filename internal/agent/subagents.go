@@ -1,8 +1,8 @@
 package agent
 
 import (
+	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/ledger"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/deals"
 )
 
 // Sub-agent dipisah menurut hak akses. Agen sales berbicara dengan buyer tetapi
@@ -102,15 +102,16 @@ type stockView struct {
 	Contribution domain.Rupiah `json:"request_contribution"`
 	Competitors  []competitor  `json:"competitors"`
 	BetterQty    int           `json:"better_qty"` // unit yang diminta deal dengan kontribusi lebih tinggi
-	Restock      Restock       `json:"unmet_demand"`
+	Restock      deals.Restock `json:"unmet_demand"`
 }
 
 func (e *Engine) approvalDemand(ctx context.Context, approvalID int64) (d domain.Demand, cogs domain.Rupiah, m domain.Mandate, reason string, err error) {
-	var id int64
-	if err = e.db.QueryRowContext(ctx, `SELECT demand_id, reason FROM approvals WHERE id = ?`, approvalID).Scan(&id, &reason); err != nil {
+	a, err := e.cfg.Deals.Approval(ctx, approvalID)
+	if err != nil {
 		return
 	}
-	d, cogs, m, err = e.ledger.Demand(ctx, id)
+	d, cogs, m, err = e.cfg.Deals.Demand(ctx, a.DemandID)
+	reason = a.Reason
 	return
 }
 
@@ -129,61 +130,44 @@ func (e *Engine) stockPosition(ctx context.Context, approvalID int64) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	v := stockView{RequestQty: d.Qty, Contribution: domain.Contribution(d.Price, cogs, d.Costs), Competitors: []competitor{}}
-	if err := e.db.QueryRowContext(ctx, `SELECT physical_stock, safety_stock,
-		(SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = skus.id AND status = 'active') FROM skus WHERE id = ?`,
-		d.SKUID).Scan(&v.Physical, &v.Safety, &v.Reserved); err != nil {
-		return nil, err
-	}
-	if v.Available, err = e.ledger.Available(ctx, d.SKUID); err != nil {
-		return nil, err
-	}
-	if v.Restock, err = e.ProposeRestock(ctx, d.SKUID); err != nil {
-		return nil, err
-	}
-	rows, err := e.db.QueryContext(ctx, `SELECT d.channel, d.qty, d.status, d.price - s.cogs - c.channel_fee - c.payment_fee
-		- c.shipping_subsidy - c.promo - c.packing - c.expected_loss AS net
-		FROM demands d JOIN skus s ON s.id = d.sku_id JOIN cost_components c ON c.demand_id = d.id
-		WHERE d.sku_id = ? AND d.id <> ? AND d.status IN ('new', 'waitlisted', 'needs_approval') ORDER BY net DESC LIMIT 10`, d.SKUID, d.ID)
+	p, err := e.cfg.Deals.Position(ctx, d.SKUID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var c competitor
-		if err := rows.Scan(&c.Channel, &c.Qty, &c.Status, &c.Contribution); err != nil {
-			return nil, err
+	v := stockView{Physical: p.SKU.Physical, Safety: p.SKU.Safety, Reserved: p.Held, Available: p.Available,
+		RequestQty: d.Qty, Contribution: domain.Contribution(d.Price, cogs, d.Costs), Competitors: []competitor{}}
+	if v.Restock, err = e.cfg.Deals.Restock(ctx, d.SKUID); err != nil {
+		return nil, err
+	}
+	for _, o := range p.Open {
+		if o.ID != d.ID {
+			v.Competitors = append(v.Competitors, competitor{o.Channel, o.Qty, domain.Contribution(o.Price, cogs, o.Costs), o.Status})
 		}
+	}
+	slices.SortStableFunc(v.Competitors, func(a, b competitor) int { return cmp.Compare(b.Contribution, a.Contribution) })
+	v.Competitors = v.Competitors[:min(len(v.Competitors), 10)]
+	for _, c := range v.Competitors {
 		if c.Contribution > v.Contribution {
 			v.BetterQty += c.Qty
 		}
-		v.Competitors = append(v.Competitors, c)
 	}
-	return v, rows.Err()
+	return v, nil
 }
 
 // BriefApprovals menjalankan kedua analis secara paralel untuk setiap approval
 // yang menunggu dan belum dianalisis. Dipanggil berkala dari satu goroutine;
 // pekerjaan yang terputus karena restart otomatis diulang.
 func (e *Engine) BriefApprovals(ctx context.Context) error {
-	rows, err := e.db.QueryContext(ctx, `SELECT id FROM approvals a WHERE status = 'pending' AND
-		(SELECT count(*) FROM agent_tasks WHERE approval_id = a.id AND status <> 'running') < ? ORDER BY id LIMIT 10`, len(analysts))
+	ids, err := e.cfg.Deals.PendingApprovals(ctx)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	for _, id := range ids {
+		if n, err := e.cfg.Chats.FinishedTasks(ctx, id); err != nil {
+			return err
+		} else if n >= len(analysts) {
+			continue
+		}
 		errs := make([]error, len(analysts))
 		var wg sync.WaitGroup
 		for i, a := range analysts {
@@ -198,16 +182,9 @@ func (e *Engine) BriefApprovals(ctx context.Context) error {
 }
 
 func (e *Engine) analyse(ctx context.Context, a analyst, approvalID int64) error {
-	now := time.Now().UnixMilli()
-	var taskID int64
-	err := e.db.QueryRowContext(ctx, `INSERT INTO agent_tasks (role, approval_id, created_at, updated_at) VALUES (?,?,?,?)
-		ON CONFLICT (approval_id, role) WHERE approval_id IS NOT NULL DO UPDATE SET updated_at = excluded.updated_at
-		WHERE status = 'running' RETURNING id`, a.role, approvalID, now, now).Scan(&taskID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil // analis ini sudah selesai; hanya rekannya yang perlu diulang
-	}
-	if err != nil {
-		return err
+	taskID, ok, err := e.cfg.Chats.StartApprovalTask(ctx, a.role, approvalID)
+	if err != nil || !ok {
+		return err // tanpa error: analis ini sudah selesai, hanya rekannya yang diulang
 	}
 	f, model, err := e.runAnalyst(ctx, a, approvalID)
 	return e.finishTask(ctx, taskID, model, f, err)
@@ -223,9 +200,7 @@ func (e *Engine) finishTask(ctx context.Context, id int64, model string, result 
 		status, msg, b = "failed", taskErr.Error(), []byte(`{}`)
 		log.Printf("sub-agent %d gagal: %v", id, taskErr)
 	}
-	_, err = e.db.ExecContext(ctx, `UPDATE agent_tasks SET status = ?, model = ?, result = ?, error = ?, updated_at = ? WHERE id = ?`,
-		status, model, string(b), msg, time.Now().UnixMilli(), id)
-	return err
+	return e.cfg.Chats.FinishTask(ctx, id, status, model, string(b), msg)
 }
 
 func (e *Engine) runAnalyst(ctx context.Context, a analyst, approvalID int64) (f Findings, model string, err error) {
@@ -380,12 +355,7 @@ func (e *Engine) review(ctx context.Context, c conversation, r *run, text string
 	if err != nil {
 		return verdict{}, err
 	}
-	now := time.Now().UnixMilli()
-	res, err := e.db.ExecContext(ctx, `INSERT INTO agent_tasks (role, run_id, created_at, updated_at) VALUES (?,?,?,?)`, rolePemeriksa, r.id, now, now)
-	if err != nil {
-		return verdict{}, err
-	}
-	id, err := res.LastInsertId()
+	id, err := e.cfg.Chats.StartRunTask(ctx, rolePemeriksa, r.id)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -419,8 +389,8 @@ type planStep struct {
 }
 
 func (e *Engine) loadPlan(ctx context.Context, convID int64) (p []planStep, err error) {
-	var b string
-	if err := e.db.QueryRowContext(ctx, `SELECT plan FROM conversations WHERE id = ?`, convID).Scan(&b); err != nil {
+	b, err := e.cfg.Chats.Plan(ctx, convID)
+	if err != nil {
 		return nil, err
 	}
 	return p, json.Unmarshal([]byte(b), &p)
@@ -431,31 +401,29 @@ func (e *Engine) savePlan(ctx context.Context, convID int64, p []planStep) error
 	if err != nil {
 		return err
 	}
-	_, err = e.db.ExecContext(ctx, `UPDATE conversations SET plan = ? WHERE id = ?`, string(b), convID)
-	return err
+	return e.cfg.Chats.SavePlan(ctx, convID, string(b))
 }
 
 // setPlan menyimpan rencana susunan model. Status tahap yang sudah terbukti
 // selesai dipertahankan.
 func (e *Engine) setPlan(ctx context.Context, convID int64, steps []planStep) (any, error) {
 	if len(steps) == 0 || len(steps) > len(stages) {
-		return nil, fmt.Errorf("%w: rencana berisi 1-%d tahap", ledger.ErrInvalidInput, len(stages))
+		return nil, fmt.Errorf("%w: rencana berisi 1-%d tahap", domain.ErrInvalidInput, len(stages))
 	}
 	old, err := e.loadPlan(ctx, convID)
 	if err != nil {
 		return nil, err
 	}
 	// Konteks sering dibaca sebelum rencana disusun; tahap cek tetap dihitung.
-	var checked bool
-	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_traces t JOIN agent_runs r ON r.id = t.run_id
-		WHERE r.conversation_id = ? AND t.tool = 'chat:get_deal_context' AND t.error = '')`, convID).Scan(&checked); err != nil {
+	checked, err := e.cfg.Chats.ToolSucceeded(ctx, convID, "chat:get_deal_context")
+	if err != nil {
 		return nil, err
 	}
 	for i := range steps {
 		s := &steps[i]
 		if !slices.Contains(stages, s.Stage) || strings.TrimSpace(s.Title) == "" || len(s.Title) > 120 ||
 			slices.ContainsFunc(steps[:i], func(p planStep) bool { return p.Stage == s.Stage }) {
-			return nil, fmt.Errorf("%w: tiap tahap harus unik, dikenal, dan berjudul singkat", ledger.ErrInvalidInput)
+			return nil, fmt.Errorf("%w: tiap tahap harus unik, dikenal, dan berjudul singkat", domain.ErrInvalidInput)
 		}
 		s.Status = "pending"
 		if s.Stage == "cek" && checked {

@@ -1,4 +1,4 @@
-package ledger
+package deals
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/modules/catalog"
 )
 
 type Order struct {
@@ -45,13 +46,13 @@ func (l *Ledger) ConfirmPayment(ctx context.Context, token, ref string, amount d
 			return err
 		}
 		if amount != o.Amount {
-			return fmt.Errorf("%w: nominal %d, tagihan %d", ErrInvalidInput, amount, o.Amount)
+			return fmt.Errorf("%w: nominal %d, tagihan %d", domain.ErrInvalidInput, amount, o.Amount)
 		}
 		if o.Status != "pending" {
 			return nil
 		}
 		o.Status = "paid"
-		if err := l.fulfill(ctx, tx, o.PromiseID); errors.Is(err, ErrInvalidState) {
+		if err := l.fulfill(ctx, tx, o.PromiseID); errors.Is(err, domain.ErrInvalidState) {
 			o.Status = "refund_due"
 		} else if err != nil {
 			return err
@@ -95,10 +96,10 @@ func (l *Ledger) Demand(ctx context.Context, id int64) (d domain.Demand, cogs do
 			return err
 		}
 		if len(ds) == 0 {
-			return ErrNotFound
+			return domain.ErrNotFound
 		}
-		s, err := loadSKU(ctx, tx, ds[0].SKUID)
-		d, cogs, m = ds[0], s.cogs, s.mandate
+		s, err := catalog.Load(ctx, tx, ds[0].SKUID)
+		d, cogs, m = ds[0], s.COGS, s.Mandate
 		return err
 	})
 	return d, cogs, m, err
@@ -122,7 +123,7 @@ const orderSQL = `SELECT id, promise_id, amount, payment_token, status FROM orde
 func scanOrder(row *sql.Row) (o Order, err error) {
 	err = row.Scan(&o.ID, &o.PromiseID, &o.Amount, &o.Token, &o.Status)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
+		err = domain.ErrNotFound
 	}
 	return o, err
 }

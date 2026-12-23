@@ -8,6 +8,12 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/modules/channels"
+	"ai-deal-closer/internal/modules/conversations"
+	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/reports"
+	"ai-deal-closer/internal/platform/database"
 )
 
 const (
@@ -60,74 +66,50 @@ func Demands(skuID int64) []domain.Demand {
 	return ds
 }
 
-type Result struct {
-	Revenue      domain.Rupiah `json:"revenue"`
-	Contribution domain.Rupiah `json:"contribution"`
-}
-
 // Compare membandingkan strategi harga tertinggi dengan mesin alokasi pada
 // skenario awal.
-func Compare() (naive, engine Result) {
+func Compare() *reports.Comparison {
+	var c reports.Comparison
 	ds := Demands(0)
-	naive.Revenue, naive.Contribution = domain.Totals(domain.RankByPrice(ds), COGS, Stock)
-	engine.Revenue, engine.Contribution = domain.Totals(domain.Rank(ds, COGS), COGS, Stock)
-	return naive, engine
+	c.Naive.Revenue, c.Naive.Contribution = domain.Totals(domain.RankByPrice(ds), COGS, Stock)
+	c.Engine.Revenue, c.Engine.Contribution = domain.Totals(domain.Rank(ds, COGS), COGS, Stock)
+	return &c
 }
 
 // Reset mengosongkan seluruh data, lalu mengisi SKU dan pemetaan kanal demo.
-func Reset(ctx context.Context, db *sql.DB) (int64, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	for _, t := range []string{"audit_traces", "messages", "agent_tasks", "agent_runs", "orders", "offers", "approvals", "promises", "allocations",
-		"cost_components", "demands", "conversations", "channel_mappings", "mandates", "skus"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+t); err != nil {
-			return 0, err
+func Reset(ctx context.Context, db *sql.DB) (id int64, err error) {
+	err = database.Tx(ctx, db, func(tx *sql.Tx) error {
+		// Relasi antar-modul diperiksa saat commit, jadi urutan modul bebas.
+		if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
+			return err
 		}
-	}
-	id, err := seedSKU(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+		for _, clear := range []func(context.Context, database.Querier) error{conversations.Clear, deals.Clear, catalog.Clear} {
+			if err := clear(ctx, tx); err != nil {
+				return err
+			}
+		}
+		id, err = SeedSKU(ctx, tx)
+		return err
+	})
+	return id, err
 }
 
 // SeedSKU membuat SKU demo beserta mandat dan pemetaan kanalnya.
-func SeedSKU(ctx context.Context, db *sql.DB) (int64, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
+func SeedSKU(ctx context.Context, q database.Querier) (int64, error) {
+	const code = "SPT-HTM-42"
+	var ms []catalog.Mapping
+	for _, ch := range Channels {
+		ms = append(ms, catalog.Mapping{Channel: ch, ExternalSKU: ch + "-" + code})
 	}
-	defer tx.Rollback()
-	id, err := seedSKU(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+	return catalog.Add(ctx, q, code, catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate}, ms)
 }
 
-func seedSKU(ctx context.Context, tx *sql.Tx) (int64, error) {
-	res, err := tx.ExecContext(ctx, `INSERT INTO skus (code, name, physical_stock, cogs) VALUES (?,?,?,?)`,
-		"SPT-HTM-42", "Sepatu Hitam Ukuran 42", Stock, COGS)
-	if err != nil {
-		return 0, err
+// Simulators membuat kanal tiruan di memori. Hanya kanal langsung yang boleh
+// bernegosiasi dan menagih lewat tautan sendiri.
+func Simulators() (out []channels.Adapter) {
+	for _, n := range Channels {
+		d := DirectChannel(n)
+		out = append(out, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO mandates
-		(sku_id, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval) VALUES (?,?,?,?,?,?)`,
-		id, Mandate.ListPrice, Mandate.MinPrice, Mandate.MinContribution, Mandate.ReservationTTL.Milliseconds(), Mandate.CODNeedsApproval); err != nil {
-		return 0, err
-	}
-	for _, ch := range Channels {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_mappings (channel, sku_id, external_sku) VALUES (?,?,?)`,
-			ch, id, ch+"-SPT-HTM-42"); err != nil {
-			return 0, err
-		}
-	}
-	return id, nil
+	return out
 }

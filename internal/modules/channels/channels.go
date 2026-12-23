@@ -1,5 +1,5 @@
-// Package channel berisi kontrak kanal penjualan dan simulatornya.
-package channel
+// Package channels berisi kontrak kanal penjualan dan simulatornya.
+package channels
 
 import (
 	"context"

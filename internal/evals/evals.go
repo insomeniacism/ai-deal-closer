@@ -14,13 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"ai-deal-closer/internal/agent"
-	"ai-deal-closer/internal/channel"
+	"ai-deal-closer/internal/app"
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/ledger"
 	"ai-deal-closer/internal/llm"
-	"ai-deal-closer/internal/store"
+	"ai-deal-closer/internal/platform/database"
 )
 
 type Result struct {
@@ -161,7 +159,7 @@ func play(ctx context.Context, m llm.Model, buyer []string) (o outcome, err erro
 		return o, err
 	}
 	defer os.RemoveAll(dir)
-	db, err := store.Open(filepath.Join(dir, "eval.db"))
+	db, err := database.Open(filepath.Join(dir, "eval.db"))
 	if err != nil {
 		return o, err
 	}
@@ -170,13 +168,7 @@ func play(ctx context.Context, m llm.Model, buyer []string) (o outcome, err erro
 	if err != nil {
 		return o, err
 	}
-	var chs []channel.Adapter
-	for _, n := range demo.Channels {
-		d := demo.DirectChannel(n)
-		chs = append(chs, channel.NewSimulator(n, channel.Policy{DirectNegotiation: d, DirectPayment: d}))
-	}
-	e := agent.New(db, ledger.New(db, nil), agent.Config{TransferFee: demo.TransferFee, Quote: demo.QuoteCosts,
-		Model: m, Notify: func(agent.Trace) {}}, chs...)
+	e := app.NewEngine(db, m)
 	for i, text := range buyer {
 		if i == 0 {
 			err = e.StartConversation(ctx, sku, "whatsapp", "Budi", text)

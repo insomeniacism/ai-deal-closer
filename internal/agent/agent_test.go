@@ -8,15 +8,18 @@ import (
 	"testing"
 
 	"ai-deal-closer/internal/agent"
-	"ai-deal-closer/internal/channel"
 	"ai-deal-closer/internal/demo"
-	"ai-deal-closer/internal/ledger"
-	"ai-deal-closer/internal/store"
+	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/modules/channels"
+	"ai-deal-closer/internal/modules/conversations"
+	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/platform/database"
 )
 
 func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,15 +28,15 @@ func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := ledger.New(db, nil)
-	var chs []channel.Adapter
-	sims := map[string]*channel.Simulator{}
+	l := deals.New(db, nil)
+	var chs []channels.Adapter
+	sims := map[string]*channels.Simulator{}
 	for _, n := range demo.Channels {
-		sims[n] = channel.NewSimulator(n, channel.Policy{})
+		sims[n] = channels.NewSimulator(n, channels.Policy{})
 		chs = append(chs, sims[n])
 	}
 	var last agent.Trace
-	e := agent.New(db, l, agent.Config{Notify: func(t agent.Trace) { last = t }}, chs...)
+	e := agent.New(agent.Config{Deals: l, Catalog: catalog.New(db), Chats: conversations.New(db), Notify: func(t agent.Trace) { last = t }}, chs...)
 
 	// Seperti LLM nakal: langsung memanggil reserve_stock untuk COD 61rb.
 	id, err := l.AddDemand(ctx, demo.Demands(sku)[3])
@@ -41,7 +44,7 @@ func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = e.Execute(ctx, "reserve_stock", json.RawMessage(fmt.Sprintf(`{"demand_id":%d}`, id)))
-	if !errors.Is(err, ledger.ErrOutsideMandate) || last.Error == "" {
+	if !errors.Is(err, domain.ErrOutsideMandate) || last.Error == "" {
 		t.Fatalf("error %v, jejak %+v", err, last)
 	}
 

@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/agent"
-	"ai-deal-closer/internal/channel"
 	"ai-deal-closer/internal/demo"
-	"ai-deal-closer/internal/ledger"
 	"ai-deal-closer/internal/llm"
-	"ai-deal-closer/internal/store"
+	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/modules/channels"
+	"ai-deal-closer/internal/modules/conversations"
+	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/platform/database"
 )
 
 // script adalah model tiruan: tiap langkah satu fungsi, lalu mengulang yang terakhir.
@@ -52,13 +54,13 @@ type world struct {
 	*agent.Engine
 	t   *testing.T
 	db  *sql.DB
-	l   *ledger.Ledger
+	l   *deals.Ledger
 	sku int64
 }
 
 func newWorld(t *testing.T, m llm.Model) *world {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,19 +69,20 @@ func newWorld(t *testing.T, m llm.Model) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, db: db, l: ledger.New(db, nil), sku: sku}
+	w := &world{t: t, db: db, l: deals.New(db, nil), sku: sku}
 	w.restart(m)
 	return w
 }
 
 // restart membuat engine baru di atas database yang sama.
 func (w *world) restart(m llm.Model) {
-	var chs []channel.Adapter
+	var chs []channels.Adapter
 	for _, n := range demo.Channels {
 		d := demo.DirectChannel(n)
-		chs = append(chs, channel.NewSimulator(n, channel.Policy{DirectNegotiation: d, DirectPayment: d}))
+		chs = append(chs, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}
-	w.Engine = agent.New(w.db, w.l, agent.Config{TransferFee: demo.TransferFee, Quote: demo.QuoteCosts, Model: m,
+	w.Engine = agent.New(agent.Config{Deals: w.l, Catalog: catalog.New(w.db), Chats: conversations.New(w.db),
+		TransferFee: demo.TransferFee, Quote: demo.QuoteCosts, Model: m,
 		Notify: func(agent.Trace) {}}, chs...)
 }
 

@@ -1,10 +1,12 @@
-// Package ledger adalah satu-satunya pintu untuk menjanjikan stok. Mandat owner
+// Package deals memiliki permintaan, tawaran, approval, janji stok, dan order.
+//
+// Ledger adalah satu-satunya pintu untuk menjanjikan stok. Mandat owner
 // dan batas stok ditegakkan di sini, di dalam transaksi, apa pun usulan LLM.
 //
 // Invarian: janji baru hanya dibuat bila jumlah janji aktif tetap <= stok fisik
 // - safety stock. Pesanan marketplace yang sudah final boleh memakai safety
 // stock, tetapi jumlah janji aktif tidak pernah melebihi stok fisik.
-package ledger
+package deals
 
 import (
 	"context"
@@ -15,14 +17,8 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/domain"
-)
-
-var (
-	ErrNotFound          = errors.New("data tidak ditemukan")
-	ErrInsufficientStock = errors.New("stok tersedia tidak cukup")
-	ErrOutsideMandate    = errors.New("di luar mandat owner, butuh approval")
-	ErrInvalidState      = errors.New("status tidak mengizinkan aksi ini")
-	ErrInvalidInput      = errors.New("input tidak valid")
+	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/platform/database"
 )
 
 type Ledger struct {
@@ -63,15 +59,7 @@ type Decision struct {
 }
 
 func (l *Ledger) tx(ctx context.Context, f func(*sql.Tx) error) error {
-	tx, err := l.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := f(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return database.Tx(ctx, l.db, f)
 }
 
 // AddDemand mencatat permintaan baru dan mengembalikan ID-nya.
@@ -129,7 +117,7 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		return nil, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		s, err := loadSKU(ctx, tx, skuID)
+		s, err := catalog.Load(ctx, tx, skuID)
 		if err != nil {
 			return err
 		}
@@ -137,7 +125,7 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		if err != nil {
 			return err
 		}
-		for i, d := range domain.Rank(ds, s.cogs) {
+		for i, d := range domain.Rank(ds, s.COGS) {
 			dec, err := l.decide(ctx, tx, s, d)
 			if err != nil {
 				return err
@@ -158,16 +146,16 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 	return out, nil
 }
 
-func (l *Ledger) decide(ctx context.Context, tx *sql.Tx, s sku, d domain.Demand) (Decision, error) {
-	dec := Decision{Demand: d, Evaluation: domain.Evaluate(d, s.cogs, s.mandate)}
+func (l *Ledger) decide(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domain.Demand) (Decision, error) {
+	dec := Decision{Demand: d, Evaluation: domain.Evaluate(d, s.COGS, s.Mandate)}
 	p, err := l.reserve(ctx, tx, s, d)
 	switch {
 	case err == nil:
 		dec.Outcome, dec.Promise, dec.Reason = Reserved, &p, "kontribusi sesuai mandat atau disetujui owner, dan stok tersedia"
 		return dec, nil
-	case errors.Is(err, ErrOutsideMandate):
+	case errors.Is(err, domain.ErrOutsideMandate):
 		dec.Outcome, dec.Reason = NeedsApproval, reason(dec.Evaluation.Violations)
-	case errors.Is(err, ErrInsufficientStock):
+	case errors.Is(err, domain.ErrInsufficientStock):
 		dec.Outcome, dec.Reason = Waitlisted, "stok sudah dijanjikan ke permintaan lain"
 	default:
 		return dec, err
@@ -186,9 +174,9 @@ func (l *Ledger) Reserve(ctx context.Context, demandID int64) (p Promise, err er
 			return err
 		}
 		if len(ds) == 0 {
-			return ErrInvalidState
+			return domain.ErrInvalidState
 		}
-		s, err := loadSKU(ctx, tx, ds[0].SKUID)
+		s, err := catalog.Load(ctx, tx, ds[0].SKUID)
 		if err != nil {
 			return err
 		}
@@ -199,8 +187,8 @@ func (l *Ledger) Reserve(ctx context.Context, demandID int64) (p Promise, err er
 }
 
 // reserve adalah satu-satunya tempat baris promises dibuat.
-func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s sku, d domain.Demand) (Promise, error) {
-	e := domain.Evaluate(d, s.cogs, s.mandate)
+func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domain.Demand) (Promise, error) {
+	e := domain.Evaluate(d, s.COGS, s.Mandate)
 	if !e.WithinMandate() {
 		// Approval hanya berlaku untuk syarat yang disetujui atau yang lebih baik.
 		var ok bool
@@ -210,21 +198,21 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s sku, d domain.Demand
 			return Promise{}, err
 		}
 		if !ok {
-			return Promise{}, ErrOutsideMandate
+			return Promise{}, domain.ErrOutsideMandate
 		}
 	}
-	free, err := available(ctx, tx, s.id)
+	free, err := AvailableIn(ctx, tx, s.ID)
 	if err != nil {
 		return Promise{}, err
 	}
 	if d.Qty > free {
-		return Promise{}, ErrInsufficientStock
+		return Promise{}, domain.ErrInsufficientStock
 	}
 	now := l.now()
-	exp := now.Add(s.mandate.ReservationTTL)
+	exp := now.Add(s.Mandate.ReservationTTL)
 	res, err := tx.ExecContext(ctx, `INSERT INTO promises
 		(demand_id, sku_id, qty, price, payment, created_at, expires_at) VALUES (?,?,?,?,?,?,?)`,
-		d.ID, s.id, d.Qty, d.Price, d.Payment, now.UnixMilli(), exp.UnixMilli())
+		d.ID, s.ID, d.Qty, d.Price, d.Payment, now.UnixMilli(), exp.UnixMilli())
 	if err != nil {
 		return Promise{}, err
 	}
@@ -249,7 +237,7 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 	err := tx.QueryRowContext(ctx, `SELECT demand_id, sku_id, qty, status FROM promises WHERE id = ?`, promiseID).
 		Scan(&demandID, &skuID, &qty, &status)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return domain.ErrNotFound
 	}
 	if err != nil {
 		return err
@@ -258,13 +246,15 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 		return nil
 	}
 	if status != "active" {
-		return fmt.Errorf("%w: janji %s", ErrInvalidState, status)
+		return fmt.Errorf("%w: janji %s", domain.ErrInvalidState, status)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE promises SET status = 'fulfilled' WHERE id = ?`, promiseID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE skus SET physical_stock = physical_stock - ? WHERE id = ?`, qty, skuID); err != nil {
+	if ok, err := catalog.TakeStock(ctx, tx, skuID, qty, 0); err != nil {
 		return err
+	} else if !ok {
+		return fmt.Errorf("stok fisik kurang dari janji %d", promiseID) // melanggar invarian ledger
 	}
 	return setStatus(ctx, tx, demandID, "fulfilled")
 }
@@ -274,7 +264,7 @@ func (l *Ledger) Release(ctx context.Context, promiseID int64) (promoted []Promi
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		promoted, err = l.closeAndPromote(ctx, tx, "released", `id = ?`, promiseID)
 		if err == nil && promoted == nil {
-			return ErrInvalidState
+			return domain.ErrInvalidState
 		}
 		return err
 	})
@@ -332,7 +322,7 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 	}
 	promoted := []Promise{}
 	for _, id := range skuIDs {
-		s, err := loadSKU(ctx, tx, id)
+		s, err := catalog.Load(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -340,9 +330,9 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range domain.Rank(ds, s.cogs) {
+		for _, d := range domain.Rank(ds, s.COGS) {
 			p, err := l.reserve(ctx, tx, s, d)
-			if errors.Is(err, ErrInsufficientStock) || errors.Is(err, ErrOutsideMandate) {
+			if errors.Is(err, domain.ErrInsufficientStock) || errors.Is(err, domain.ErrOutsideMandate) {
 				continue
 			}
 			if err != nil {
@@ -362,15 +352,15 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 			return err
 		}
 		if len(ds) == 0 {
-			return ErrInvalidState
+			return domain.ErrInvalidState
 		}
 		d := ds[0]
-		s, err := loadSKU(ctx, tx, d.SKUID)
+		s, err := catalog.Load(ctx, tx, d.SKUID)
 		if err != nil {
 			return err
 		}
-		if domain.Evaluate(d, s.cogs, s.mandate).WithinMandate() {
-			return fmt.Errorf("%w: syarat sudah sesuai mandat", ErrInvalidState)
+		if domain.Evaluate(d, s.COGS, s.Mandate).WithinMandate() {
+			return fmt.Errorf("%w: syarat sudah sesuai mandat", domain.ErrInvalidState)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND status = 'pending'`, d.ID); err != nil {
@@ -378,7 +368,7 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO approvals
 			(demand_id, qty, price, payment, contribution, reason, created_at) VALUES (?,?,?,?,?,?,?)`,
-			d.ID, d.Qty, d.Price, d.Payment, domain.Contribution(d.Price, s.cogs, d.Costs), reason, l.now().UnixMilli())
+			d.ID, d.Qty, d.Price, d.Payment, domain.Contribution(d.Price, s.COGS, d.Costs), reason, l.now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -403,7 +393,7 @@ func (l *Ledger) DecideApproval(ctx context.Context, approvalID int64, approve b
 			WHERE id = ? AND status = 'pending' RETURNING demand_id`,
 			status, note, l.now().UnixMilli(), approvalID).Scan(&demandID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrInvalidState
+			return domain.ErrInvalidState
 		}
 		if err != nil {
 			return err
@@ -413,46 +403,33 @@ func (l *Ledger) DecideApproval(ctx context.Context, approvalID int64, approve b
 }
 
 // Available adalah stok yang masih boleh dijanjikan (tidak pernah negatif).
-func (l *Ledger) Available(ctx context.Context, skuID int64) (int, error) {
-	return available(ctx, l.db, skuID)
-}
-
-type queryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func available(ctx context.Context, q queryer, skuID int64) (int, error) {
-	var n int
-	err := q.QueryRowContext(ctx, `SELECT max(0, s.physical_stock - s.safety_stock -
-		(SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = s.id AND status = 'active'))
-		FROM skus s WHERE s.id = ?`, skuID).Scan(&n)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
+func (l *Ledger) Available(ctx context.Context, skuID int64) (n int, err error) {
+	// Satu transaksi, supaya stok fisik dan janji dibaca di saat yang sama.
+	err = l.tx(ctx, func(tx *sql.Tx) error {
+		n, err = AvailableIn(ctx, tx, skuID)
+		return err
+	})
 	return n, err
 }
 
-type sku struct {
-	id      int64
-	cogs    domain.Rupiah
-	mandate domain.Mandate
-}
-
-func loadSKU(ctx context.Context, tx *sql.Tx, id int64) (sku, error) {
-	s := sku{id: id}
-	var ttl int64
-	err := tx.QueryRowContext(ctx, `SELECT s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
-		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ?`, id).
-		Scan(&s.cogs, &s.mandate.ListPrice, &s.mandate.MinPrice, &s.mandate.MinContribution, &ttl, &s.mandate.CODNeedsApproval)
-	if errors.Is(err, sql.ErrNoRows) {
-		return s, fmt.Errorf("%w: SKU %d atau mandatnya", ErrNotFound, id)
+// AvailableIn adalah Available di dalam transaksi pemanggil.
+func AvailableIn(ctx context.Context, q database.Querier, skuID int64) (int, error) {
+	s, err := catalog.Load(ctx, q, skuID)
+	if err != nil {
+		return 0, err
 	}
-	s.mandate.ReservationTTL = time.Duration(ttl) * time.Millisecond
-	return s, err
+	held, err := Held(ctx, q, skuID)
+	return max(0, s.Physical-s.Safety-held), err
 }
 
-func loadDemands(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]domain.Demand, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at, coalesce(d.conversation_id, 0),
+// Held adalah jumlah unit yang sedang dijanjikan.
+func Held(ctx context.Context, q database.Querier, skuID int64) (n int, err error) {
+	err = q.QueryRowContext(ctx, `SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = ? AND status = 'active'`, skuID).Scan(&n)
+	return n, err
+}
+
+func loadDemands(ctx context.Context, q database.Querier, where string, args ...any) ([]domain.Demand, error) {
+	rows, err := q.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at, coalesce(d.conversation_id, 0),
 		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
 		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE `+where, args...)
 	if err != nil {
@@ -492,7 +469,7 @@ func mustAffect(res sql.Result, err error) error {
 	}
 	n, err := res.RowsAffected()
 	if err == nil && n == 0 {
-		return ErrInvalidState
+		return domain.ErrInvalidState
 	}
 	return err
 }
@@ -501,10 +478,10 @@ func validTerms(qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain
 	switch pay {
 	case domain.PaymentTransfer, domain.PaymentCOD, domain.PaymentChannel:
 	default:
-		return fmt.Errorf("%w: metode pembayaran %q", ErrInvalidInput, pay)
+		return fmt.Errorf("%w: metode pembayaran %q", domain.ErrInvalidInput, pay)
 	}
 	if qty <= 0 || price <= 0 || !c.Valid() {
-		return fmt.Errorf("%w: qty dan harga harus positif, biaya tidak boleh negatif", ErrInvalidInput)
+		return fmt.Errorf("%w: qty dan harga harus positif, biaya tidak boleh negatif", domain.ErrInvalidInput)
 	}
 	return nil
 }

@@ -195,7 +195,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 
 ### Guardrails & Batas Etis
 
-- **Penegakan Mandat Server-Side:** Validasi harga minimum, kontribusi bersih minimum, dan batas reservasi **wajib dijalankan di kode Go (`internal/domain` & `internal/ledger`)**, bukan hanya mengandalkan system prompt LLM.
+- **Penegakan Mandat Server-Side:** Validasi harga minimum, kontribusi bersih minimum, dan batas reservasi **wajib dijalankan di kode Go (`internal/domain` & `internal/modules/deals`)**, bukan hanya mengandalkan system prompt LLM.
 - **Komitmen Marketplace Tidak Dilanggar:** Pesanan marketplace yang sudah terkonfirmasi adalah komitmen final. Agen tidak boleh membatalkannya demi buyer lain yang lebih menguntungkan. Alokasi & ranking hanya berlaku **sebelum komitmen** (permintaan chat/direct dan pengaturan kuota kanal).
 - **Kepatuhan Kanal:** Agen tidak memindahkan buyer marketplace keluar platform untuk menghindari biaya/aturan.
 - **Transparansi Risiko:** Estimasi risiko/expected loss berbasis perilaku transaksi yang relevan dan selalu ditampilkan rinciannya di UI/approval card, bukan atribut pribadi yang dilindungi.
@@ -215,9 +215,9 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 +-------------------------------+-----------------------------------+
                                 | HTTP REST + SSE
 +-------------------------------v-----------------------------------+
-|  Go Server (cmd/server + internal/api) — Single Binary            |
+|  Go Server (cmd/server + internal/app) — Single Binary            |
 |  +-----------------------+  +----------------------------------+  |
-|  | internal/agent        |  | internal/domain & internal/ledger|  |
+|  | internal/agent        |  | internal/{domain,modules/deals}  |  |
 |  | - Agent Loop          |  | - Kalkulasi Kontribusi Bersih    |  |
 |  | - Tool Registry       +->| - Guardrail Mandat Server-Side   |  |
 |  | - Approval Pause/Res. |  | - Promise Ledger Anti-Oversell   |  |
@@ -226,7 +226,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 |              |                               |                    |
 |              v                               v                    |
 |  +-----------------------+  +----------------------------------+  |
-|  | internal/channel      |  | internal/store (SQLite WAL)      |  |
+|  | modules/channels      |  | platform/database (SQLite WAL)   |  |
 |  | ChannelAdapter        |  | Transaksi atomik BEGIN IMMEDIATE |  |
 |  | - WA / Toko Sendiri   |  | + Persistensi state & audit log  |  |
 |  | - Shopify (sim)       |  +----------------------------------+  |

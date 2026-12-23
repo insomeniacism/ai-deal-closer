@@ -17,20 +17,27 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 
 ```text
 .
-├── cmd/server/         # Entry point HTTP server (menyajikan API dan dashboard)
+├── cmd/{server,eval}/      # Entry point HTTP server dan eval agen
+├── openapi/openapi.yaml    # Kontrak API; diperiksa tes, sumber tipe TypeScript
 ├── internal/
-│   ├── domain/         # SKU, mandat owner, formula kontribusi bersih
-│   ├── ledger/         # Stock ledger & promise ledger transaksional (anti-oversell)
-│   ├── agent/          # Agent loop, tool registry/executor, approval pause/resume, trace
-│   ├── llm/            # Multi-model: klien provider, failover, konfigurasi
-│   ├── evals/          # Skenario perilaku agen untuk model asli
-│   ├── channel/        # Kontrak ChannelAdapter & simulator kanal (WA, Shopee, Tokopedia/TikTok, Shopify)
-│   ├── store/          # Migrasi & query SQLite WAL
-│   └── api/            # REST API & SSE stream untuk dashboard
-├── web/                # Frontend React + Vite + TypeScript + Tailwind CSS
-├── PRD.md              # Product Requirements Document
-└── go.mod
+│   ├── app/                # Satu-satunya tempat merangkai modul, agen, dan HTTP
+│   ├── domain/             # Formula kontribusi, mandat, peringkat (tanpa I/O)
+│   ├── modules/
+│   │   ├── catalog/        # SKU, mandat, pemetaan kanal
+│   │   ├── deals/          # Permintaan, tawaran, approval, janji stok, order (ledger anti-oversell)
+│   │   ├── conversations/  # Chat, run agen, tugas sub-agent, jejak audit
+│   │   ├── channels/       # Kontrak ChannelAdapter, simulator, webhook pesanan
+│   │   └── reports/        # Potret dashboard; tidak punya tabel
+│   ├── agent/              # Loop agen, tool, sub-agent; akses data hanya lewat ports.go
+│   ├── llm/                # Klien provider dan failover
+│   ├── evals/              # Skenario perilaku agen
+│   ├── demo/               # Data dan endpoint simulasi, hanya dipasang app
+│   └── platform/           # config, database (migrasi), httpapi (rute, error, SSE)
+├── web/                    # Frontend React + Vite + TypeScript + Tailwind CSS
+└── PRD.md
 ```
+
+Batas ini dijaga `internal/arch_test.go`: arah import, dan setiap tabel hanya boleh disentuh modul pemiliknya. Agen tidak punya akses SQL, dan portnya tidak memuat aksi untuk memutuskan approval atau mengonfirmasi pembayaran.
 
 ## Menjalankan Secara Lokal
 
@@ -51,13 +58,22 @@ Cek health endpoint:
 curl http://localhost:8080/health
 ```
 
-Variabel lingkungan (semuanya opsional): `PORT` (8080), `DB_PATH` (`deal-closer.db`), dan `PAYMENT_WEBHOOK_SECRET` (wajib bila memakai webhook eksternal).
+Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PAYMENT_WEBHOOK_SECRET` (wajib bila memakai webhook eksternal), dan `APP_ENV`:
+
+| `APP_ENV` | Perilaku |
+|---|---|
+| `development` (bawaan), `demo` | Data demo, kanal simulator, dan pembayaran sandbox aktif |
+| `production` | Wajib ada webhook secret, tanpa endpoint demo, dan semua rute owner dijawab 401 sampai login dibuat. Belum bisa dipakai berjualan |
+
+Nilai lain membuat server menolak jalan.
 
 Menjalankan skenario demo:
 
 ```bash
 curl -X POST http://localhost:8080/api/demo/run
 ```
+
+Setiap rute punya klasifikasi akses (`public`, `owner`, `signed`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
 
 | Endpoint | Fungsi |
 |---|---|
@@ -114,8 +130,9 @@ NVIDIA sempat timeout dan membalas 429 saat beberapa eval berjalan bersamaan, ja
 
 Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
 
-Menjalankan test:
+Pemeriksaan (sama dengan yang dijalankan CI):
 
 ```bash
-go test ./...
+make check      # lint, vet, test, race, eval aturan, dan build frontend
+make types      # perbarui tipe TypeScript setelah mengubah openapi.yaml
 ```

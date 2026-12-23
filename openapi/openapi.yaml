@@ -1,0 +1,492 @@
+openapi: 3.0.3
+info:
+  title: AI Deal Closer
+  version: 0.1.0
+  description: |
+    Kontrak API server. Tes di internal/app gagal bila rute, klasifikasi akses,
+    atau bentuk respons berbeda dari file ini.
+
+    x-access: public (siapa saja), owner (data toko; di production ditolak
+    sampai login tersedia), signed (HMAC di X-Signature), demo (simulator,
+    tidak dipasang di production).
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Proses hidup
+      x-access: public
+      responses:
+        '200':
+          description: Hidup
+          content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } }
+  /:
+    get:
+      operationId: dashboard
+      summary: Dashboard (berkas statis)
+      x-access: public
+      responses:
+        '200':
+          description: Halaman dashboard
+          content: { text/html: { schema: { type: string } } }
+  /api/state:
+    get:
+      operationId: getState
+      summary: Potret lengkap untuk dashboard
+      x-access: owner
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '401': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/events:
+    get:
+      operationId: streamEvents
+      summary: Jejak audit baru lewat SSE (event trace)
+      x-access: owner
+      responses:
+        '200':
+          description: Aliran kejadian
+          content: { text/event-stream: { schema: { type: string } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/demands:
+    post:
+      operationId: addDemand
+      summary: Catat permintaan buyer dan jalankan alokasi
+      x-access: owner
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NewDemand' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/demands/{id}/accept-offer:
+    post:
+      operationId: acceptOffer
+      summary: Catat bahwa buyer menerima tawaran terbuka
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/approvals/{id}:
+    post:
+      operationId: decideApproval
+      summary: Setujui atau tolak syarat di luar mandat
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalDecision' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/webhooks/payment:
+    post:
+      operationId: paymentWebhook
+      summary: Pembayaran masuk, aman dikirim ulang
+      x-access: signed
+      security: [{ signature: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PaymentNotice' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/webhooks/orders:
+    post:
+      operationId: orderWebhook
+      summary: Pesanan final marketplace, aman dikirim ulang
+      x-access: signed
+      security: [{ signature: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ChannelOrder' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations:
+    post:
+      operationId: startConversation
+      summary: Simulasi buyer memulai chat
+      x-access: demo
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NewConversation' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/messages:
+    post:
+      operationId: sendMessage
+      summary: Simulasi pesan buyer
+      x-access: demo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/BuyerMessage' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/demo/reset:
+    post:
+      operationId: resetDemo
+      summary: Kosongkan data dan isi ulang produk demo
+      x-access: demo
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/demo/run:
+    post:
+      operationId: runDemo
+      summary: Reset lalu jalankan empat permintaan demo
+      x-access: demo
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /pay/{token}:
+    post:
+      operationId: sandboxPay
+      summary: Bayar tautan kita di sandbox
+      x-access: demo
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/simulator/orders/{id}/pay:
+    post:
+      operationId: channelPay
+      summary: Simulasi bayar di checkout kanal
+      x-access: demo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    signature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: Hex HMAC-SHA256 dari body mentah dengan PAYMENT_WEBHOOK_SECRET
+  responses:
+    State:
+      description: State terbaru setelah aksi
+      content: { application/json: { schema: { $ref: '#/components/schemas/State' } } }
+    Error:
+      description: Gagal
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Rupiah: { type: integer, format: int64, description: Rupiah utuh }
+    Millis: { type: integer, format: int64, description: Unix milidetik }
+    Payment: { type: string, enum: [transfer, cod, channel] }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code: { type: string, enum: [invalid_input, invalid_signature, login_required, cross_site, not_found, invalid_state, insufficient_stock, outside_mandate, internal] }
+        message: { type: string }
+        request_id: { type: string }
+    Health:
+      type: object
+      additionalProperties: false
+      required: [ok, service]
+      properties:
+        ok: { type: boolean }
+        service: { type: string }
+    Sku:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, physical_stock, safety_stock, cogs, list_price, min_price, min_contribution, reservation_ttl_ms, available]
+      properties:
+        id: { type: integer, format: int64 }
+        code: { type: string }
+        name: { type: string }
+        physical_stock: { type: integer }
+        safety_stock: { type: integer }
+        cogs: { $ref: '#/components/schemas/Rupiah' }
+        list_price: { $ref: '#/components/schemas/Rupiah' }
+        min_price: { $ref: '#/components/schemas/Rupiah' }
+        min_contribution: { $ref: '#/components/schemas/Rupiah' }
+        reservation_ttl_ms: { type: integer, format: int64 }
+        available: { type: integer }
+    Channel:
+      type: object
+      additionalProperties: false
+      required: [channel, sku_id, external_sku, synced_stock]
+      properties:
+        channel: { type: string }
+        sku_id: { type: integer, format: int64 }
+        external_sku: { type: string }
+        synced_stock: { type: integer, nullable: true, description: 'null: belum pernah tersinkron' }
+    Demand:
+      type: object
+      additionalProperties: false
+      required: [id, sku_id, channel, buyer, qty, price, payment, status, conversation_id, external_order_id, created_at, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss, cogs, contribution]
+      properties:
+        id: { type: integer, format: int64 }
+        sku_id: { type: integer, format: int64 }
+        channel: { type: string }
+        buyer: { type: string }
+        qty: { type: integer }
+        price: { $ref: '#/components/schemas/Rupiah' }
+        payment: { $ref: '#/components/schemas/Payment' }
+        status: { type: string, enum: [new, waitlisted, needs_approval, reserved, fulfilled, expired, released, rejected, conflict] }
+        conversation_id: { type: integer, format: int64, nullable: true }
+        external_order_id: { type: string, nullable: true }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        channel_fee: { $ref: '#/components/schemas/Rupiah' }
+        payment_fee: { $ref: '#/components/schemas/Rupiah' }
+        shipping_subsidy: { $ref: '#/components/schemas/Rupiah' }
+        promo: { $ref: '#/components/schemas/Rupiah' }
+        packing: { $ref: '#/components/schemas/Rupiah' }
+        expected_loss: { $ref: '#/components/schemas/Rupiah' }
+        cogs: { $ref: '#/components/schemas/Rupiah' }
+        contribution: { $ref: '#/components/schemas/Rupiah' }
+    PromiseItem:
+      type: object
+      additionalProperties: false
+      required: [id, demand_id, sku_id, qty, price, payment, status, created_at, expires_at]
+      properties:
+        id: { type: integer, format: int64 }
+        demand_id: { type: integer, format: int64 }
+        sku_id: { type: integer, format: int64 }
+        qty: { type: integer }
+        price: { $ref: '#/components/schemas/Rupiah' }
+        payment: { $ref: '#/components/schemas/Payment' }
+        status: { type: string, enum: [active, fulfilled, expired, released] }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        expires_at: { $ref: '#/components/schemas/Millis' }
+    Approval:
+      type: object
+      additionalProperties: false
+      required: [id, demand_id, qty, price, payment, contribution, reason, status, note, created_at, decided_at]
+      properties:
+        id: { type: integer, format: int64 }
+        demand_id: { type: integer, format: int64 }
+        qty: { type: integer }
+        price: { $ref: '#/components/schemas/Rupiah' }
+        payment: { $ref: '#/components/schemas/Payment' }
+        contribution: { $ref: '#/components/schemas/Rupiah' }
+        reason: { type: string }
+        status: { type: string, enum: [pending, approved, rejected, superseded] }
+        note: { type: string }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        decided_at: { type: integer, format: int64, nullable: true }
+    Order:
+      type: object
+      additionalProperties: false
+      required: [id, promise_id, demand_id, amount, payment_token, status, payment_ref, created_at, paid_at]
+      properties:
+        id: { type: integer, format: int64 }
+        promise_id: { type: integer, format: int64 }
+        demand_id: { type: integer, format: int64 }
+        amount: { $ref: '#/components/schemas/Rupiah' }
+        payment_token: { type: string }
+        status: { type: string, enum: [pending, paid, refund_due] }
+        payment_ref: { type: string, nullable: true }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        paid_at: { type: integer, format: int64, nullable: true }
+    Offer:
+      type: object
+      additionalProperties: false
+      required: [id, demand_id, terms, status, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        demand_id: { type: integer, format: int64 }
+        terms: { type: string, description: 'JSON tawaran: price, payment, costs, contribution, final' }
+        status: { type: string, enum: [open, accepted, superseded] }
+        created_at: { $ref: '#/components/schemas/Millis' }
+    Conversation:
+      type: object
+      additionalProperties: false
+      required: [id, sku_id, channel, buyer, plan, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        sku_id: { type: integer, format: int64 }
+        channel: { type: string }
+        buyer: { type: string }
+        plan: { type: string, description: 'JSON [{stage,title,status}]' }
+        created_at: { $ref: '#/components/schemas/Millis' }
+    Message:
+      type: object
+      additionalProperties: false
+      required: [id, conversation_id, sender, text, order_id, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        conversation_id: { type: integer, format: int64 }
+        sender: { type: string, enum: [buyer, agent, system] }
+        text: { type: string }
+        order_id: { type: integer, format: int64, nullable: true }
+        created_at: { $ref: '#/components/schemas/Millis' }
+    Task:
+      type: object
+      additionalProperties: false
+      required: [id, role, approval_id, run_id, status, model, result, error, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        role: { type: string, enum: [analis_harga, analis_stok, pemeriksa] }
+        approval_id: { type: integer, format: int64, nullable: true }
+        run_id: { type: integer, format: int64, nullable: true }
+        status: { type: string, enum: [running, done, failed] }
+        model: { type: string }
+        result: { type: string, description: JSON }
+        error: { type: string }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        updated_at: { $ref: '#/components/schemas/Millis' }
+    Run:
+      type: object
+      additionalProperties: false
+      required: [id, conversation_id, model, status, steps, approval_id, error, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        conversation_id: { type: integer, format: int64 }
+        model: { type: string }
+        status: { type: string, enum: [running, waiting_approval, done, failed, superseded] }
+        steps: { type: integer }
+        approval_id: { type: integer, format: int64, nullable: true }
+        error: { type: string }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        updated_at: { $ref: '#/components/schemas/Millis' }
+    Trace:
+      type: object
+      additionalProperties: false
+      required: [id, run_id, actor, tool, args, result, error, duration_us, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        run_id: { type: integer, format: int64, nullable: true }
+        actor: { type: string }
+        tool: { type: string }
+        args: { type: string, description: JSON }
+        result: { type: string, description: JSON }
+        error: { type: string }
+        duration_us: { type: integer, format: int64 }
+        created_at: { $ref: '#/components/schemas/Millis' }
+    Totals:
+      type: object
+      additionalProperties: false
+      required: [revenue, contribution]
+      properties:
+        revenue: { $ref: '#/components/schemas/Rupiah' }
+        contribution: { $ref: '#/components/schemas/Rupiah' }
+    Restock:
+      type: object
+      additionalProperties: false
+      required: [qty, buyers, contribution]
+      properties:
+        qty: { type: integer }
+        buyers: { type: integer }
+        contribution: { $ref: '#/components/schemas/Rupiah' }
+    Comparison:
+      type: object
+      nullable: true
+      description: null di production
+      additionalProperties: false
+      required: [naive, engine]
+      properties:
+        naive: { $ref: '#/components/schemas/Totals' }
+        engine: { $ref: '#/components/schemas/Totals' }
+    State:
+      type: object
+      additionalProperties: false
+      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, restock, comparison]
+      properties:
+        skus: { type: array, items: { $ref: '#/components/schemas/Sku' } }
+        channels: { type: array, items: { $ref: '#/components/schemas/Channel' } }
+        demands: { type: array, items: { $ref: '#/components/schemas/Demand' } }
+        promises: { type: array, items: { $ref: '#/components/schemas/PromiseItem' } }
+        approvals: { type: array, items: { $ref: '#/components/schemas/Approval' } }
+        orders: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        offers: { type: array, items: { $ref: '#/components/schemas/Offer' } }
+        conversations: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        tasks: { type: array, items: { $ref: '#/components/schemas/Task' } }
+        runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
+        traces: { type: array, items: { $ref: '#/components/schemas/Trace' } }
+        restock: { $ref: '#/components/schemas/Restock' }
+        comparison: { $ref: '#/components/schemas/Comparison' }
+    NewDemand:
+      type: object
+      required: [channel, buyer, qty, price, payment]
+      properties:
+        channel: { type: string }
+        buyer: { type: string, minLength: 1, maxLength: 80 }
+        qty: { type: integer, minimum: 1, maximum: 1000 }
+        price: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+        payment: { $ref: '#/components/schemas/Payment' }
+    ApprovalDecision:
+      type: object
+      required: [approve]
+      properties:
+        approve: { type: boolean }
+        note: { type: string }
+    PaymentNotice:
+      type: object
+      required: [token, ref, amount]
+      properties:
+        token: { type: string }
+        ref: { type: string }
+        amount: { $ref: '#/components/schemas/Rupiah' }
+    ChannelOrder:
+      type: object
+      required: [channel, order_id, external_sku, buyer, qty, price]
+      properties:
+        channel: { type: string }
+        order_id: { type: string, minLength: 1, description: 'Kunci idempotensi per kanal' }
+        external_sku: { type: string }
+        buyer: { type: string }
+        qty: { type: integer, minimum: 1 }
+        price: { $ref: '#/components/schemas/Rupiah' }
+    NewConversation:
+      type: object
+      required: [channel, buyer, text]
+      properties:
+        channel: { type: string }
+        buyer: { type: string, minLength: 1, maxLength: 80 }
+        text: { type: string, minLength: 1, maxLength: 1000 }
+    BuyerMessage:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 1000 }

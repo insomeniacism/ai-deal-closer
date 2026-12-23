@@ -1,4 +1,4 @@
-package ledger_test
+package deals_test
 
 import (
 	"context"
@@ -11,12 +11,12 @@ import (
 
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/ledger"
-	"ai-deal-closer/internal/store"
+	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/platform/database"
 )
 
 type env struct {
-	*ledger.Ledger
+	*deals.Ledger
 	t   *testing.T
 	db  *sql.DB
 	sku int64
@@ -25,13 +25,13 @@ type env struct {
 
 func setup(t *testing.T) *env {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	e := &env{t: t, db: db, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
-	e.Ledger = ledger.New(db, func() time.Time { return e.now })
+	e.Ledger = deals.New(db, func() time.Time { return e.now })
 	e.sku, err = demo.SeedSKU(t.Context(), db)
 	e.ok(err)
 	return e
@@ -65,11 +65,11 @@ func (e *env) scenario() (ids []int64) {
 	return ids
 }
 
-func (e *env) allocate() map[int64]ledger.Decision {
+func (e *env) allocate() map[int64]deals.Decision {
 	e.t.Helper()
 	ds, err := e.Allocate(e.t.Context(), e.sku)
 	e.ok(err)
-	m := map[int64]ledger.Decision{}
+	m := map[int64]deals.Decision{}
 	for _, d := range ds {
 		m[d.Demand.ID] = d
 	}
@@ -94,8 +94,8 @@ func TestSkenarioEmas(t *testing.T) {
 	wa, shopify, shopee, cod := ids[0], ids[1], ids[2], ids[3]
 
 	first := e.allocate()
-	for id, want := range map[int64]ledger.Outcome{
-		wa: ledger.Reserved, shopify: ledger.Reserved, shopee: ledger.Waitlisted, cod: ledger.NeedsApproval,
+	for id, want := range map[int64]deals.Outcome{
+		wa: deals.Reserved, shopify: deals.Reserved, shopee: deals.Waitlisted, cod: deals.NeedsApproval,
 	} {
 		if first[id].Outcome != want {
 			t.Errorf("permintaan %d: %s, mau %s", id, first[id].Outcome, want)
@@ -107,7 +107,7 @@ func TestSkenarioEmas(t *testing.T) {
 	costs := demo.Demands(e.sku)[3].Costs.ToTransfer(demo.TransferFee)
 	e.ok(e.ChangeTerms(ctx, cod, 1, 510_000, domain.PaymentTransfer, costs))
 	d := e.allocate()[cod]
-	if d.Rank != 1 || d.Evaluation.Contribution != 122_000 || d.Outcome != ledger.Waitlisted {
+	if d.Rank != 1 || d.Evaluation.Contribution != 122_000 || d.Outcome != deals.Waitlisted {
 		t.Fatalf("setelah pindah transfer: %+v", d)
 	}
 
@@ -121,7 +121,7 @@ func TestSkenarioEmas(t *testing.T) {
 	if len(promoted) != 1 || promoted[0].DemandID != cod {
 		t.Fatalf("promosi waitlist: %+v", promoted)
 	}
-	e.is(e.Fulfill(ctx, first[shopify].Promise.ID), ledger.ErrInvalidState)
+	e.is(e.Fulfill(ctx, first[shopify].Promise.ID), domain.ErrInvalidState)
 	e.stock(1, 0)
 
 	// Pembatalan memberi giliran ke Shopee.
@@ -160,7 +160,7 @@ func TestReservasiBersamaanTidakOversell(t *testing.T) {
 	for err := range errs {
 		if err == nil {
 			won++
-		} else if !errors.Is(err, ledger.ErrInsufficientStock) {
+		} else if !errors.Is(err, domain.ErrInsufficientStock) {
 			t.Errorf("error tak terduga: %v", err)
 		}
 	}
@@ -176,30 +176,30 @@ func TestMandatDitegakkanDanApprovalTerikatSyarat(t *testing.T) {
 	offer := demo.Demands(e.sku)[3]
 	id := e.add(offer)
 	_, err := e.Reserve(ctx, id)
-	e.is(err, ledger.ErrOutsideMandate)
+	e.is(err, domain.ErrOutsideMandate)
 
 	approval, err := e.RequestApproval(ctx, id, "kontribusi 61rb < 70rb")
 	e.ok(err)
 	_, err = e.Reserve(ctx, id)
-	e.is(err, ledger.ErrOutsideMandate)
+	e.is(err, domain.ErrOutsideMandate)
 	e.ok(e.DecideApproval(ctx, approval, true, "ok"))
-	e.is(e.DecideApproval(ctx, approval, false, ""), ledger.ErrInvalidState)
+	e.is(e.DecideApproval(ctx, approval, false, ""), domain.ErrInvalidState)
 
 	// Approval untuk 510rb tidak boleh dipakai setelah harga diturunkan.
 	e.ok(e.ChangeTerms(ctx, id, 1, 505_000, offer.Payment, offer.Costs))
 	_, err = e.Reserve(ctx, id)
-	e.is(err, ledger.ErrOutsideMandate)
+	e.is(err, domain.ErrOutsideMandate)
 	e.ok(e.ChangeTerms(ctx, id, 1, 510_000, offer.Payment, offer.Costs))
 	_, err = e.Reserve(ctx, id)
 	e.ok(err)
-	e.is(e.ChangeTerms(ctx, id, 1, 600_000, offer.Payment, offer.Costs), ledger.ErrInvalidState)
+	e.is(e.ChangeTerms(ctx, id, 1, 600_000, offer.Payment, offer.Costs), domain.ErrInvalidState)
 
 	rejected := e.add(offer)
 	approval, err = e.RequestApproval(ctx, rejected, "")
 	e.ok(err)
 	e.ok(e.DecideApproval(ctx, approval, false, "tidak"))
 	_, err = e.Reserve(ctx, rejected)
-	e.is(err, ledger.ErrInvalidState)
+	e.is(err, domain.ErrInvalidState)
 }
 
 func TestBiayaNegatifDitolak(t *testing.T) {
@@ -207,7 +207,7 @@ func TestBiayaNegatifDitolak(t *testing.T) {
 	d := demo.Demands(e.sku)[3]
 	d.Costs.Promo = -50_000
 	_, err := e.AddDemand(t.Context(), d)
-	e.is(err, ledger.ErrInvalidInput)
+	e.is(err, domain.ErrInvalidInput)
 }
 
 func TestPesananMarketplaceFinal(t *testing.T) {

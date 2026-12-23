@@ -1,4 +1,4 @@
-package ledger
+package deals
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"fmt"
 
 	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/platform/database"
 )
 
 // MakeOffer membuat tawaran balik untuk syarat saat ini. Bila tawaran untuk
@@ -15,7 +17,7 @@ import (
 func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee domain.Rupiah) (o domain.Offer, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		o, err = openOffer(ctx, tx, demandID)
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
 		ds, err := loadDemands(ctx, tx, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
@@ -23,20 +25,20 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 			return err
 		}
 		if len(ds) == 0 {
-			return ErrInvalidState
+			return domain.ErrInvalidState
 		}
-		s, err := loadSKU(ctx, tx, ds[0].SKUID)
+		s, err := catalog.Load(ctx, tx, ds[0].SKUID)
 		if err != nil {
 			return err
 		}
-		if domain.Evaluate(ds[0], s.cogs, s.mandate).WithinMandate() {
-			return fmt.Errorf("%w: syarat buyer sudah sesuai mandat", ErrInvalidState)
+		if domain.Evaluate(ds[0], s.COGS, s.Mandate).WithinMandate() {
+			return fmt.Errorf("%w: syarat buyer sudah sesuai mandat", domain.ErrInvalidState)
 		}
 		var round int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offers WHERE demand_id = ?`, demandID).Scan(&round); err != nil {
 			return err
 		}
-		o = domain.Counter(ds[0], s.cogs, s.mandate, transferFee, round)
+		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round)
 		b, err := json.Marshal(o)
 		if err != nil {
 			return err
@@ -53,8 +55,8 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 func (l *Ledger) AcceptOffer(ctx context.Context, demandID int64) (o domain.Offer, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		o, err = openOffer(ctx, tx, demandID)
-		if errors.Is(err, ErrNotFound) {
-			return fmt.Errorf("%w: tidak ada tawaran yang menunggu", ErrInvalidState)
+		if errors.Is(err, domain.ErrNotFound) {
+			return fmt.Errorf("%w: tidak ada tawaran yang menunggu", domain.ErrInvalidState)
 		}
 		if err != nil {
 			return err
@@ -69,7 +71,7 @@ func (l *Ledger) AcceptOffer(ctx context.Context, demandID int64) (o domain.Offe
 	return o, err
 }
 
-// OpenOffer mengembalikan tawaran yang menunggu jawaban buyer, atau ErrNotFound.
+// OpenOffer mengembalikan tawaran yang menunggu jawaban buyer, atau domain.ErrNotFound.
 func (l *Ledger) OpenOffer(ctx context.Context, demandID int64) (domain.Offer, error) {
 	return openOffer(ctx, l.db, demandID)
 }
@@ -81,11 +83,11 @@ func (l *Ledger) FinalOfferMade(ctx context.Context, demandID int64) (made bool,
 	return made, err
 }
 
-func openOffer(ctx context.Context, q queryer, demandID int64) (o domain.Offer, err error) {
+func openOffer(ctx context.Context, q database.Querier, demandID int64) (o domain.Offer, err error) {
 	var b string
 	err = q.QueryRowContext(ctx, `SELECT terms FROM offers WHERE demand_id = ? AND status = 'open'`, demandID).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
-		return o, ErrNotFound
+		return o, domain.ErrNotFound
 	}
 	if err != nil {
 		return o, err
@@ -104,7 +106,7 @@ type Commitment struct {
 // jadi bila stoknya tidak cukup, pesanan ditandai conflict untuk admin.
 func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID string) (c Commitment, err error) {
 	if externalID == "" {
-		return c, fmt.Errorf("%w: ID pesanan kanal kosong", ErrInvalidInput)
+		return c, fmt.Errorf("%w: ID pesanan kanal kosong", domain.ErrInvalidInput)
 	}
 	if err := validTerms(d.Qty, d.Price, d.Payment, d.Costs); err != nil {
 		return c, err
@@ -118,20 +120,19 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err // webhook ganda, atau error database
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE skus SET physical_stock = physical_stock - ?1 WHERE id = ?2 AND ?1 <= physical_stock
-			- (SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = ?2 AND status = 'active')`, d.Qty, d.SKUID)
+		held, err := Held(ctx, tx, d.SKUID)
 		if err != nil {
 			return err
 		}
-		n, err := res.RowsAffected()
+		taken, err := catalog.TakeStock(ctx, tx, d.SKUID, d.Qty, held)
 		if err != nil {
 			return err
 		}
 		c.Status = "conflict"
-		if n == 1 {
+		if taken {
 			c.Status = "fulfilled"
 		}
-		res, err = tx.ExecContext(ctx, `INSERT INTO demands
+		res, err := tx.ExecContext(ctx, `INSERT INTO demands
 			(sku_id, channel, buyer, qty, price, payment, status, external_order_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
 			d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, c.Status, externalID, l.now().UnixMilli())
 		if err != nil {

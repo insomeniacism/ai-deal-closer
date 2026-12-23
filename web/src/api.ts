@@ -1,40 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { components } from "./schema";
 
-export type DemandStatus =
-  | "new" | "waitlisted" | "needs_approval" | "reserved" | "fulfilled"
-  | "expired" | "released" | "rejected" | "conflict";
-export type Payment = "transfer" | "cod" | "channel";
-
-export type Demand = {
-  id: number; channel: string; buyer: string; qty: number; price: number; payment: Payment;
-  status: DemandStatus; conversation_id: number | null; cogs: number; contribution: number;
-  channel_fee: number; payment_fee: number; shipping_subsidy: number; promo: number; packing: number; expected_loss: number;
-};
-export type Sku = {
-  id: number; code: string; name: string; physical_stock: number; safety_stock: number; cogs: number;
-  list_price: number; min_price: number; min_contribution: number; available: number;
-};
-export type Promise_ = { id: number; demand_id: number; qty: number; status: string; expires_at: number };
-export type Approval = {
-  id: number; demand_id: number; qty: number; price: number; payment: Payment; contribution: number;
-  reason: string; status: string; note: string;
-};
-export type Order = { id: number; demand_id: number; amount: number; payment_token: string; status: "pending" | "paid" | "refund_due" };
-export type Offer = { id: number; demand_id: number; terms: string; status: string };
-export type Conversation = { id: number; channel: string; buyer: string; plan: string };
-export type Message = { id: number; conversation_id: number; sender: "buyer" | "agent" | "system"; text: string; order_id: number | null; created_at: number };
-export type Task = { id: number; role: string; approval_id: number | null; run_id: number | null; status: "running" | "done" | "failed"; model: string; result: string };
-export type Run = { id: number; conversation_id: number; model: string; status: string; error: string };
-export type Trace = { id: number; run_id: number | null; actor: string; tool: string; args: string; result: string; error: string; duration_us: number; created_at: number };
-export type Channel = { channel: string; synced_stock: number | null };
-export type Totals = { revenue: number; contribution: number };
-
-export type State = {
-  skus: Sku[]; demands: Demand[]; promises: Promise_[]; approvals: Approval[]; orders: Order[]; offers: Offer[];
-  conversations: Conversation[]; messages: Message[]; tasks: Task[]; runs: Run[]; traces: Trace[]; channels: Channel[];
-  restock: { qty: number; buyers: number; contribution: number };
-  comparison: { naive: Totals; engine: Totals };
-};
+// Bentuk data berasal dari openapi/openapi.yaml; jalankan `npm run types` setelah mengubahnya.
+type Schemas = components["schemas"];
+export type Payment = Schemas["Payment"];
+export type Demand = Schemas["Demand"];
+export type DemandStatus = Demand["status"];
+export type Sku = Schemas["Sku"];
+export type Approval = Schemas["Approval"];
+export type Order = Schemas["Order"];
+export type Offer = Schemas["Offer"];
+export type Conversation = Schemas["Conversation"];
+export type Message = Schemas["Message"];
+export type Task = Schemas["Task"];
+export type Run = Schemas["Run"];
+export type Trace = Schemas["Trace"];
+export type State = Schemas["State"];
 
 export async function post(path: string, body?: unknown): Promise<State> {
   let res: Response;
@@ -44,7 +25,7 @@ export async function post(path: string, body?: unknown): Promise<State> {
     throw new Error("Server tidak terjangkau. Periksa koneksi, lalu coba lagi.");
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new Error(data?.error ?? `Server menjawab ${res.status}. Coba lagi.`);
+  if (!res.ok || !data) throw new Error(data?.message ?? `Server menjawab ${res.status}. Coba lagi.`);
   return data;
 }
 

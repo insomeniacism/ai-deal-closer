@@ -7,20 +7,23 @@ package agent
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 	"time"
 
-	"ai-deal-closer/internal/channel"
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/ledger"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/channels"
+	"ai-deal-closer/internal/modules/conversations"
+	"ai-deal-closer/internal/modules/deals"
 )
 
 type Config struct {
+	Deals       Deals
+	Catalog     Catalog
+	Chats       Chats
 	TransferFee domain.Rupiah
 	// Quote menghitung biaya per unit; false bila kombinasinya tidak didukung.
 	Quote  func(channel string, pay domain.PaymentMethod) (domain.Costs, bool)
@@ -35,28 +38,16 @@ type Engine struct {
 	convLocks sync.Map // ID percakapan -> *sync.Mutex
 	cfg       Config
 	model     llm.Model
-	db        *sql.DB
-	ledger    *ledger.Ledger
-	channels  map[string]channel.Adapter
+	channels  map[string]channels.Adapter
 	tools     map[string]tool
 }
 
-type Trace struct {
-	ID         int64           `json:"id"`
-	RunID      int64           `json:"run_id,omitempty"`
-	Actor      string          `json:"actor"`
-	Tool       string          `json:"tool"`
-	Args       json.RawMessage `json:"args"`
-	Result     json.RawMessage `json:"result"`
-	Error      string          `json:"error,omitempty"`
-	DurationUS int64           `json:"duration_us"`
-	CreatedAt  int64           `json:"created_at"`
-}
+type Trace = conversations.Trace
 
 type tool func(context.Context, json.RawMessage) (any, error)
 
-func New(db *sql.DB, l *ledger.Ledger, cfg Config, chs ...channel.Adapter) *Engine {
-	e := &Engine{db: db, ledger: l, channels: map[string]channel.Adapter{}, cfg: cfg, model: cfg.Model}
+func New(cfg Config, chs ...channels.Adapter) *Engine {
+	e := &Engine{channels: map[string]channels.Adapter{}, cfg: cfg, model: cfg.Model}
 	for _, c := range chs {
 		e.channels[c.Name()] = c
 	}
@@ -109,12 +100,7 @@ func (e *Engine) record(ctx context.Context, actor, name string, args, res any, 
 	if callErr != nil {
 		t.Error = callErr.Error()
 	}
-	out, err := e.db.ExecContext(ctx, `INSERT INTO audit_traces (run_id, actor, tool, args, result, error, duration_us, created_at)
-		VALUES (nullif(?, 0),?,?,?,?,?,?,?)`, t.RunID, t.Actor, t.Tool, string(a), string(r), t.Error, t.DurationUS, t.CreatedAt)
-	if err != nil {
-		return fmt.Errorf("mencatat audit: %w", err)
-	}
-	if t.ID, err = out.LastInsertId(); err != nil {
+	if t.ID, err = e.cfg.Chats.AddTrace(ctx, t); err != nil {
 		return err
 	}
 	e.cfg.Notify(t)
@@ -159,12 +145,12 @@ func (e *Engine) Exclusive(f func() error) error {
 func (e *Engine) Tick(ctx context.Context, skuID int64) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	due, err := e.ledger.HasDue(ctx)
+	due, err := e.cfg.Deals.HasDue(ctx)
 	if err != nil {
 		return err
 	}
 	if due {
-		if _, err := call[[]ledger.Promise](ctx, e, "expire_reservation", struct{}{}); err != nil {
+		if _, err := call[[]deals.Promise](ctx, e, "expire_reservation", struct{}{}); err != nil {
 			return err
 		}
 	}
@@ -172,7 +158,7 @@ func (e *Engine) Tick(ctx context.Context, skuID int64) error {
 }
 
 func (e *Engine) run(ctx context.Context, skuID int64) error {
-	ids, err := e.ledger.NewDemands(ctx, skuID)
+	ids, err := e.cfg.Deals.NewDemands(ctx, skuID)
 	if err != nil {
 		return err
 	}
@@ -182,7 +168,7 @@ func (e *Engine) run(ctx context.Context, skuID int64) error {
 		}
 	}
 	if len(ids) > 0 {
-		ds, err := call[[]ledger.Decision](ctx, e, "allocate_stock", skuArg{skuID})
+		ds, err := call[[]deals.Decision](ctx, e, "allocate_stock", skuArg{skuID})
 		if err != nil {
 			return err
 		}
@@ -192,7 +178,7 @@ func (e *Engine) run(ctx context.Context, skuID int64) error {
 				continue // sudah ditindaklanjuti, atau ditangani agen percakapan
 			}
 			switch d.Outcome {
-			case ledger.NeedsApproval:
+			case deals.NeedsApproval:
 				ch, err := e.channel(d.Demand.Channel)
 				if err != nil {
 					return err
@@ -205,12 +191,12 @@ func (e *Engine) run(ctx context.Context, skuID int64) error {
 				if _, err := call[int64](ctx, e, "request_approval", approvalArg{d.Demand.ID, d.Reason}); err != nil {
 					return err
 				}
-			case ledger.Waitlisted:
+			case deals.Waitlisted:
 				waitlisted = true
 			}
 		}
 		if waitlisted {
-			if _, err := call[Restock](ctx, e, "propose_restock_from_unmet_demand", skuArg{skuID}); err != nil {
+			if _, err := call[deals.Restock](ctx, e, "propose_restock_from_unmet_demand", skuArg{skuID}); err != nil {
 				return err
 			}
 		}
@@ -221,7 +207,7 @@ func (e *Engine) run(ctx context.Context, skuID int64) error {
 // settle melengkapi tautan bayar yang belum ada dan menyamakan stok kanal.
 // Aman diulang, jadi kegagalan kanal dicoba lagi pada Tick berikutnya.
 func (e *Engine) settle(ctx context.Context, skuID int64) error {
-	ids, err := e.ledger.PromisesWithoutOrder(ctx)
+	ids, err := e.cfg.Deals.PromisesWithoutOrder(ctx)
 	if err != nil {
 		return err
 	}
@@ -230,13 +216,12 @@ func (e *Engine) settle(ctx context.Context, skuID int64) error {
 			return err
 		}
 	}
-	n, err := e.ledger.Available(ctx, skuID)
+	n, err := e.cfg.Deals.Available(ctx, skuID)
 	if err != nil {
 		return err
 	}
-	var stale bool
-	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM channel_mappings
-		WHERE sku_id = ? AND synced_stock IS NOT ?)`, skuID, n).Scan(&stale); err != nil {
+	stale, err := e.cfg.Catalog.OutOfSync(ctx, skuID, n)
+	if err != nil {
 		return err
 	}
 	if stale {

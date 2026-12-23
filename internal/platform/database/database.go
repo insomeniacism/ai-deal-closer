@@ -1,5 +1,5 @@
-// Package store membuka database SQLite dan menjalankan migrasi.
-package store
+// Package database membuka database SQLite dan menjalankan migrasi.
+package database
 
 import (
 	"database/sql"

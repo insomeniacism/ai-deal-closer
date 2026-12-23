@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "types": "npx -y -p openapi-typescript@7.13.0 -p typescript@5.9.3 openapi-typescript ../openapi/openapi.yaml -o src/schema.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

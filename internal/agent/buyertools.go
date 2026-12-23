@@ -3,7 +3,6 @@ package agent
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +15,8 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/ledger"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/deals"
 )
 
 // Tool percakapan terikat pada satu buyer. Model tidak bisa memilih permintaan
@@ -99,12 +98,12 @@ func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Cal
 	var terr error
 	// get_deal_context wajar diulang setelah keadaan berubah.
 	if times > maxRepeats && call.Name != "get_deal_context" {
-		terr = fmt.Errorf("%w: panggilan yang sama sudah diulang %d kali, ganti cara atau jawab buyer", ledger.ErrInvalidState, times)
+		terr = fmt.Errorf("%w: panggilan yang sama sudah diulang %d kali, ganti cara atau jawab buyer", domain.ErrInvalidState, times)
 	} else {
 		v, terr = e.buyerTool(ctx, c, call)
 	}
 	if terr == nil {
-		terr = e.progress(ctx, c.id, call.Name, v)
+		terr = e.progress(ctx, c.ID, call.Name, v)
 	}
 	if id, ok := v.(approvalWait); ok && terr == nil {
 		approvalID = int64(id)
@@ -125,7 +124,7 @@ type approvalWait int64
 var errArgs = errors.New("argumen tool tidak valid")
 
 func isRuleError(err error) bool {
-	for _, t := range []error{errArgs, ledger.ErrInvalidInput, ledger.ErrInvalidState, ledger.ErrInsufficientStock, ledger.ErrOutsideMandate} {
+	for _, t := range []error{errArgs, domain.ErrInvalidInput, domain.ErrInvalidState, domain.ErrInsufficientStock, domain.ErrOutsideMandate} {
 		if errors.Is(err, t) {
 			return true
 		}
@@ -186,9 +185,9 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		for _, s := range plan.Steps {
 			steps = append(steps, planStep{Stage: s.Stage, Title: s.Title})
 		}
-		return e.setPlan(ctx, c.id, steps)
+		return e.setPlan(ctx, c.ID, steps)
 	}
-	d, err := e.currentDemand(ctx, c.id)
+	d, err := e.currentDemand(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +198,7 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		return e.submitOffer(ctx, c, d, in.Qty, in.Price, in.Payment)
 	}
 	if d == nil {
-		return nil, fmt.Errorf("%w: belum ada permintaan, gunakan submit_offer dulu", ledger.ErrInvalidState)
+		return nil, fmt.Errorf("%w: belum ada permintaan, gunakan submit_offer dulu", domain.ErrInvalidState)
 	}
 	switch tc.Name {
 	case "counteroffer", "request_approval", "reserve_stock":
@@ -209,13 +208,13 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	}
 	switch tc.Name {
 	case "counteroffer":
-		o, err := e.ledger.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
+		o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
 		return offerView{o.Price, o.Payment, o.Final}, err
 	case "accept_offer":
 		if err := e.checkOfferSeen(ctx, c, d); err != nil {
 			return nil, err
 		}
-		o, err := e.ledger.AcceptOffer(ctx, d.ID)
+		o, err := e.cfg.Deals.AcceptOffer(ctx, d.ID)
 		return acceptedOffer{offerView{o.Price, o.Payment, o.Final}, "reserve_stock"}, err
 	case "request_approval":
 		if r := []rune(why.Reason); len(r) > 500 {
@@ -243,47 +242,46 @@ func (e *Engine) checkBuyerPrice(ctx context.Context, c conversation, qty int, p
 	if err != nil {
 		return err
 	}
-	said, err := e.saidAmounts(ctx, c.id, "buyer")
+	said, err := e.saidAmounts(ctx, c.ID, "buyer")
 	if err != nil {
 		return err
 	}
 	if price == v.ListPrice || slices.Contains(said, price) || (qty > 0 && slices.Contains(said, price*domain.Rupiah(qty))) {
 		return nil
 	}
-	return fmt.Errorf("%w: buyer tidak pernah menyebut harga %s. Jangan menawar atas namanya, tanyakan harga yang ia mau", ledger.ErrInvalidInput, price)
+	return fmt.Errorf("%w: buyer tidak pernah menyebut harga %s. Jangan menawar atas namanya, tanyakan harga yang ia mau", domain.ErrInvalidInput, price)
 }
 
 // checkOfferSeen menolak penerimaan tawaran yang belum pernah dikirim ke buyer.
 func (e *Engine) checkOfferSeen(ctx context.Context, c conversation, d *domain.Demand) error {
-	o, err := e.ledger.OpenOffer(ctx, d.ID)
-	if errors.Is(err, ledger.ErrNotFound) {
-		return fmt.Errorf("%w: tidak ada tawaran terbuka", ledger.ErrInvalidState)
+	o, err := e.cfg.Deals.OpenOffer(ctx, d.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return fmt.Errorf("%w: tidak ada tawaran terbuka", domain.ErrInvalidState)
 	}
 	if err != nil {
 		return err
 	}
 	// Buyer yang baru saja menyebut harga lain sedang menawar, bukan setuju.
-	var last string
-	if err := e.db.QueryRowContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer'
-		ORDER BY id DESC LIMIT 1`, c.id).Scan(&last); err != nil {
+	last, err := e.cfg.Chats.LastSaid(ctx, c.ID, "buyer")
+	if err != nil {
 		return err
 	}
-	_, _, m, err := e.ledger.Demand(ctx, d.ID)
+	_, _, m, err := e.cfg.Deals.Demand(ctx, d.ID)
 	if err != nil {
 		return err
 	}
 	asked := askedPrices(last, m.ListPrice)
 	if len(asked) > 0 && !slices.Contains(asked, o.Price) && !slices.Contains(asked, o.Price*domain.Rupiah(d.Qty)) {
-		return fmt.Errorf("%w: buyer baru saja meminta %s, bukan menyetujui %s. Catat dengan submit_offer", ledger.ErrInvalidState, asked[0], o.Price)
+		return fmt.Errorf("%w: buyer baru saja meminta %s, bukan menyetujui %s. Catat dengan submit_offer", domain.ErrInvalidState, asked[0], o.Price)
 	}
-	said, err := e.saidAmounts(ctx, c.id, "agent")
+	said, err := e.saidAmounts(ctx, c.ID, "agent")
 	if err != nil {
 		return err
 	}
 	if slices.Contains(said, o.Price) || slices.Contains(said, o.Price*domain.Rupiah(d.Qty)) {
 		return nil
 	}
-	return fmt.Errorf("%w: buyer belum melihat tawaran %s. Sampaikan dulu dan tunggu jawabannya", ledger.ErrInvalidState, o.Price)
+	return fmt.Errorf("%w: buyer belum melihat tawaran %s. Sampaikan dulu dan tunggu jawabannya", domain.ErrInvalidState, o.Price)
 }
 
 // askedPrices membaca harga dari satu pesan buyer, termasuk "440 aja". Nominal
@@ -300,25 +298,19 @@ func askedPrices(text string, list domain.Rupiah) []domain.Rupiah {
 // checkFreshTerms menolak tindakan atas harga lama: harga terakhir yang disebut
 // buyer harus sudah tercatat, kecuali deal memakai tawaran yang ia setujui.
 func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.Demand) error {
-	var agreed bool
-	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE demand_id = ? AND status = 'accepted'
-		AND terms ->> 'price' = ?)`, d.ID, d.Price).Scan(&agreed); err != nil || agreed {
+	agreed, err := e.cfg.Deals.OfferAccepted(ctx, d.ID, d.Price)
+	if err != nil || agreed {
 		return err
 	}
-	_, _, m, err := e.ledger.Demand(ctx, d.ID)
+	_, _, m, err := e.cfg.Deals.Demand(ctx, d.ID)
 	if err != nil {
 		return err
 	}
-	rows, err := e.db.QueryContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer' ORDER BY id DESC`, c.id)
+	texts, err := e.cfg.Chats.Said(ctx, c.ID, "buyer")
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return err
-		}
+	for _, text := range texts {
 		asked := askedPrices(text, m.ListPrice)
 		if len(asked) == 0 {
 			continue
@@ -327,32 +319,31 @@ func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.
 			return nil
 		}
 		return fmt.Errorf("%w: permintaan terakhir buyer %s, tetapi yang tercatat %s. Panggil submit_offer dengan harga terbaru dulu",
-			ledger.ErrInvalidState, asked[0], d.Price)
+			domain.ErrInvalidState, asked[0], d.Price)
 	}
-	return rows.Err()
+	return nil
 }
 
 // unrecordedPrice melaporkan bahwa pesan terakhir buyer berisi harga baru yang
 // belum dicatat, sehingga jawaban model pasti memakai syarat lama.
 func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, error) {
-	d, err := e.currentDemand(ctx, c.id)
+	d, err := e.currentDemand(ctx, c.ID)
 	if err != nil || d == nil || d.Status != "new" {
 		return false, err
 	}
-	_, _, m, err := e.ledger.Demand(ctx, d.ID)
+	_, _, m, err := e.cfg.Deals.Demand(ctx, d.ID)
 	if err != nil {
 		return false, err
 	}
-	var last string
-	if err := e.db.QueryRowContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer'
-		ORDER BY id DESC LIMIT 1`, c.id).Scan(&last); err != nil {
+	last, err := e.cfg.Chats.LastSaid(ctx, c.ID, "buyer")
+	if err != nil {
 		return false, err
 	}
 	asked := askedPrices(last, m.ListPrice)
 	known := []domain.Rupiah{d.Price}
-	if o, err := e.ledger.OpenOffer(ctx, d.ID); err == nil {
+	if o, err := e.cfg.Deals.OpenOffer(ctx, d.ID); err == nil {
 		known = append(known, o.Price)
-	} else if !errors.Is(err, ledger.ErrNotFound) {
+	} else if !errors.Is(err, domain.ErrNotFound) {
 		return false, err
 	}
 	for _, k := range known {
@@ -365,45 +356,40 @@ func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, err
 
 // saidAmounts mengumpulkan nominal yang pernah ditulis satu pihak di chat ini.
 func (e *Engine) saidAmounts(ctx context.Context, convID int64, sender string) (out []domain.Rupiah, err error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = ?`, convID, sender)
+	texts, err := e.cfg.Chats.Said(ctx, convID, sender)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return nil, err
-		}
+	for _, text := range texts {
 		out = append(out, domain.ParseAmounts(text)...)
 		for _, s := range shortPriceRe.FindAllString(text, -1) { // "440 aja" berarti 440 ribu
 			n, _ := strconv.Atoi(s) // paling banyak 4 digit
 			out = append(out, domain.Rupiah(n)*1_000)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Demand, qty int, price domain.Rupiah, pay domain.PaymentMethod) (any, error) {
-	costs, ok := e.cfg.Quote(c.channel, pay)
+	costs, ok := e.cfg.Quote(c.Channel, pay)
 	if !ok || qty < 1 || qty > 1_000 || price > 1_000_000_000 {
-		return nil, fmt.Errorf("%w: jumlah, harga, atau metode bayar tidak didukung", ledger.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: jumlah, harga, atau metode bayar tidak didukung", domain.ErrInvalidInput)
 	}
 	var id int64
 	switch {
 	case d != nil && d.Status == "reserved":
-		return nil, fmt.Errorf("%w: stok sudah direservasi dengan syarat lama", ledger.ErrInvalidState)
+		return nil, fmt.Errorf("%w: stok sudah direservasi dengan syarat lama", domain.ErrInvalidState)
 	case d != nil && (d.Status == "new" || d.Status == "waitlisted" || d.Status == "needs_approval"):
 		id = d.ID
 		if d.Qty != qty || d.Price != price || d.Payment != pay {
-			if err := e.ledger.ChangeTerms(ctx, id, qty, price, pay, costs); err != nil {
+			if err := e.cfg.Deals.ChangeTerms(ctx, id, qty, price, pay, costs); err != nil {
 				return nil, err
 			}
 		}
 	default: // belum ada, atau deal sebelumnya sudah selesai
 		var err error
-		id, err = e.ledger.AddDemand(ctx, domain.Demand{SKUID: c.skuID, Channel: c.channel, Buyer: c.buyer,
-			Qty: qty, Price: price, Payment: pay, Costs: costs, ConversationID: c.id})
+		id, err = e.cfg.Deals.AddDemand(ctx, domain.Demand{SKUID: c.SKUID, Channel: c.Channel, Buyer: c.Buyer,
+			Qty: qty, Price: price, Payment: pay, Costs: costs, ConversationID: c.ID})
 		if err != nil {
 			return nil, err
 		}
@@ -412,7 +398,7 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 	if err != nil {
 		return nil, err
 	}
-	made, err := e.ledger.FinalOfferMade(ctx, id)
+	made, err := e.cfg.Deals.FinalOfferMade(ctx, id)
 	next := "counteroffer"
 	switch {
 	case ev.WithinMandate():
@@ -433,7 +419,7 @@ func (e *Engine) reserveForChat(ctx context.Context, c conversation, d *domain.D
 	if d.Status == "reserved" {
 		return reservation{"reserved"}, nil
 	}
-	ds, err := call[[]ledger.Decision](ctx, e, "allocate_stock", skuArg{c.skuID})
+	ds, err := call[[]deals.Decision](ctx, e, "allocate_stock", skuArg{c.SKUID})
 	if err != nil {
 		return nil, err
 	}
@@ -443,23 +429,22 @@ func (e *Engine) reserveForChat(ctx context.Context, c conversation, d *domain.D
 			res.Status = string(dec.Outcome)
 		}
 	}
-	if err := e.settle(ctx, c.skuID); err != nil {
+	if err := e.settle(ctx, c.SKUID); err != nil {
 		return nil, err
 	}
 	switch res.Status {
 	case "":
-		return nil, fmt.Errorf("%w: deal ini berstatus %s", ledger.ErrInvalidState, d.Status)
-	case string(ledger.NeedsApproval):
-		return nil, ledger.ErrOutsideMandate
+		return nil, fmt.Errorf("%w: deal ini berstatus %s", domain.ErrInvalidState, d.Status)
+	case string(deals.NeedsApproval):
+		return nil, domain.ErrOutsideMandate
 	}
 	return res, nil
 }
 
 func (e *Engine) linkForChat(ctx context.Context, d *domain.Demand) (any, error) {
-	var promise int64
-	err := e.db.QueryRowContext(ctx, `SELECT id FROM promises WHERE demand_id = ? AND status = 'active'`, d.ID).Scan(&promise)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("%w: stok belum direservasi", ledger.ErrInvalidState)
+	promise, err := e.cfg.Deals.ActivePromise(ctx, d.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, fmt.Errorf("%w: stok belum direservasi", domain.ErrInvalidState)
 	}
 	if err != nil {
 		return nil, err
@@ -472,30 +457,34 @@ func (e *Engine) linkForChat(ctx context.Context, d *domain.Demand) (any, error)
 }
 
 func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, err error) {
-	if err := e.db.QueryRowContext(ctx, `SELECT s.name, m.list_price FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ?`,
-		c.skuID).Scan(&v.Product, &v.ListPrice); err != nil {
+	s, err := e.cfg.Catalog.Load(ctx, c.SKUID)
+	if err != nil {
 		return v, err
 	}
-	if v.Available, err = e.ledger.Available(ctx, c.skuID); err != nil {
+	v.Product, v.ListPrice = s.Name, s.Mandate.ListPrice
+	if v.Available, err = e.cfg.Deals.Available(ctx, c.SKUID); err != nil {
 		return v, err
 	}
-	p, err := e.loadPlan(ctx, c.id)
+	p, err := e.loadPlan(ctx, c.ID)
 	if err != nil {
 		return v, err
 	}
 	v.HasPlan = len(p) > 0
 	v.Hint = "Bila buyer menyebut harga atau ingin membeli, panggil submit_offer. Bila hanya bertanya, jawab saja."
-	d, err := e.currentDemand(ctx, c.id)
+	d, err := e.currentDemand(ctx, c.ID)
 	if err != nil || d == nil {
 		return v, err
 	}
 	v.Deal = &deal{d.Qty, d.Price, d.Payment, d.Status}
-	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages m JOIN orders o ON o.id = m.order_id
-		JOIN promises p ON p.id = o.promise_id WHERE p.demand_id = ?)`, d.ID).Scan(&v.LinkSent); err != nil {
+	orders, err := e.cfg.Deals.DemandOrders(ctx, d.ID)
+	if err != nil {
 		return v, err
 	}
-	o, err := e.ledger.OpenOffer(ctx, d.ID)
-	if errors.Is(err, ledger.ErrNotFound) {
+	if v.LinkSent, err = e.cfg.Chats.LinkSent(ctx, orders); err != nil {
+		return v, err
+	}
+	o, err := e.cfg.Deals.OpenOffer(ctx, d.ID)
+	if errors.Is(err, domain.ErrNotFound) {
 		return v, nil
 	}
 	if err != nil {
@@ -511,14 +500,12 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 
 // currentDemand adalah permintaan terbaru percakapan ini, atau nil.
 func (e *Engine) currentDemand(ctx context.Context, convID int64) (*domain.Demand, error) {
-	var id int64
-	err := e.db.QueryRowContext(ctx, `SELECT id FROM demands WHERE conversation_id = ? ORDER BY id DESC LIMIT 1`, convID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
+	d, err := e.cfg.Deals.ChatDemand(ctx, convID)
+	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	d, _, _, err := e.ledger.Demand(ctx, id)
-	return &d, err
+	return &d, nil
 }
