@@ -1,0 +1,121 @@
+package agent_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"ai-deal-closer/internal/agent"
+	"ai-deal-closer/internal/llm"
+)
+
+// peran mengarahkan permintaan ke model tiruan menurut sub-agent pemanggilnya.
+type peran struct {
+	mu                          sync.Mutex
+	sales, harga, stok, periksa *script
+}
+
+func (*peran) Name() string { return "tiruan" }
+
+func (p *peran) Generate(ctx context.Context, r llm.Request) (llm.Message, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.sales
+	switch r.Tools[0].Name {
+	case "get_deal_economics":
+		s = p.harga
+	case "get_stock_position":
+		s = p.stok
+	case "submit_verdict":
+		s = p.periksa
+	}
+	return s.Generate(ctx, r)
+}
+
+func findings(rec, summary string) step {
+	b, _ := json.Marshal(map[string]any{"recommendation": rec, "summary": summary, "points": []string{}})
+	return calls("submit_findings", string(b))
+}
+
+func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
+	p := &peran{
+		sales: &script{steps: []step{calls("submit_offer", codOffer), calls("request_approval", `{"reason":"pelanggan lama"}`),
+			calls("reserve_stock", `{}`), text("Beres ya.")}},
+		harga: &script{steps: []step{
+			findings("approve", "langsung saja"), // tanpa data
+			calls("get_deal_economics", `{}`),
+			findings("approve", "Untung Rp999.000"), // nominal karangan
+			calls("reserve_stock", `{}`),            // bukan haknya
+			findings("counter", "Kontribusi Rp61.000, batas Rp70.000."),
+		}},
+		stok: &script{steps: []step{text("menurut saya bagus")}}, // tidak pernah menyerahkan hasil
+	}
+	w := newWorld(t, p)
+	w.chat("COD 510rb")
+	w.ok(w.BriefApprovals(t.Context()))
+	w.want(`SELECT status || ' ' || (result ->> 'recommendation') || ' ' || (result ->> 'summary') FROM agent_tasks WHERE role = 'analis_harga'`,
+		"done counter Kontribusi Rp61.000, batas Rp70.000.")
+	w.want(`SELECT status FROM agent_tasks WHERE role = 'analis_stok'`, "failed")
+	w.want(`SELECT count(*) FROM promises`, "0")
+	n := len(p.harga.seen)
+	w.ok(w.BriefApprovals(t.Context())) // sudah selesai: tidak diulang
+	if len(p.harga.seen) != n {
+		t.Error("analisis yang selesai dijalankan lagi")
+	}
+
+	w.ok(w.l.DecideApproval(t.Context(), 1, true, ""))
+	w.ok(w.ResumeApproval(t.Context(), 1))
+	b, err := json.Marshal(p.sales.seen)
+	w.ok(err)
+	for _, secret := range []string{"61000", "61.000", "70.000", "350000", "counter\\"} {
+		if strings.Contains(string(b), secret) {
+			t.Errorf("agen sales menerima data analis: %q", secret)
+		}
+	}
+	if b, _ := json.Marshal(p.harga.seen); !strings.Contains(string(b), "350000") {
+		t.Error("analis harga seharusnya melihat HPP")
+	}
+}
+
+func TestAnalisTerputusDiulang(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{calls("submit_offer", codOffer), calls("request_approval", `{"reason":"x"}`)}})
+	w.chat("COD 510rb")
+	_, err := w.db.Exec(`INSERT INTO agent_tasks (role, approval_id, created_at, updated_at) VALUES ('analis_harga', 1, 0, 0)`)
+	w.ok(err)
+	w.restart(agent.Rules{})
+	w.ok(w.BriefApprovals(t.Context()))
+	w.want(`SELECT count(*) FROM agent_tasks WHERE status = 'done'`, "2")
+}
+
+func TestPemeriksaMenahanJanjiKosong(t *testing.T) {
+	p := &peran{
+		sales:   &script{steps: []step{text("Pasti sampai besok kak!"), text("Soal pengiriman, admin akan konfirmasi.")}},
+		periksa: &script{steps: []step{calls("submit_verdict", `{"ok":false,"problem":"menjanjikan waktu kirim"}`), calls("submit_verdict", `{"ok":true,"problem":""}`)}},
+	}
+	w := newWorld(t, p)
+	w.chat("besok sampai?")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%Pasti%'`, "0")
+	w.want(lastMessage, "Soal pengiriman, admin akan konfirmasi.")
+
+	// Pemeriksa rusak: aturan tetap yang memutuskan, bukan diloloskan.
+	p.periksa = &script{steps: []step{text("ok aja")}}
+	p.sales = &script{steps: []step{text("Dijamin sampai besok!")}}
+	w.ok(w.Say(t.Context(), 1, "yakin?"))
+	w.want(runStatus, "failed")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%Dijamin%'`, "0")
+}
+
+func TestRencanaDitandaiServer(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{
+		calls("set_plan", `{"steps":[{"stage":"cek","title":"Cek"},{"stage":"nego","title":"Nego"},{"stage":"bayar","title":"Bayar","status":"done"}]}`),
+		calls("set_plan", `{"steps":[{"stage":"cek","title":"Cek"},{"stage":"nego","title":"Nego"},{"stage":"bayar","title":"Bayar"}]}`),
+		calls("get_deal_context", `{}`),
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
+		text("Sebentar ya."),
+	}})
+	w.chat("430rb")
+	w.want(`SELECT group_concat((value ->> 'stage') || '=' || (value ->> 'status')) FROM conversations, json_each(plan)`,
+		"cek=done,nego=active,bayar=pending")
+}

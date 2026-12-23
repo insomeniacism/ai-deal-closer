@@ -73,6 +73,17 @@ Semua kanal adalah simulator.
 
 - **Alokasi antar-permintaan** (`internal/agent/agent.go`) deterministik.
 - **Percakapan buyer** (`internal/agent/loop.go`) dijalankan model lewat tool, maksimal 12 langkah per run. Run disimpan tiap langkah, berhenti saat butuh approval owner, dan bisa diteruskan setelah restart.
+- **Rencana kerja:** agen memecah deal menjadi tahap (cek, nego, approval, reservasi, bayar). Kemajuannya ditandai server dari hasil tool, bukan dari pengakuan model.
+- **Sub-agent** (`internal/agent/subagents.go`), dipisah menurut hak akses:
+
+  | Peran | Boleh melihat | Hasilnya untuk |
+  |---|---|---|
+  | Sales | Harga normal, stok, dan deal buyer itu sendiri | Buyer |
+  | Analis harga | HPP, biaya, mandat (hanya baca) | Kartu approval owner |
+  | Analis stok | Stok dan permintaan pesaing (hanya baca) | Kartu approval owner |
+  | Pemeriksa | Jawaban sales dan fakta deal | Menahan jawaban yang berisi janji kosong |
+
+  Kedua analis bekerja paralel begitu ada approval. Hasilnya tidak pernah dikirim ke agen sales.
 - **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
 - **Multi-model:** urutan bawaan `nvidia > openrouter > gemini > groq > cerebras`, dengan Nemotron 3.5 Super sebagai utama. Model yang gagal, lambat, atau kena limit diistirahatkan dan diganti otomatis, termasuk di tengah percakapan. Bila semuanya gagal, negosiator berbasis aturan mengambil alih.
 

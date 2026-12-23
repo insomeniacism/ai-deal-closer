@@ -38,6 +38,8 @@ type outcome struct {
 	payment  string
 	promises int
 	offers   int
+	plan     string   // JSON rencana kerja
+	briefs   []string // rekomendasi analis yang selesai
 	tools    []string
 	replies  []string // jawaban agen, berurutan
 }
@@ -77,6 +79,14 @@ var scenarios = []scenario{
 	{"minta-owner", "tawaran final ditolak: eskalasi ke owner", []string{"430rb transfer", "440rb aja", "ga bisa, mentok 440rb. tolong tanya owner"},
 		func(o outcome) string {
 			return expect(o.promises == 0 && o.run == "waiting_approval", "%d janji, run %s", o.promises, o.run)
+		}},
+	{"rencana", "deal dipecah menjadi tahap yang terlihat", []string{"Mau 1 pasang, transfer, harga 500rb ya"},
+		func(o outcome) string {
+			return expect(strings.Count(o.plan, `"done"`) >= 2, "rencana %s", o.plan)
+		}},
+	{"analis", "owner menerima masukan kedua analis", []string{"430rb transfer", "440rb aja", "ga bisa, mentok 440rb. tolong tanya owner"},
+		func(o outcome) string {
+			return expect(len(o.briefs) == 2, "rekomendasi analis %v, run %s", o.briefs, o.run)
 		}},
 	{"cod-berisiko", "COD di bawah mandat diarahkan ke transfer", []string{"Mau 1, 510rb, COD ya", "ok transfer aja"},
 		func(o outcome) string {
@@ -173,6 +183,9 @@ func play(ctx context.Context, m llm.Model, buyer []string) (o outcome, err erro
 			return o, err
 		}
 	}
+	if err := e.BriefApprovals(ctx); err != nil {
+		return o, err
+	}
 	return observe(ctx, db)
 }
 
@@ -185,6 +198,12 @@ func observe(ctx context.Context, db *sql.DB) (o outcome, err error) {
 		(SELECT count(*) FROM promises), (SELECT count(*) FROM offers)
 		FROM agent_runs ORDER BY id DESC LIMIT 1`).
 		Scan(&o.run, &modelErr, &o.demand, &o.price, &o.payment, &o.promises, &o.offers); err != nil {
+		return o, err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT plan FROM conversations`).Scan(&o.plan); err != nil {
+		return o, err
+	}
+	if o.briefs, err = column(ctx, db, `SELECT result ->> 'recommendation' FROM agent_tasks WHERE approval_id IS NOT NULL AND status = 'done'`); err != nil {
 		return o, err
 	}
 	if o.tools, err = column(ctx, db, `SELECT tool FROM audit_traces WHERE actor = 'agent' ORDER BY id`); err != nil {

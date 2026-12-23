@@ -39,6 +39,7 @@ func (s *Server) state(ctx context.Context) (any, error) {
 		"offers":        `SELECT id, demand_id, json(terms) AS terms, status, created_at FROM offers ORDER BY id DESC LIMIT 200`,
 		"conversations": `SELECT * FROM conversations ORDER BY id DESC LIMIT 200`,
 		"messages":      `SELECT * FROM messages ORDER BY id DESC LIMIT 500`,
+		"tasks":         `SELECT * FROM agent_tasks ORDER BY id DESC LIMIT 200`,
 		"runs": `SELECT id, conversation_id, model, status, steps, approval_id, error, created_at, updated_at
 			FROM agent_runs ORDER BY id DESC LIMIT 200`,
 		"channels": `SELECT * FROM channel_mappings ORDER BY channel`,

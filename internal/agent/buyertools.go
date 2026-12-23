@@ -22,6 +22,10 @@ import (
 const noArgs = `{"type":"object","properties":{},"additionalProperties":false}`
 
 var buyerToolDefs = []llm.ToolDef{
+	{Name: "set_plan", Description: "Susun rencana deal: pilih tahap yang relevan dan beri judul singkat. Kemajuannya ditandai sistem.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object",` +
+			`"properties":{"stage":{"type":"string","enum":["cek","nego","approval","reservasi","bayar"]},"title":{"type":"string"}},` +
+			`"required":["stage","title"],"additionalProperties":false}}},"required":["steps"],"additionalProperties":false}`)},
 	{Name: "get_deal_context", Description: "Produk, harga normal, stok tersedia, dan status deal buyer ini.", Parameters: json.RawMessage(noArgs)},
 	{Name: "submit_offer", Description: "Catat permintaan buyer (jumlah, harga per unit, metode bayar) dan periksa terhadap mandat owner.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
@@ -44,6 +48,7 @@ type dealView struct {
 	Available int           `json:"available"`
 	Deal      *deal         `json:"deal,omitempty"`
 	OpenOffer *offerView    `json:"open_offer,omitempty"`
+	HasPlan   bool          `json:"has_plan"`
 }
 
 type deal struct {
@@ -78,6 +83,9 @@ func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Cal
 		terr = fmt.Errorf("%w: panggilan yang sama sudah diulang %d kali, ganti cara atau jawab buyer", ledger.ErrInvalidState, times)
 	} else {
 		v, terr = e.buyerTool(ctx, c, call)
+	}
+	if terr == nil {
+		terr = e.progress(ctx, c.id, call.Name, v)
 	}
 	if id, ok := v.(approvalWait); ok && terr == nil {
 		approvalID = int64(id)
@@ -130,12 +138,20 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	var why struct {
 		Reason string `json:"reason"`
 	}
+	var plan struct {
+		Steps []struct {
+			Stage string `json:"stage"`
+			Title string `json:"title"`
+		} `json:"steps"`
+	}
 	var target any = &struct{}{}
 	switch tc.Name {
 	case "submit_offer":
 		target = &in
 	case "request_approval":
 		target = &why
+	case "set_plan":
+		target = &plan
 	case "get_deal_context", "counteroffer", "accept_offer", "reserve_stock", "create_payment_link":
 	default:
 		return nil, fmt.Errorf("%w: tool %q tidak ada", errArgs, tc.Name)
@@ -145,6 +161,13 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	}
 	if tc.Name == "get_deal_context" {
 		return e.dealContext(ctx, c)
+	}
+	if tc.Name == "set_plan" {
+		var steps []planStep
+		for _, s := range plan.Steps {
+			steps = append(steps, planStep{Stage: s.Stage, Title: s.Title})
+		}
+		return e.setPlan(ctx, c.id, steps)
 	}
 	d, err := e.currentDemand(ctx, c.id)
 	if err != nil {
@@ -264,6 +287,11 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	if v.Available, err = e.ledger.Available(ctx, c.skuID); err != nil {
 		return v, err
 	}
+	p, err := e.loadPlan(ctx, c.id)
+	if err != nil {
+		return v, err
+	}
+	v.HasPlan = len(p) > 0
 	d, err := e.currentDemand(ctx, c.id)
 	if err != nil || d == nil {
 		return v, err

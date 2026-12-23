@@ -28,8 +28,28 @@ var (
 
 func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	last := r.Messages[len(r.Messages)-1]
+	switch r.Tools[len(r.Tools)-1].Name {
+	case submitVerdict.Name:
+		var in struct {
+			Text string `json:"jawaban"`
+		}
+		if err := json.Unmarshal([]byte(last.Text), &in); err != nil {
+			return llm.Message{}, err
+		}
+		v := ruleVerdict(in.Text)
+		return use(submitVerdict.Name, map[string]any{"ok": v.OK, "problem": v.Problem}), nil
+	case submitFindings.Name:
+		return analyseByRule(r.Tools[0].Name, last)
+	}
 	if last.Role != llm.Tool {
-		return use("get_deal_context", nil), nil
+		m := use("set_plan", map[string]any{"steps": []map[string]string{
+			{"stage": "cek", "title": "Cek kebutuhan buyer dan stok"},
+			{"stage": "nego", "title": "Sepakati harga dan cara bayar sesuai mandat"},
+			{"stage": "reservasi", "title": "Amankan stok"},
+			{"stage": "bayar", "title": "Kirim tautan bayar"},
+		}})
+		m.Calls = append(m.Calls, use("get_deal_context", nil).Calls...)
+		return m, nil
 	}
 	var res struct {
 		OK   bool            `json:"ok"`
@@ -142,4 +162,42 @@ func use(name string, args map[string]any) llm.Message {
 		b, _ = json.Marshal(args) // hanya string dan angka
 	}
 	return llm.Message{Role: llm.Assistant, Calls: []llm.Call{{Name: name, Args: b}}}
+}
+
+func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
+	if last.Role != llm.Tool {
+		return use(tool, nil), nil
+	}
+	var res struct {
+		Data struct {
+			economics
+			stockView
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(last.Text), &res); err != nil {
+		return llm.Message{}, err
+	}
+	f := Findings{Recommendation: "counter"}
+	if tool == "get_deal_economics" {
+		d := res.Data.economics
+		f.Summary = fmt.Sprintf("Kontribusi %s per unit, batas mandat %s.", d.Contribution, d.MinContribution)
+		f.Points = []string{fmt.Sprintf("Alternatif sesuai mandat: %s dengan pembayaran %s.", d.Alternative.Price, d.Alternative.Payment)}
+		switch {
+		case d.Contribution <= 0:
+			f.Recommendation = "reject"
+		case d.Payment != domain.PaymentCOD && d.Shortfall*5 <= d.MinContribution:
+			f.Recommendation = "approve"
+		}
+	} else {
+		d := res.Data.stockView
+		f.Summary = fmt.Sprintf("Stok tersedia %d unit, sedangkan permintaan yang lebih sehat butuh %d unit.", d.Available, d.BetterQty)
+		f.Points = []string{fmt.Sprintf("Permintaan yang belum terpenuhi: %d unit.", d.Restock.Qty)}
+		switch {
+		case d.Available < d.RequestQty:
+			f.Recommendation = "reject"
+		case d.Available-d.BetterQty >= d.RequestQty:
+			f.Recommendation = "approve"
+		}
+	}
+	return use(submitFindings.Name, map[string]any{"recommendation": f.Recommendation, "summary": f.Summary, "points": f.Points}), nil
 }

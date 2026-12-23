@@ -36,7 +36,7 @@ type row struct {
 
 type snapshot struct {
 	SKUs, Demands, Promises, Approvals, Orders, Channels, Traces []row
-	Conversations, Messages, Runs                                []row
+	Conversations, Messages, Runs, Tasks                         []row
 	Restock                                                      struct{ Qty int }
 	Comparison                                                   struct{ Naive, Engine struct{ Contribution int64 } }
 }
@@ -278,6 +278,12 @@ func TestChatSampaiLunas(t *testing.T) {
 	s = c.post(say, `{"text":"mentok 445rb"}`, 200)
 	if s.Runs[0].Status != "waiting_approval" || s.Approvals[0].Status != "pending" {
 		t.Fatalf("run %+v approval %+v", s.Runs[0], s.Approvals[0])
+	}
+	if err := c.srv.BriefApprovals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if ts := c.state().Tasks; len(ts) != 2 || ts[0].Status != "done" || ts[1].Status != "done" {
+		t.Fatalf("analis: %+v", ts)
 	}
 	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":true}`, 200)
 	c.check(s, 2, 1, map[string]string{"Budi": "reserved"})

@@ -51,6 +51,7 @@ func main() {
 	// Terpisah, supaya model yang lambat tidak menunda pelepasan reservasi.
 	go every(2*time.Second, "tick", func() error { return app.Tick(ctx) })
 	go every(2*time.Second, "recover", func() error { return app.Recover(ctx) })
+	go every(time.Second, "analis", func() error { return app.BriefApprovals(ctx) })
 
 	// TODO: sematkan hasil build web/dist menggunakan //go:embed.
 

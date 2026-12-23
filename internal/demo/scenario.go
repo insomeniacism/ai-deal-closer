@@ -81,7 +81,7 @@ func Reset(ctx context.Context, db *sql.DB) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"audit_traces", "messages", "agent_runs", "orders", "offers", "approvals", "promises", "allocations",
+	for _, t := range []string{"audit_traces", "messages", "agent_tasks", "agent_runs", "orders", "offers", "approvals", "promises", "allocations",
 		"cost_components", "demands", "conversations", "channel_mappings", "mandates", "skus"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+t); err != nil {
 			return 0, err

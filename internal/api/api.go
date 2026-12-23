@@ -76,6 +76,9 @@ func (s *Server) Tick(ctx context.Context) error {
 // Recover meneruskan percakapan agen yang terputus karena restart.
 func (s *Server) Recover(ctx context.Context) error { return s.engine.Recover(ctx) }
 
+// BriefApprovals meminta sub-agent menganalisis approval yang menunggu.
+func (s *Server) BriefApprovals(ctx context.Context) error { return s.engine.BriefApprovals(ctx) }
+
 // skuID: MVP hanya menangani satu SKU demo.
 func (s *Server) skuID(ctx context.Context) (id int64, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM skus ORDER BY id LIMIT 1`).Scan(&id)
