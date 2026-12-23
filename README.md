@@ -84,6 +84,7 @@ Semua kanal adalah simulator.
   | Pemeriksa | Jawaban sales dan fakta deal | Menahan jawaban yang berisi janji kosong |
 
   Kedua analis bekerja paralel begitu ada approval. Hasilnya tidak pernah dikirim ke agen sales.
+- **Persetujuan buyer dijaga server:** model hanya bisa mencatat harga yang ditulis buyer, dan hanya bisa menerima tawaran yang sudah dilihat buyer. Jawaban seperti "sedang diproses" ditahan bila belum ada yang diproses.
 - **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
 - **Multi-model:** urutan bawaan `nvidia > openrouter > gemini > groq > cerebras`, dengan Nemotron 3.5 Super sebagai utama. Model yang gagal, lambat, atau kena limit diistirahatkan dan diganti otomatis, termasuk di tengah percakapan. Bila semuanya gagal, negosiator berbasis aturan mengambil alih.
 
@@ -93,6 +94,14 @@ Salin `.env.example` menjadi `.env`, isi minimal satu kunci, lalu jalankan serve
 go run ./cmd/eval          # tiap model yang punya kunci diuji terpisah
 go run ./cmd/eval -rules   # negosiator aturan, tanpa kunci
 ```
+
+Hasil 23 Desember 2026 lewat NVIDIA, tiap model diuji sendiri tanpa failover:
+
+| Model | Hasil |
+|---|---|
+| Nemotron 3.5 Super (utama) | 11/11 tiga putaran, lalu 10/11 (satu timeout layanan) |
+| Nemotron 3 Ultra (cadangan) | 11/11; dua putaran lain tidak sah karena limit 429 |
+| Nemotron 3.5 Lightning (cadangan terakhir) | 8/11 karena perilaku, lalu 4/11 karena timeout |
 
 Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
 

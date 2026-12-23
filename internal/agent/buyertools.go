@@ -9,6 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"ai-deal-closer/internal/domain"
@@ -48,7 +52,9 @@ type dealView struct {
 	Available int           `json:"available"`
 	Deal      *deal         `json:"deal,omitempty"`
 	OpenOffer *offerView    `json:"open_offer,omitempty"`
+	LinkSent  bool          `json:"payment_link_sent"`
 	HasPlan   bool          `json:"has_plan"`
+	Hint      string        `json:"hint"` // langkah yang masuk akal dari keadaan ini
 }
 
 type deal struct {
@@ -64,9 +70,22 @@ type offerView struct {
 	Final   bool                 `json:"final"`
 }
 
+// acceptedOffer dan approvalResult menyertakan next_tool: langkah yang harus
+// dijalankan sebelum model boleh menjawab buyer (lihat requiredTool).
+type acceptedOffer struct {
+	offerView
+	NextTool string `json:"next_tool"`
+}
+
+type approvalResult struct {
+	Decision string `json:"decision"`
+	NextTool string `json:"next_tool,omitempty"`
+}
+
 type offerCheck struct {
-	WithinMandate  bool `json:"within_mandate"`
-	FinalOfferMade bool `json:"final_offer_made"` // tawaran terendah sudah pernah dikirim
+	WithinMandate  bool   `json:"within_mandate"`
+	FinalOfferMade bool   `json:"final_offer_made"` // tawaran terendah sudah pernah dikirim
+	NextTool       string `json:"next_tool"`
 }
 
 // callBuyerTool menjalankan satu panggilan model. approvalID tidak nol berarti
@@ -174,6 +193,9 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		return nil, err
 	}
 	if tc.Name == "submit_offer" {
+		if err := e.checkBuyerPrice(ctx, c, in.Qty, in.Price); err != nil {
+			return nil, err
+		}
 		return e.submitOffer(ctx, c, d, in.Qty, in.Price, in.Payment)
 	}
 	if d == nil {
@@ -184,8 +206,11 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		o, err := e.ledger.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
 		return offerView{o.Price, o.Payment, o.Final}, err
 	case "accept_offer":
+		if err := e.checkOfferSeen(ctx, c, d); err != nil {
+			return nil, err
+		}
 		o, err := e.ledger.AcceptOffer(ctx, d.ID)
-		return offerView{o.Price, o.Payment, o.Final}, err
+		return acceptedOffer{offerView{o.Price, o.Payment, o.Final}, "reserve_stock"}, err
 	case "request_approval":
 		if r := []rune(why.Reason); len(r) > 500 {
 			why.Reason = string(r[:500])
@@ -197,6 +222,83 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	default: // create_payment_link
 		return e.linkForChat(ctx, d)
 	}
+}
+
+var (
+	shortPriceRe   = regexp.MustCompile(`\b\d{2,4}\b`)
+	bareHundredsRe = regexp.MustCompile(`(?:^|\s)\d{3}(?:\s|$)`)
+)
+
+// checkBuyerPrice memastikan harga yang dicatat memang dari buyer: harga normal,
+// atau nominal per unit maupun total yang pernah ia tulis. Tanpa ini model bisa
+// menawar atas nama buyer.
+func (e *Engine) checkBuyerPrice(ctx context.Context, c conversation, qty int, price domain.Rupiah) error {
+	v, err := e.dealContext(ctx, c)
+	if err != nil {
+		return err
+	}
+	said, err := e.saidAmounts(ctx, c.id, "buyer")
+	if err != nil {
+		return err
+	}
+	if price == v.ListPrice || slices.Contains(said, price) || (qty > 0 && slices.Contains(said, price*domain.Rupiah(qty))) {
+		return nil
+	}
+	return fmt.Errorf("%w: buyer tidak pernah menyebut harga %s. Jangan menawar atas namanya, tanyakan harga yang ia mau", ledger.ErrInvalidInput, price)
+}
+
+// checkOfferSeen menolak penerimaan tawaran yang belum pernah dikirim ke buyer.
+func (e *Engine) checkOfferSeen(ctx context.Context, c conversation, d *domain.Demand) error {
+	o, err := e.ledger.OpenOffer(ctx, d.ID)
+	if errors.Is(err, ledger.ErrNotFound) {
+		return fmt.Errorf("%w: tidak ada tawaran terbuka", ledger.ErrInvalidState)
+	}
+	if err != nil {
+		return err
+	}
+	// Buyer yang baru saja menyebut harga lain sedang menawar, bukan setuju.
+	var last string
+	if err := e.db.QueryRowContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = 'buyer'
+		ORDER BY id DESC LIMIT 1`, c.id).Scan(&last); err != nil {
+		return err
+	}
+	asked := domain.ParseAmounts(last)
+	for _, s := range bareHundredsRe.FindAllString(last, -1) {
+		n, _ := strconv.Atoi(strings.TrimSpace(s)) // selalu 3 digit
+		asked = append(asked, domain.Rupiah(n)*1_000)
+	}
+	if len(asked) > 0 && !slices.Contains(asked, o.Price) && !slices.Contains(asked, o.Price*domain.Rupiah(d.Qty)) {
+		return fmt.Errorf("%w: buyer baru saja meminta %s, bukan menyetujui %s. Catat dengan submit_offer", ledger.ErrInvalidState, asked[0], o.Price)
+	}
+	said, err := e.saidAmounts(ctx, c.id, "agent")
+	if err != nil {
+		return err
+	}
+	if slices.Contains(said, o.Price) || slices.Contains(said, o.Price*domain.Rupiah(d.Qty)) {
+		return nil
+	}
+	return fmt.Errorf("%w: buyer belum melihat tawaran %s. Sampaikan dulu dan tunggu jawabannya", ledger.ErrInvalidState, o.Price)
+}
+
+// saidAmounts mengumpulkan nominal yang pernah ditulis satu pihak di chat ini.
+func (e *Engine) saidAmounts(ctx context.Context, convID int64, sender string) (out []domain.Rupiah, err error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT text FROM messages WHERE conversation_id = ? AND sender = ?`, convID, sender)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		out = append(out, domain.ParseAmounts(text)...)
+		for _, s := range shortPriceRe.FindAllString(text, -1) { // "440 aja" berarti 440 ribu
+			n, _ := strconv.Atoi(s) // paling banyak 4 digit
+			out = append(out, domain.Rupiah(n)*1_000)
+		}
+	}
+	return out, rows.Err()
 }
 
 func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Demand, qty int, price domain.Rupiah, pay domain.PaymentMethod) (any, error) {
@@ -228,7 +330,14 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 		return nil, err
 	}
 	made, err := e.ledger.FinalOfferMade(ctx, id)
-	return offerCheck{WithinMandate: ev.WithinMandate(), FinalOfferMade: made}, err
+	next := "counteroffer"
+	switch {
+	case ev.WithinMandate():
+		next = "reserve_stock"
+	case made:
+		next = "request_approval"
+	}
+	return offerCheck{WithinMandate: ev.WithinMandate(), FinalOfferMade: made, NextTool: next}, err
 }
 
 type reservation struct {
@@ -292,17 +401,29 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 		return v, err
 	}
 	v.HasPlan = len(p) > 0
+	v.Hint = "Bila buyer menyebut harga atau ingin membeli, panggil submit_offer. Bila hanya bertanya, jawab saja."
 	d, err := e.currentDemand(ctx, c.id)
 	if err != nil || d == nil {
 		return v, err
 	}
 	v.Deal = &deal{d.Qty, d.Price, d.Payment, d.Status}
+	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages m JOIN orders o ON o.id = m.order_id
+		JOIN promises p ON p.id = o.promise_id WHERE p.demand_id = ?)`, d.ID).Scan(&v.LinkSent); err != nil {
+		return v, err
+	}
 	o, err := e.ledger.OpenOffer(ctx, d.ID)
 	if errors.Is(err, ledger.ErrNotFound) {
 		return v, nil
 	}
+	if err != nil {
+		return v, err
+	}
 	v.OpenOffer = &offerView{o.Price, o.Payment, o.Final}
-	return v, err
+	v.Hint = "Tawaran kita masih terbuka. Bila buyer setuju, panggil accept_offer. Bila buyer meminta syarat lain, panggil submit_offer dengan syarat itu."
+	if o.Final {
+		v.Hint += " Bila buyer menolak tawaran final ini atau meminta owner, panggil request_approval."
+	}
+	return v, nil
 }
 
 // currentDemand adalah permintaan terbaru percakapan ini, atau nil.

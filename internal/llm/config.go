@@ -13,7 +13,7 @@ const defaultOrder = "nvidia,openrouter,gemini,groq,cerebras"
 var catalog = map[string]Provider{
 	"nvidia": {
 		BaseURL: "https://integrate.api.nvidia.com/v1",
-		Models:  []string{"nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"},
+		Models:  []string{"nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"},
 		// Tanpa thinking: balasan chat perlu cepat, dan angka dihitung server.
 		Extra: map[string]any{"chat_template_kwargs": map[string]any{"enable_thinking": false}},
 	},

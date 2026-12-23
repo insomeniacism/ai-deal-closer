@@ -113,9 +113,37 @@ func TestRencanaDitandaiServer(t *testing.T) {
 		calls("set_plan", `{"steps":[{"stage":"cek","title":"Cek"},{"stage":"nego","title":"Nego"},{"stage":"bayar","title":"Bayar"}]}`),
 		calls("get_deal_context", `{}`),
 		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
-		text("Sebentar ya."),
+		text("Sebentar ya, sedang diproses."), // ditolak: tawaran balik belum dibuat
+		calls("counteroffer", `{}`),
+		text("Bisa di Rp475.000, transfer."),
 	}})
 	w.chat("430rb")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%diproses%'`, "0")
+	w.want(lastMessage, "Bisa di Rp475.000, transfer.")
 	w.want(`SELECT group_concat((value ->> 'stage') || '=' || (value ->> 'status')) FROM conversations, json_each(plan)`,
 		"cek=done,nego=active,bayar=pending")
+}
+
+func TestModelTidakBisaBersepakatAtasNamaBuyer(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":470000,"payment":"transfer"}`), // buyer tidak pernah menyebutnya
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`, "accept_offer", `{}`), // buyer belum melihat tawaran
+		text("Bisa di 475rb, setuju?"),
+		calls("accept_offer", `{}`), // buyer menawar 440, belum setuju
+		text("Tetap di 475rb ya, setuju?"),
+		text("Terima kasih! Saya akan memproses pesanan Anda. Mohon tunggu sebentar."), // ditolak
+		calls("accept_offer", `{}`),
+		calls("reserve_stock", `{}`),
+		text("Siap, Rp475.000."),
+	}})
+	w.chat("430 bisa ga?")
+	w.want(`SELECT count(*) FROM promises`, "0")
+	w.want(`SELECT group_concat(price) FROM demands`, "430000")
+	w.ok(w.Say(t.Context(), 1, "440 aja"))
+	w.want(`SELECT count(*) FROM promises`, "0")
+	w.ok(w.Say(t.Context(), 1, "ok"))
+	w.want(`SELECT d.price || ' ' || d.status FROM demands d`, "475000 reserved")
+	w.want(lastMessage, "Siap, Rp475.000.")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%Mohon tunggu%'`, "0")
 }

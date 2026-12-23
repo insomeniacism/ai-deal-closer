@@ -408,6 +408,10 @@ func (e *Engine) review(ctx context.Context, c conversation, r *run, text string
 
 var stages = []string{"cek", "nego", "approval", "reservasi", "bayar"}
 
+// stageTitles dipakai untuk tahap yang terjadi di luar rencana model.
+var stageTitles = map[string]string{"cek": "Cek kebutuhan dan stok", "nego": "Sepakati harga dan pembayaran",
+	"approval": "Minta persetujuan owner", "reservasi": "Amankan stok", "bayar": "Kirim tautan bayar"}
+
 type planStep struct {
 	Stage  string `json:"stage"`
 	Title  string `json:"title"`
@@ -441,6 +445,12 @@ func (e *Engine) setPlan(ctx context.Context, convID int64, steps []planStep) (a
 	if err != nil {
 		return nil, err
 	}
+	// Konteks sering dibaca sebelum rencana disusun; tahap cek tetap dihitung.
+	var checked bool
+	if err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_traces t JOIN agent_runs r ON r.id = t.run_id
+		WHERE r.conversation_id = ? AND t.tool = 'chat:get_deal_context' AND t.error = '')`, convID).Scan(&checked); err != nil {
+		return nil, err
+	}
 	for i := range steps {
 		s := &steps[i]
 		if !slices.Contains(stages, s.Stage) || strings.TrimSpace(s.Title) == "" || len(s.Title) > 120 ||
@@ -448,10 +458,18 @@ func (e *Engine) setPlan(ctx context.Context, convID int64, steps []planStep) (a
 			return nil, fmt.Errorf("%w: tiap tahap harus unik, dikenal, dan berjudul singkat", ledger.ErrInvalidInput)
 		}
 		s.Status = "pending"
+		if s.Stage == "cek" && checked {
+			s.Status = "done"
+		}
 		for _, o := range old {
 			if o.Stage == s.Stage {
 				s.Status = o.Status
 			}
+		}
+	}
+	for _, o := range old { // tahap yang sudah berjalan tidak boleh hilang
+		if o.Status != "pending" && !slices.ContainsFunc(steps, func(p planStep) bool { return p.Stage == o.Stage }) {
+			steps = append(steps, o)
 		}
 	}
 	return map[string]bool{"saved": true}, e.savePlan(ctx, convID, steps)
@@ -495,6 +513,9 @@ func (e *Engine) progress(ctx context.Context, convID int64, tool string, result
 			p[i].Status = status
 			return e.savePlan(ctx, convID, p)
 		}
+	}
+	if len(p) > 0 && !slices.ContainsFunc(p, func(s planStep) bool { return s.Stage == stage }) {
+		return e.savePlan(ctx, convID, append(p, planStep{stage, stageTitles[stage], status}))
 	}
 	return nil
 }
