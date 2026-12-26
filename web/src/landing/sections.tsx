@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { action, cases, channels, closing, connect, faq, features, footer, hero, position, roles, scenario, security, statement, stats, steps, timeline, type Shot } from "./content";
 import { GradientCanvas } from "../ui/GradientCanvas";
 import { useCycle, useInView } from "./hooks";
-import { ChannelIcon, Icon } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import type { LandingProps } from "./Landing";
 import { Brand, Button, Mark } from "../ui/ui";
 import { ArrowLink, CheckList, Fold, Heading, IconDisc, Points, Reveal, Shimmer, Stat } from "./ui";
@@ -43,7 +43,7 @@ export function Channels() {
       <div className="customers-logos">
         {channels.items.map((c, i) => (
           <div key={c.name} className="customers-cell">
-            <span className={turn === 0 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="channel"><ChannelIcon channel={c.icon} size={20} /><span className="channel-name">{c.name}</span></b></span>
+            <span className={turn === 0 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="channel"><Icon name={c.icon} size={20} />{c.name}</b></span>
             <span className={turn === 1 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="t-sm muted">{c.role}</b></span>
           </div>
         ))}

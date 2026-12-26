@@ -3,7 +3,8 @@
 import type { IconName } from "../ui/Icon";
 
 export type Item = { text: string; tip?: string };
-export type Point = { icon: IconName; title: string; text: string };
+/** `more`: nama lain yang berbagi penjelasan yang sama; kotaknya menjadi dua kolom. */
+export type Point = { icon: IconName; title: string; text: string; more?: { icon: IconName; title: string }[] };
 export type Plan = { name: string; text: string; lead: string; ours?: boolean; list: Item[] };
 export type Shot = { src: string; width: number; height: number; alt: string };
 
@@ -36,7 +37,8 @@ export const channels: { text: string; link: { label: string; href: string }; it
     { name: "Telegram", icon: "telegram", role: "Untuk tawar-menawar" },
     { name: "Shopee", icon: "shopee", role: "Segera hadir" },
     { name: "Shopify", icon: "shopify", role: "Segera hadir" },
-    { name: "Tokopedia & TikTok Shop", icon: "tokopedia", role: "Segera hadir" },
+    { name: "Tokopedia", icon: "tokopedia", role: "Segera hadir" },
+    { name: "TikTok Shop", icon: "tiktok", role: "Segera hadir" },
   ],
 };
 
@@ -116,8 +118,11 @@ export const connect: { eyebrow: string; title: string; text: string; orbit: { i
   points: [
     { icon: "whatsapp", title: "WhatsApp", text: "Lewat nomor WhatsApp Business. Agen membalas tawaran dan mengirim invoice di chat yang sama." },
     { icon: "telegram", title: "Telegram", text: "Cukup tempel token bot Anda. Buyer langsung bisa menawar lewat bot itu." },
-    { icon: "shopee", title: "Shopee dan Shopify", text: "Segera hadir. Stoknya akan ikut berkurang saat ada unit yang ditahan untuk buyer di chat." },
-    { icon: "tokopedia", title: "Tokopedia & TikTok Shop", text: "Segera hadir. Pesanannya tetap dibayar di marketplace, dan agen tidak menawar di sana." },
+    {
+      icon: "shopee", title: "Shopee",
+      more: [{ icon: "shopify", title: "Shopify" }, { icon: "tokopedia", title: "Tokopedia" }, { icon: "tiktok", title: "TikTok Shop" }],
+      text: "Segera hadir. Stoknya akan ikut berkurang saat ada unit yang ditahan untuk buyer di chat. Pesanan dari sana tetap dibayar di sana, dan agen tidak ikut menawar.",
+    },
   ],
 };
 

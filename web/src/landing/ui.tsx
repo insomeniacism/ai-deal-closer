@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import type { Item, Point } from "./content";
-import { ChannelIcon, Icon, type IconName } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { useInView } from "./hooks";
 
 export function ArrowLink({ href, label, className = "" }: { href: string; label: string; className?: string }) {
@@ -50,7 +50,7 @@ export function Points({ items }: { items: Point[] }) {
   return (
     <div className="points">
       {items.map((p) => (
-        <div key={p.title}><h3 className="t-sm"><ChannelIcon channel={p.icon} size={14} />{p.title}</h3><p className="t-xsm">{p.text}</p></div>
+        <div key={p.title} className={p.more && "is-wide"}><h3 className="t-sm">{[p, ...p.more ?? []].map((n) => <span key={n.title}><Icon name={n.icon} size={14} />{n.title}</span>)}</h3><p className="t-xsm">{p.text}</p></div>
       ))}
     </div>
   );
