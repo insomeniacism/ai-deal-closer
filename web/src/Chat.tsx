@@ -42,13 +42,13 @@ export function Chat({ state, act, refresh }: { state: State; act: Act; refresh:
   }
 
   return (
-    <section aria-labelledby="chat" className="flex flex-col rounded-lg bg-white">
+    <section aria-labelledby="chat" className="card flex flex-col overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-line p-4">
-        <h2 id="chat" className="mr-auto">Chat sebagai buyer</h2>
+        <h2 id="chat" className="mr-auto font-display text-[26px] font-normal">Chat sebagai buyer</h2>
         {chats.length > 0 && (
           <select
             aria-label="Pilih chat"
-            className="btn max-w-44 border border-line bg-white py-1"
+            className="btn max-w-44 border border-line bg-white py-1 !min-h-10"
             disabled={!!sending}
             value={chat?.id ?? "new"}
             onChange={(e) => setPicked(e.target.value === "new" ? "new" : Number(e.target.value))}

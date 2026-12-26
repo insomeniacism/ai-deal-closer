@@ -3,9 +3,9 @@ import { actorName, duration, modelName, toolName } from "./format";
 
 export function Traces({ state }: { state: State }) {
   return (
-    <section aria-labelledby="jejak" className="rounded-lg bg-white">
+    <section aria-labelledby="jejak" className="card overflow-hidden">
       <div className="border-b border-line p-4">
-        <h2 id="jejak">Yang dikerjakan agen</h2>
+        <h2 id="jejak" className="font-display text-[26px] font-normal">Yang dikerjakan agen</h2>
         <p className="text-sm text-soft">Setiap langkah tercatat, terbaru di atas. Buka untuk melihat datanya.</p>
       </div>
       {state.traces.length === 0 ? (
@@ -49,7 +49,7 @@ function Json({ label, text }: { label: string; text: string }) {
   return (
     <div className="mt-2 text-sm">
       <p className="text-soft">{label}</p>
-      <pre className="max-h-48 overflow-auto rounded-sm bg-page p-2 text-[13px] break-words whitespace-pre-wrap">{pretty}</pre>
+      <pre className="max-h-48 overflow-auto rounded-xl bg-navy p-3 font-mono text-[12.5px] break-words whitespace-pre-wrap text-mint">{pretty}</pre>
     </div>
   );
 }
