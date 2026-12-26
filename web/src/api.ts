@@ -21,6 +21,8 @@ export type Trace = Schemas["Trace"];
 export type ChannelCost = Schemas["ChannelCost"];
 export type State = Schemas["State"];
 export type Session = Schemas["Session"];
+export type Invoice = Schemas["Invoice"];
+export type ChannelAccount = Schemas["ChannelAccount"];
 
 export async function post<T = State>(path: string, body?: unknown): Promise<T> {
   let res: Response;

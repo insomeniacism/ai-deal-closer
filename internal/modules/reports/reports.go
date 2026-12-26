@@ -8,6 +8,7 @@ import (
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
 	"ai-deal-closer/internal/platform/database"
@@ -19,8 +20,9 @@ type Snapshot struct {
 	Channels []catalog.ChannelView `json:"channels"`
 	deals.Views
 	conversations.Activity
-	Restock deals.Restock `json:"restock"`
-	Costs   []deals.Rate  `json:"costs"`
+	Accounts []channels.AccountView `json:"accounts"` // kanal sungguhan yang tersambung
+	Restock  deals.Restock          `json:"restock"`
+	Costs    []deals.Rate           `json:"costs"`
 	// Defaults mengisi formulir produk baru.
 	Defaults catalog.Defaults `json:"defaults"`
 }
@@ -52,6 +54,9 @@ func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
 			return err
 		}
 		if s.Defaults, err = catalog.LoadDefaults(ctx, tx, h.Store); err != nil {
+			return err
+		}
+		if s.Accounts, err = channels.AccountViews(ctx, tx, h.Store); err != nil {
 			return err
 		}
 		if s.Channels, err = catalog.ChannelViews(ctx, tx, h.Store); err != nil {

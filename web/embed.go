@@ -11,6 +11,14 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
+// Page melayani halaman dashboard di alamat lain, mis. invoice buyer.
+func Page(w http.ResponseWriter, r *http.Request) {
+	r2 := r.Clone(r.Context())
+	r2.URL.Path = "/"
+	w.Header().Set("Referrer-Policy", "no-referrer") // alamatnya memuat token
+	Handler().ServeHTTP(w, r2)
+}
+
 // Handler melayani dashboard. Tanpa `npm run build`, yang tampil hanya petunjuk.
 func Handler() http.Handler {
 	files, err := fs.Sub(dist, "dist")

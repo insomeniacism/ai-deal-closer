@@ -29,6 +29,7 @@ type Draft struct {
 	PhysicalStock    *int           `json:"physical_stock"`
 	SafetyStock      *int           `json:"safety_stock"`
 	COGS             *domain.Rupiah `json:"cogs"`
+	BookingFee       *domain.Rupiah `json:"booking_fee"`
 	ListPrice        *domain.Rupiah `json:"list_price"`
 	MinPrice         *domain.Rupiah `json:"min_price"`
 	MinContribution  *domain.Rupiah `json:"min_contribution"`
@@ -67,6 +68,7 @@ func (d Draft) Apply(s SKU) (SKU, error) {
 	set(&s.Physical, d.PhysicalStock)
 	set(&s.Safety, d.SafetyStock)
 	set(&s.COGS, d.COGS)
+	set(&s.BookingFee, d.BookingFee)
 	m := &s.Mandate
 	set(&m.ListPrice, d.ListPrice)
 	set(&m.MinPrice, d.MinPrice)
@@ -83,6 +85,9 @@ func (d Draft) Apply(s SKU) (SKU, error) {
 				s.Attributes = append(s.Attributes, a)
 			}
 		}
+	}
+	if s.Kind != Single {
+		s.BookingFee = 0
 	}
 	switch s.Kind {
 	case Single:
@@ -121,6 +126,7 @@ func (s SKU) check() error {
 		{s.Kind == Single && s.Physical > 1, "unit tunggal paling banyak berstok 1"},
 		{s.Safety < 0 || s.Safety > maxStock, "stok cadangan harus 0 sampai 100.000"},
 		{s.COGS < 0 || s.COGS > maxPrice, "modal tidak valid"},
+		{s.BookingFee < 0 || s.BookingFee > m.ListPrice, "booking fee harus di antara nol dan harga normal"},
 		{m.ListPrice <= 0 || m.ListPrice > maxPrice, "harga normal wajib diisi"},
 		{m.MinPrice <= 0 || m.MinPrice > m.ListPrice, "harga terendah harus di antara nol dan harga normal"},
 		{m.MinContribution < 0 || m.MinContribution > maxPrice, "sisa bersih minimal tidak valid"},

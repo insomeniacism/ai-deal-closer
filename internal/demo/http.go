@@ -29,6 +29,9 @@ func (h HTTP) Routes() []httpapi.Route {
 	}
 }
 
+// PaymentRef adalah referensi untuk pembayaran tiruan.
+func PaymentRef(orderID int64) string { return fmt.Sprintf("SANDBOX-%d", orderID) }
+
 func (h HTTP) reset(r *http.Request) (any, error) {
 	if err := h.Restart(r.Context()); err != nil {
 		return nil, err
@@ -66,5 +69,5 @@ func (h HTTP) pay(r *http.Request, token string, direct bool) (any, error) {
 	if got != direct {
 		return nil, fmt.Errorf("%w: order ini dibayar lewat jalur kanal yang lain", domain.ErrInvalidState)
 	}
-	return h.Pay(r, deals.Payment{Token: o.Token, Ref: fmt.Sprintf("SANDBOX-%d", o.ID), Amount: o.Amount})
+	return h.Pay(r, deals.Payment{Token: o.Token, Ref: PaymentRef(o.ID), Amount: o.Amount})
 }

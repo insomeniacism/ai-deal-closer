@@ -413,6 +413,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Catat uang COD yang sudah diterima toko */
+        post: operations["receiveCod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batalkan pesanan yang belum dibayar dan lepas stoknya */
+        post: operations["cancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/i/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Halaman invoice untuk buyer */
+        get: operations["invoicePage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invoices/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Isi invoice */
+        get: operations["getInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invoices/{token}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buka halaman bayar DOKU, atau langsung lunas bila simulasi */
+        post: operations["payInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/channels/{channel}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sambungkan bot Telegram atau nomor WhatsApp */
+        post: operations["connectChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/channels/{channel}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Putuskan kanal dan hapus tokennya */
+        post: operations["disconnectChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/webhooks/doku": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Notifikasi pembayaran DOKU */
+        post: operations["dokuWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/webhooks/whatsapp/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pemeriksaan alamat webhook oleh Meta */
+        get: operations["verifyWhatsapp"];
+        put?: never;
+        /** Pesan WhatsApp masuk, aman dikirim ulang */
+        post: operations["whatsappWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/payment": {
         parameters: {
             query?: never;
@@ -564,8 +718,17 @@ export interface components {
             /** @description Kosong untuk pengunjung demo */
             email: string;
             guest: boolean;
-            /** @description Kanal dan pembayarannya tiruan */
+            /** @description Alat uji dan data contoh tersedia */
             simulated: boolean;
+            /** @description Boleh menyambungkan kanal sungguhan */
+            live: boolean;
+            /** @description Alamat aplikasi yang bisa dibuka buyer */
+            public_url: string;
+            /**
+             * @description Kosong berarti pembayarannya simulasi
+             * @enum {string}
+             */
+            gateway: "doku" | "";
         };
         Login: {
             email: string;
@@ -593,6 +756,11 @@ export interface components {
             physical_stock: number;
             safety_stock: number;
             cogs: components["schemas"]["Rupiah"];
+            /**
+             * Format: int64
+             * @description Yang ditagih dulu untuk unit tunggal; 0 berarti bayar penuh
+             */
+            booking_fee: number;
             list_price: components["schemas"]["Rupiah"];
             min_price: components["schemas"]["Rupiah"];
             min_contribution: components["schemas"]["Rupiah"];
@@ -684,7 +852,17 @@ export interface components {
             promise_id: number;
             /** Format: int64 */
             demand_id: number;
-            amount: components["schemas"]["Rupiah"];
+            invoice_number: string;
+            /**
+             * Format: int64
+             * @description Yang ditagih sekarang
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description Nilai deal; lebih besar dari amount bila memakai booking fee
+             */
+            total: number;
             payment_token: string;
             /** @enum {string} */
             status: "pending" | "paid" | "refund_due";
@@ -714,6 +892,8 @@ export interface components {
             sku_id: number | null;
             channel: string;
             buyer: string;
+            /** @description Alamat buyer di kanal sungguhan; kosong untuk simulasi */
+            contact: string;
             /** @description JSON [{stage,title,status}] */
             plan: string;
             created_at: components["schemas"]["Millis"];
@@ -731,6 +911,12 @@ export interface components {
             /** Format: int64 */
             order_id: number | null;
             created_at: components["schemas"]["Millis"];
+            /**
+             * @description Kosong untuk chat simulasi dan pesan buyer
+             * @enum {string}
+             */
+            delivery: "" | "pending" | "sent" | "failed";
+            delivery_error: string;
         };
         Task: {
             /** Format: int64 */
@@ -813,9 +999,64 @@ export interface components {
             tasks: components["schemas"]["Task"][];
             runs: components["schemas"]["Run"][];
             traces: components["schemas"]["Trace"][];
+            accounts: components["schemas"]["ChannelAccount"][];
             restock: components["schemas"]["Restock"];
             costs: components["schemas"]["ChannelCost"][];
             defaults: components["schemas"]["Defaults"];
+        };
+        ChannelAccount: {
+            /** @enum {string} */
+            channel: "telegram" | "whatsapp";
+            /** @description Nama bot atau nomor yang dilihat buyer */
+            name: string;
+            /** @description Masalah terakhir; kosong bila normal */
+            error: string;
+            connected_at: components["schemas"]["Millis"];
+            /**
+             * Format: int64
+             * @description 0: belum ada pesan masuk
+             */
+            last_in_at: number;
+            /** @description Dipasang owner di Meta; kosong untuk Telegram */
+            webhook_path: string;
+            verify_token: string;
+        };
+        ChannelConnect: {
+            /** @description Token bot Telegram atau access token WhatsApp */
+            token: string;
+            /** @description Hanya WhatsApp */
+            phone_number_id?: string;
+            /** @description Hanya WhatsApp */
+            app_secret?: string;
+        };
+        Invoice: {
+            invoice_number: string;
+            store: string;
+            buyer: string;
+            product: string;
+            qty: number;
+            price: components["schemas"]["Rupiah"];
+            total: components["schemas"]["Rupiah"];
+            /**
+             * Format: int64
+             * @description Yang ditagih sekarang
+             */
+            amount: number;
+            /** @enum {string} */
+            payment: "transfer" | "cod" | "channel";
+            /** @enum {string} */
+            status: "pending" | "paid" | "refund_due" | "expired" | "canceled";
+            created_at: components["schemas"]["Millis"];
+            expires_at: components["schemas"]["Millis"];
+            /** Format: int64 */
+            paid_at: number | null;
+            /**
+             * @description Kosong bila tidak bisa dibayar di halaman ini
+             * @enum {string}
+             */
+            pay_with: "doku" | "simulation" | "";
+            /** @description Tidak ada uang sungguhan */
+            sandbox: boolean;
         };
         NewDemand: {
             /**
@@ -850,6 +1091,11 @@ export interface components {
             physical_stock?: number;
             safety_stock?: number;
             cogs?: components["schemas"]["Rupiah"];
+            /**
+             * Format: int64
+             * @description Yang ditagih dulu untuk unit tunggal; 0 berarti bayar penuh
+             */
+            booking_fee?: number;
             list_price?: components["schemas"]["Rupiah"];
             min_price?: components["schemas"]["Rupiah"];
             min_contribution?: components["schemas"]["Rupiah"];
@@ -1531,6 +1777,244 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
+    receiveCod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    cancelOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    invoicePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Halaman invoice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    getInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invoice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    payInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alamat halaman bayar */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Kosong bila pembayarannya simulasi */
+                        url: string;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    connectChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: "telegram" | "whatsapp";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelConnect"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    disconnectChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: "telegram" | "whatsapp";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    dokuWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    verifyWhatsapp: {
+        parameters: {
+            query?: {
+                "hub.mode"?: string;
+                "hub.verify_token"?: string;
+                "hub.challenge"?: string;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Isi hub.challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    whatsappWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     paymentWebhook: {
         parameters: {
             query?: never;
@@ -1615,6 +2099,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };

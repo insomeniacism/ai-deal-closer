@@ -14,12 +14,15 @@ const cookieName = "deal_session"
 
 // HTTP melayani login dan sesi.
 type HTTP struct {
-	Service  *Service
-	Guests   bool // pengunjung boleh membuat toko demo
-	Secure   bool // cookie selalu Secure; bila false, mengikuti skema permintaan
-	ClientIP func(*http.Request) string
-	Logins   *httpapi.Limiter
-	Starts   *httpapi.Limiter
+	Service   *Service
+	Guests    bool   // pengunjung boleh membuat toko demo
+	Live      bool   // kanal sungguhan bisa disambungkan
+	PublicURL string // alamat yang bisa dibuka buyer dan Meta
+	Gateway   bool   // pembayaran lewat DOKU, bukan simulasi
+	Secure    bool   // cookie selalu Secure; bila false, mengikuti skema permintaan
+	ClientIP  func(*http.Request) string
+	Logins    *httpapi.Limiter
+	Starts    *httpapi.Limiter
 }
 
 type sessionView struct {
@@ -27,7 +30,10 @@ type sessionView struct {
 	StoreName string `json:"store_name"`
 	Email     string `json:"email"`
 	Guest     bool   `json:"guest"`
-	Simulated bool   `json:"simulated"` // kanal dan pembayarannya tiruan
+	Simulated bool   `json:"simulated"` // alat uji dan data contoh tersedia
+	Live      bool   `json:"live"`      // boleh menyambungkan kanal sungguhan
+	PublicURL string `json:"public_url"`
+	Gateway   string `json:"gateway"` // doku, atau kosong bila pembayarannya simulasi
 }
 
 func (h HTTP) Routes() []httpapi.Route {
@@ -47,7 +53,11 @@ func (h HTTP) Routes() []httpapi.Route {
 }
 
 func (h HTTP) view(p Principal) sessionView {
-	return sessionView{int64(p.Store), p.StoreName, p.Email, p.Guest, h.Guests}
+	v := sessionView{StoreID: int64(p.Store), StoreName: p.StoreName, Email: p.Email, Guest: p.Guest, Simulated: h.Guests, Live: h.Live && !p.Guest, PublicURL: h.PublicURL}
+	if h.Gateway {
+		v.Gateway = "doku"
+	}
+	return v
 }
 
 func (h HTTP) rename(r *http.Request) (any, error) {

@@ -5,7 +5,7 @@ import { channelName } from "./format";
 import { ChannelIcon, Icon, type IconName } from "./ui/Icon";
 import { Mark } from "./ui/ui";
 
-export type Page = "" | "deal" | "chat" | "produk" | "beli" | "pengaturan";
+export type Page = "" | "deal" | "chat" | "produk" | "beli" | "invoice" | "kanal" | "pengaturan";
 
 const NARROW = "menu-ringkas";
 
@@ -24,7 +24,10 @@ export function Shell({ session, state, deals, page, stage, onLeave, children }:
       <Icon name={icon} size={18} /><span className="item-label">{label}</span>{extra}
     </a>
   );
-  const channels = [...new Set(state.costs.map((c) => c.channel))];
+  // Selama belum ada kanal sungguhan, yang tampil kanal simulasinya.
+  const live = state.accounts.map((a) => a.channel);
+  const channels = live.length ? live : [...new Set(state.costs.map((c) => c.channel))];
+  const trouble = state.accounts.some((a) => a.error);
 
   return (
     <div className={narrow ? "ui app is-narrow" : "ui app"}>
@@ -52,6 +55,8 @@ export function Shell({ session, state, deals, page, stage, onLeave, children }:
           {link("chat", "chat", "Chat")}
           <h2 className="side-group">Toko</h2>
           {link("produk", "package", "Produk")}
+          {link("invoice", "receipt", "Invoice")}
+          {link("kanal", "webhook", "Kanal", trouble && <b className="badge is-alert" aria-label="Ada masalah">!</b>)}
           {link("pengaturan", "mandate", "Pengaturan")}
         </nav>
 
@@ -59,7 +64,7 @@ export function Shell({ session, state, deals, page, stage, onLeave, children }:
           {channels.length > 0 && (
             <p className="side-channels" title={channels.map(channelName).join(", ")}>
               <span>{channels.map((c) => <ChannelIcon key={c} channel={c} size={14} />)}</span>
-              <small>{session.simulated ? "Kanal simulasi" : "Kanal terhubung"}</small>
+              <small>{live.length ? "Kanal terhubung" : "Kanal simulasi"}</small>
             </p>
           )}
           {session.simulated && link("beli", "phone", "Tes agen")}

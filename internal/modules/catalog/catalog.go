@@ -44,7 +44,16 @@ type SKU struct {
 	Physical    int
 	Safety      int
 	COGS        domain.Rupiah
+	BookingFee  domain.Rupiah // 0: buyer membayar penuh. Hanya untuk unit tunggal
 	Mandate     domain.Mandate
+}
+
+// DueNow adalah bagian dari total yang ditagih sekarang.
+func (s SKU) DueNow(total domain.Rupiah) domain.Rupiah {
+	if s.Kind == Single && s.BookingFee > 0 {
+		return min(s.BookingFee, total)
+	}
+	return total
 }
 
 // Free adalah unit yang masih boleh dijanjikan bila held unit sudah dijanjikan.
@@ -64,8 +73,8 @@ func Load(ctx context.Context, q database.Querier, store domain.StoreID, id int6
 	var ttl int64
 	var attrs string
 	m := &s.Mandate
-	err := database.One(ctx, q, []any{&s.Code, &s.Name, &s.Kind, &s.Category, &s.Description, &attrs, &s.Archived, &s.Physical, &s.Safety, &s.COGS, &m.ListPrice, &m.MinPrice, &m.MinContribution, &ttl, &m.CODNeedsApproval},
-		`SELECT s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
+	err := database.One(ctx, q, []any{&s.Code, &s.Name, &s.Kind, &s.Category, &s.Description, &attrs, &s.Archived, &s.Physical, &s.Safety, &s.COGS, &s.BookingFee, &m.ListPrice, &m.MinPrice, &m.MinContribution, &ttl, &m.CODNeedsApproval},
+		`SELECT s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, s.physical_stock, s.safety_stock, s.cogs, s.booking_fee, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
 		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ? AND s.store_id = ?`, id, store)
 	if err != nil {
 		return s, err
@@ -178,9 +187,9 @@ func Add(ctx context.Context, q database.Querier, store domain.StoreID, s SKU) (
 	if err != nil {
 		return 0, err
 	}
-	res, err := q.ExecContext(ctx, `INSERT INTO skus (store_id, code, name, kind, category, description, attributes, archived, physical_stock, safety_stock, cogs)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		store, s.Code, s.Name, s.Kind, s.Category, s.Description, attrs, s.Archived, s.Physical, s.Safety, s.COGS)
+	res, err := q.ExecContext(ctx, `INSERT INTO skus (store_id, code, name, kind, category, description, attributes, archived, physical_stock, safety_stock, cogs, booking_fee)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		store, s.Code, s.Name, s.Kind, s.Category, s.Description, attrs, s.Archived, s.Physical, s.Safety, s.COGS, s.BookingFee)
 	if err != nil {
 		return 0, err
 	}
@@ -203,8 +212,8 @@ func Update(ctx context.Context, q database.Querier, store domain.StoreID, s SKU
 		return err
 	}
 	if _, err := q.ExecContext(ctx, `UPDATE skus SET code = ?, name = ?, kind = ?, category = ?, description = ?, attributes = ?, archived = ?,
-		physical_stock = ?, safety_stock = ?, cogs = ? WHERE id = ? AND store_id = ?`,
-		s.Code, s.Name, s.Kind, s.Category, s.Description, attrs, s.Archived, s.Physical, s.Safety, s.COGS, s.ID, store); err != nil {
+		physical_stock = ?, safety_stock = ?, cogs = ?, booking_fee = ? WHERE id = ? AND store_id = ?`,
+		s.Code, s.Name, s.Kind, s.Category, s.Description, attrs, s.Archived, s.Physical, s.Safety, s.COGS, s.BookingFee, s.ID, store); err != nil {
 		return err
 	}
 	m := s.Mandate

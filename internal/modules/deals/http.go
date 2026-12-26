@@ -34,6 +34,8 @@ func (h HTTP) Routes() []httpapi.Route {
 		{Method: "POST", Path: "/api/demands/{id}/accept-offer", Access: httpapi.Owner, Handler: httpapi.Handle(h.acceptOffer)},
 		{Method: "POST", Path: "/api/approvals/{id}", Access: httpapi.Owner, Handler: httpapi.Handle(h.decideApproval)},
 		{Method: "POST", Path: "/api/conversations/{id}/deal", Access: httpapi.Owner, Handler: httpapi.Handle(h.closeDeal)},
+		{Method: "POST", Path: "/api/orders/{id}/received", Access: httpapi.Owner, Handler: httpapi.Handle(h.receiveCOD)},
+		{Method: "POST", Path: "/api/orders/{id}/cancel", Access: httpapi.Owner, Handler: httpapi.Handle(h.cancelOrder)},
 		{Method: "POST", Path: "/api/settings/costs", Access: httpapi.Owner, Handler: httpapi.Handle(h.saveCosts)},
 	}
 }
@@ -171,6 +173,22 @@ func (h HTTP) closeDeal(r *http.Request) (any, error) {
 	})
 }
 
+func (h HTTP) receiveCOD(r *http.Request) (any, error) {
+	return h.orderAction(r, "cod_received", func(ctx context.Context, id int64) (any, error) { return h.Ledger.ConfirmCOD(ctx, id) })
+}
+
+func (h HTTP) cancelOrder(r *http.Request) (any, error) {
+	return h.orderAction(r, "order_canceled", func(ctx context.Context, id int64) (any, error) { return nil, h.Ledger.CancelOrder(ctx, id) })
+}
+
+func (h HTTP) orderAction(r *http.Request, action string, f func(context.Context, int64) (any, error)) (any, error) {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return nil, err
+	}
+	return h.Act(r, "owner", action, map[string]int64{"order_id": id}, func(ctx context.Context) (any, error) { return f(ctx, id) })
+}
+
 // saveCosts menyimpan biaya dan cara bayar. Deal yang sudah berjalan memakai
 // biaya saat syaratnya dicatat.
 func (h HTTP) saveCosts(r *http.Request) (any, error) {
@@ -186,7 +204,7 @@ func (h HTTP) saveCosts(r *http.Request) (any, error) {
 }
 
 type Payment struct {
-	Token  string        `json:"token"`
+	Token  string        `json:"token"` // tidak ikut jejak audit, lihat Pay
 	Ref    string        `json:"ref"`
 	Amount domain.Rupiah `json:"amount"`
 }
@@ -225,7 +243,8 @@ func (h Webhook) payment(r *http.Request) (any, error) {
 
 // Pay mencatat pembayaran yang sudah dibuktikan pemanggilnya.
 func (h HTTP) Pay(r *http.Request, p Payment) (any, error) {
-	return h.Act(r, "payment", "payment_received", p, func(ctx context.Context) (any, error) {
+	args := map[string]any{"ref": p.Ref, "amount": p.Amount}
+	return h.Act(r, "payment", "payment_received", args, func(ctx context.Context) (any, error) {
 		return h.Ledger.ConfirmPayment(ctx, p.Token, p.Ref, p.Amount)
 	})
 }

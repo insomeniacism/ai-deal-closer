@@ -29,7 +29,7 @@ var SampleCatalog = []catalog.SKU{
 	{Code: "JSA-CUCI", Kind: catalog.Service, Category: "Jasa", Name: "Cuci Sepatu Premium", COGS: 25_000,
 		Description: "Cuci luar dalam, selesai dua hari kerja.",
 		Mandate:     domain.Mandate{ListPrice: 90_000, MinPrice: 80_000, MinContribution: 20_000, ReservationTTL: 24 * time.Hour}},
-	{Code: "RMH-T45-01", Kind: catalog.Single, Category: "Properti", Name: "Rumah Tipe 45, Cimahi", Physical: 1, COGS: 610_000_000,
+	{Code: "RMH-T45-01", Kind: catalog.Single, Category: "Properti", Name: "Rumah Tipe 45, Cimahi", Physical: 1, COGS: 610_000_000, BookingFee: 5_000_000,
 		Description: "Rumah satu lantai siap huni, sertifikat hak milik.",
 		Attributes:  []catalog.Attribute{{Name: "Luas tanah", Value: "72 m²"}, {Name: "Luas bangunan", Value: "45 m²"}, {Name: "Kamar tidur", Value: "2"}},
 		Mandate:     domain.Mandate{ListPrice: 725_000_000, MinPrice: 690_000_000, MinContribution: 50_000_000, ReservationTTL: 72 * time.Hour, CODNeedsApproval: true}},

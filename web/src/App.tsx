@@ -8,6 +8,8 @@ import { chatDeals, dealsOf, stageName, type Stage } from "./deals";
 import { Home } from "./Home";
 import { Catalog } from "./Catalog";
 import { ImportCsv } from "./ImportCsv";
+import { Invoices } from "./Invoices";
+import { Channels } from "./Channels";
 import { Product } from "./Product";
 import { Settings } from "./Settings";
 import { Shell, type Page } from "./Shell";
@@ -15,7 +17,7 @@ import "./dashboard.css";
 
 export type Act = (path: string, body?: unknown) => Promise<State | null>; // state terbaru, atau null bila gagal
 
-const pages: Page[] = ["", "deal", "chat", "produk", "beli", "pengaturan"];
+const pages: Page[] = ["", "deal", "chat", "produk", "beli", "invoice", "kanal", "pengaturan"];
 
 /** Alamat layar ada di hash, supaya tombol kembali di browser bekerja. */
 function useRoute(): { page: Page; id: string } {
@@ -80,9 +82,11 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
           : <main className="page"><p>Produk ini tidak ada. <a className="link" href="#/produk">Lihat semua produk</a></p></main>;
       }
       case "pengaturan": return <Settings session={session} state={state} act={act} onSession={onSession} onLeave={leave} />;
+      case "invoice": return <Invoices state={state} deals={deals} publicUrl={session.public_url} />;
+      case "kanal": return <Channels session={session} state={state} act={act} />;
       case "chat": return <Chats id={Number(id)} deals={deals} act={act} simulated={session.simulated} />;
       case "beli":
-        if (state.skus.length > 0 && session.simulated) return <Buyer key={id} id={Number(id)} store={session.store_name} state={state} deals={deals} act={act} refresh={refresh} />;
+        if (state.skus.length > 0 && session.simulated) return <Buyer key={id} id={Number(id)} gateway={session.gateway} store={session.store_name} state={state} deals={deals} act={act} refresh={refresh} />;
         break;
       case "deal": {
         if (!id || stage) return <Deals deals={deals} stage={stage} />;

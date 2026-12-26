@@ -47,6 +47,9 @@ type Deals interface {
 	PromiseDemand(ctx context.Context, promiseID int64) (domain.Demand, error)
 	PromisesWithoutOrder(context.Context) ([]int64, error)
 	CreateOrder(ctx context.Context, promiseID int64) (deals.Order, error)
+	Invoice(ctx context.Context, token string) (deals.Invoice, error)
+	Notices(context.Context) ([]deals.Notice, error)
+	SetNoticed(ctx context.Context, orderID int64, state string) error
 	DemandOrders(ctx context.Context, demandID int64) ([]int64, error)
 }
 

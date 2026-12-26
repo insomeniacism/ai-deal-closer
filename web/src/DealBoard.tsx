@@ -1,7 +1,8 @@
-import { countLabel, stageName, stages, sumOf, valueOf, type Deal, type Stage } from "./deals";
+import { countLabel, paidOf, stageName, stages, sumOf, valueOf, type Deal, type Stage } from "./deals";
 import { ago, channelName, rupiah } from "./format";
 import { Head } from "./Shell";
 import { ChannelIcon } from "./ui/Icon";
+import { Button } from "./ui/ui";
 
 const empty: Record<Stage, string> = {
   nego: "Tidak ada tawar-menawar yang berjalan.", owner: "Tidak ada yang menunggu Anda.", pay: "Tidak ada tagihan terbuka.",
@@ -14,7 +15,9 @@ export function Deals({ deals, stage }: { deals: Deal[]; stage?: Stage }) {
   const list = stage ? by(stage) : by("lost");
   return (
     <main className="page">
-      <Head title={stage ? stageName[stage] : "Deal"} text={stage ? summary(stage, list) : undefined} />
+      <Head title={stage ? stageName[stage] : "Deal"} text={stage ? summary(stage, list) : undefined}>
+        <span className="only-small"><Button tone="light" href="#/invoice">Invoice</Button></span>
+      </Head>
       <nav className="chips" aria-label="Saring menurut tahap">
         <a href="#/deal" aria-current={stage ? undefined : "page"}>Semua</a>
         {([...stages, "lost"] as Stage[]).map((s) => (
@@ -41,7 +44,7 @@ export function Deals({ deals, stage }: { deals: Deal[]; stage?: Stage }) {
 
 function summary(stage: Stage, list: Deal[]) {
   if (list.length === 0) return empty[stage];
-  const total = sumOf(list, valueOf);
+  const total = sumOf(list, stage === "paid" ? paidOf : valueOf);
   return `${countLabel(list)}${total ? `, ${rupiah(total)}` : ""}`;
 }
 

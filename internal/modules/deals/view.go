@@ -56,7 +56,9 @@ type OrderView struct {
 	ID           int64         `json:"id"`
 	PromiseID    int64         `json:"promise_id"`
 	DemandID     int64         `json:"demand_id"`
+	Number       string        `json:"invoice_number"`
 	Amount       domain.Rupiah `json:"amount"`
+	Total        domain.Rupiah `json:"total"`
 	PaymentToken string        `json:"payment_token"`
 	Status       string        `json:"status"`
 	PaymentRef   *string       `json:"payment_ref"`
@@ -114,8 +116,8 @@ func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v
 		return v, err
 	}
 	if v.Orders, err = database.List(ctx, q, func(o *OrderView) []any {
-		return []any{&o.ID, &o.PromiseID, &o.DemandID, &o.Amount, &o.PaymentToken, &o.Status, &o.PaymentRef, &o.CreatedAt, &o.PaidAt}
-	}, `SELECT o.id, o.promise_id, p.demand_id, o.amount, o.payment_token, o.status, o.payment_ref, o.created_at, o.paid_at
+		return []any{&o.ID, &o.PromiseID, &o.DemandID, &o.Number, &o.Amount, &o.Total, &o.PaymentToken, &o.Status, &o.PaymentRef, &o.CreatedAt, &o.PaidAt}
+	}, `SELECT o.id, o.promise_id, p.demand_id, o.invoice_number, o.amount, o.total, o.payment_token, o.status, o.payment_ref, o.created_at, o.paid_at
 		FROM orders o JOIN promises p ON p.id = o.promise_id WHERE o.store_id = ? ORDER BY o.id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}

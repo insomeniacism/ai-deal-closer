@@ -166,6 +166,34 @@
   .rates details[open] > summary > svg { transform: rotate(180deg); }
   .rates b { font-weight: 600; }
   .rates .fields { padding: 6px 0 22px; }
+  /* ---------- Kanal ---------- */
+  .channels h2 { display: flex; align-items: center; gap: 9px; }
+  .channel-note { max-width: 640px; margin-bottom: 20px; }
+  .channel { display: grid; gap: 18px; justify-items: start; }
+  .channel > form { width: 100%; }
+  .channel fieldset { grid-template-columns: minmax(0, 1fr); max-width: none; gap: 16px; }
+  .channel fieldset:disabled .field { opacity: .55; }
+  .channel .save { margin-top: 4px; }
+  .channel header .is-short { margin-top: 6px; }
+  .channel header p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .channel code { padding: 1px 6px; border-radius: 6px; background: var(--paper); font: 500 14px/20px var(--font-mono); letter-spacing: -.02em; }
+  .steps { display: grid; gap: 8px; padding-left: 20px; list-style: decimal; }
+  .hook { display: grid; gap: 14px; width: 100%; }
+  .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+  .copy .btn { height: 44px; }
+  .channel-sims li { display: flex; align-items: center; gap: 9px; min-height: 44px; }
+  .channel-sims li + li { border-top: 1px solid var(--edge); }
+  .channel-sims .muted { margin-left: auto; }
+  .badge.is-alert { background: #fbe0dc; color: #8c2318; }
+
+  /* ---------- Invoice ---------- */
+  .invoices li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 190px; align-items: center; gap: 4px 20px; padding: 14px var(--pad); }
+  .invoices li + li { border-top: 1px solid var(--edge); }
+  .invoices small { display: block; }
+  .invoices .stage + small { margin-top: 4px; }
+  .invoices .rows-who:hover b { text-decoration: underline; text-underline-offset: 4px; }
+  .invoice-links { display: grid; justify-items: end; gap: 2px; font-size: 14px; }
+
   .pick-product { display: grid; gap: 6px; margin-top: 20px; color: #fff; }
 
   /* ---------- Satu deal ---------- */
@@ -176,6 +204,7 @@
   .stage { display: inline-block; padding: 1px 10px; border-radius: 20px; background: #eceae1; color: var(--ink); font-weight: 600; font-size: 13px; white-space: nowrap; }
   .stage.is-owner { background: var(--navy); color: #fff; }
   .stage.is-pay { background: #ffe9a8; }
+  .stage.is-error { background: #fbe0dc; color: #8c2318; }
   .stage.is-paid { background: #c5f5e6; color: #0b4a39; }
   .deal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 464px); background: var(--paper); }
   .deal.is-single { grid-template-columns: minmax(0, 640px); }
@@ -196,6 +225,7 @@
   .bubble.is-owner p { background: var(--navy); color: #fff; }
   .is-sending { opacity: .6; }
   .talk-note { align-self: center; margin-block: 12px; color: var(--muted); font-size: 14px; text-align: center; }
+  .talk-note time { white-space: nowrap; opacity: .8; }
   .talk-foot { display: grid; gap: 8px; padding: 18px var(--pad); background: var(--paper); border-top: 1px solid var(--edge); }
   .talk form, .phone form { display: flex; align-items: center; gap: 10px; }
 
@@ -421,6 +451,14 @@
     .ask .gradient canvas { mask-image: linear-gradient(0deg, #0000 25%, #000a); }
     .rows a, .rows.is-plain a { grid-template-columns: minmax(0, 1fr) auto; padding-block: 12px; }
     .rows .rows-price { text-align: right; }
+    .invoices li { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+    .invoice-sum { text-align: right; }
+    .invoice-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
+    .invoices small { text-wrap: balance; }
+    .invoice-state { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+    .invoices .stage + small { margin: 0; }
+    .copy { grid-template-columns: minmax(0, 1fr); }
+    .copy .btn { justify-self: start; }
     .rows .rows-now { grid-column: 1; }
     .rows:not(.is-plain) a > :nth-child(3) { grid-row: 2; grid-column: 2; text-align: right; }
     .rows:not(.is-plain) time { grid-column: 2; }

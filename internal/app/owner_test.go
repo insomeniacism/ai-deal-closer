@@ -161,7 +161,7 @@ func TestOwnerMengambilAlihChat(t *testing.T) {
 	c.post(chat+"/deal", `{"qty":0,"price":440000,"payment":"transfer"}`, 400)
 	s = c.post(chat+"/deal", `{"qty":1,"price":440000,"payment":"transfer"}`, 200)
 	c.check(s, 2, 1, map[string]string{"Budi": "reserved"})
-	if o := orderOf(s, "Budi"); o.Amount != 440_000 || !strings.Contains(s.Messages[0].Text, "/pay/"+o.Token) {
+	if o := orderOf(s, "Budi"); o.Amount != 440_000 || !strings.Contains(s.Messages[0].Text, "/i/"+o.Token) {
 		t.Fatalf("order %+v, pesan %q", o, s.Messages[0].Text)
 	}
 	c.post(chat+"/deal", `{"qty":1,"price":440000,"payment":"transfer"}`, 409)

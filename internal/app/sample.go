@@ -43,7 +43,7 @@ func (a *App) fillSample(ctx context.Context, store domain.StoreID) error {
 	at := end
 	clock := func() time.Time { return at }
 	ledger, chats := deals.New(a.db, store, clock), conversations.New(a.db, store, clock)
-	e := newEngine(a.db, store, ledger, a.env, agent.Rules{}, clock, func(agent.Trace) {})
+	e := newEngine(a.db, store, ledger, a.env, agent.Rules{}, a.publicURL, clock, func(agent.Trace) {})
 
 	for i, d := range demo.SampleDeals {
 		at = end.Add(-d.Ago)

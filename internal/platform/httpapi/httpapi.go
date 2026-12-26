@@ -27,6 +27,7 @@ const (
 	Auth   Access = "auth"   // membuka atau menutup sesi, dengan batas percobaan
 	Owner  Access = "owner"  // data dan keputusan toko; wajib punya sesi
 	Signed Access = "signed" // sistem luar dengan X-Signature
+	Token  Access = "token"  // buyer yang memegang tautan invoice; tokennya rahasia
 	Demo   Access = "demo"   // simulator; wajib punya sesi, tidak pernah dipasang di production
 )
 

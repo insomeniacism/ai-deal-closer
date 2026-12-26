@@ -15,6 +15,9 @@ type Rupiah int64
 // bertanda tangan, tidak pernah dari body atau header biasa.
 type StoreID int64
 
+// WIB dipakai untuk jam yang ditulis ke buyer.
+var WIB = time.FixedZone("WIB", 7*3600)
+
 type PaymentMethod string
 
 const (

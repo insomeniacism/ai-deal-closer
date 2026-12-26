@@ -49,7 +49,7 @@ export function parseCsv(input: string): Table {
   return { head: head?.cells ?? [], rows };
 }
 
-export type FieldKey = "code" | "name" | "kind" | "category" | "description" | "list_price" | "cogs" | "min_price" | "min_contribution" | "physical_stock" | "safety_stock";
+export type FieldKey = "code" | "name" | "kind" | "category" | "description" | "list_price" | "cogs" | "min_price" | "min_contribution" | "physical_stock" | "safety_stock" | "booking_fee";
 
 export const fields: { key: FieldKey; label: string; need?: boolean; also: string[] }[] = [
   { key: "code", label: "Kode produk", need: true, also: ["kode", "sku", "kode sku", "code", "variant sku", "kode barang"] },
@@ -63,6 +63,7 @@ export const fields: { key: FieldKey; label: string; need?: boolean; also: strin
   { key: "min_price", label: "Harga terendah", also: ["harga minimum", "harga minimal", "min price"] },
   { key: "min_contribution", label: "Sisa bersih minimal", also: ["margin minimal"] },
   { key: "safety_stock", label: "Stok cadangan", also: ["safety stock"] },
+  { key: "booking_fee", label: "Booking fee", also: ["uang muka", "tanda jadi", "dp"] },
 ];
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

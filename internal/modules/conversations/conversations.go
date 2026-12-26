@@ -33,7 +33,8 @@ type Conversation struct {
 	ID             int64
 	SKUID          int64 // 0: buyer belum menyebut produknya
 	Channel, Buyer string
-	OwnerHandles   bool // owner membalas sendiri, agen diam
+	Contact        string // alamat buyer di kanal sungguhan; kosong untuk simulasi
+	OwnerHandles   bool   // owner membalas sendiri, agen diam
 }
 
 // ErrRunClosed: run sudah digantikan atau chatnya diambil alih owner, jadi
@@ -68,7 +69,7 @@ func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (i
 
 func (s *Store) Load(ctx context.Context, id int64) (Conversation, error) {
 	c := Conversation{ID: id}
-	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer, &c.OwnerHandles}, `SELECT coalesce(sku_id, 0), channel, buyer, owner_handles FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
+	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer, &c.Contact, &c.OwnerHandles}, `SELECT coalesce(sku_id, 0), channel, buyer, contact, owner_handles FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
 	return c, err
 }
 

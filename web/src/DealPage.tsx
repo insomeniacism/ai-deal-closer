@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Act } from "./App";
 import type { Approval, Message, Payment, Sku, State, Task } from "./api";
-import { floorPrice, ratesFor, stageName, termsOf, totalCost, type Deal } from "./deals";
-import { ago, channelName, costParts, modelName, parse, paymentName, rupiah, when } from "./format";
+import { floorPrice, invoiceStatus, ratesFor, stageName, termsOf, totalCost, type Deal } from "./deals";
+import { ago, channelName, costParts, invoiceName, modelName, parse, paymentName, rupiah, when } from "./format";
 import { Traces } from "./Traces";
 import { ChannelIcon } from "./ui/Icon";
 import { MoneyInput } from "./ui/MoneyInput";
@@ -32,6 +32,7 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
         <div className="deal-side">
           {deal.approval && <Decide a={deal.approval} deal={deal} state={state} act={act} />}
           {chat?.owner_handles && deal.stage === "owner" && <Close deal={deal} state={state} act={act} />}
+          {deal.order && d && d.payment !== "channel" && <Bill deal={deal} state={state} act={act} />}
           {d && <Sums deal={deal} />}
           <Story deal={deal} state={state} />
           {traces.length > 0 && <Traces traces={traces} />}
@@ -41,10 +42,10 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
   );
 }
 
-function title({ demand: d, buyer, stage }: Deal) {
+function title({ demand: d, buyer, stage, order }: Deal) {
   if (!d) return `${buyer} bertanya`;
   const total = rupiah(d.price * d.qty);
-  if (stage === "paid") return `${buyer} membayar ${total}`;
+  if (stage === "paid") return `${buyer} membayar ${order ? rupiah(order.amount) : total}`;
   if (stage === "pay") return `${buyer} sepakat di ${total}`;
   return `${buyer} minta ${rupiah(d.price)}`;
 }
@@ -90,7 +91,7 @@ export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated
             Agen yang membalas chat ini. <button className="link" disabled={busy} onClick={() => run("takeover")}>Ambil alih chat</button>
           </p>
         )}
-        {simulated && <p className="muted"><a className="link" href={`#/beli/${chat.id}`}>Balas sebagai {deal.buyer}</a> (simulasi)</p>}
+        {simulated && !chat.contact && <p className="muted"><a className="link" href={`#/beli/${chat.id}`}>Balas sebagai {deal.buyer}</a> (simulasi)</p>}
       </div>
     </section>
   );
@@ -98,15 +99,23 @@ export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated
 
 function Bubble({ m, buyer, state, first }: { m: Message; buyer: string; state: Deal; first: boolean }) {
   if (m.sender === "system") {
-    return <li className="talk-note">{m.order_id === state.order?.id ? `Tautan bayar ${rupiah(state.order!.amount)} terkirim` : "Tautan bayar terkirim"}, {when(m.created_at)}</li>;
+    const what = !m.order_id ? m.text : m.order_id === state.order?.id ? `Invoice ${state.order!.invoice_number} terkirim` : "Invoice terkirim";
+    return <li className="talk-note">{what} <time>{when(m.created_at)}</time><Undelivered m={m} /></li>;
   }
   const who = m.sender === "buyer" ? buyer : m.sender === "owner" ? "Anda" : "Agen";
   return (
     <li className={m.sender === "buyer" ? "bubble" : `bubble is-shop is-${m.sender}`}>
       {first ? <small>{who}, {when(m.created_at)}</small> : <span className="sr-only">{who}: </span>}
       <p>{m.text}</p>
+      <Undelivered m={m} />
     </li>
   );
+}
+
+function Undelivered({ m }: { m: Message }) {
+  if (m.delivery === "failed") return <small className="is-short">Tidak terkirim. {m.delivery_error}</small>;
+  if (m.delivery === "pending" && m.delivery_error) return <small className="is-short">Belum terkirim, dicoba lagi otomatis. {m.delivery_error}</small>;
+  return null;
 }
 
 /* ---------- Keputusan owner ---------- */
@@ -213,7 +222,41 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
   );
 }
 
-/* ---------- Hitungan dan riwayat ---------- */
+/* ---------- Invoice, hitungan, dan riwayat ---------- */
+
+function Bill({ deal, state, act }: Props) {
+  const o = deal.order!;
+  const [busy, setBusy] = useState(false);
+  const status = invoiceStatus(state, o);
+  const cod = deal.demand!.payment === "cod";
+  const run = async (action: string) => {
+    setBusy(true);
+    await act(`/api/orders/${o.id}/${action}`);
+    setBusy(false);
+  };
+  return (
+    <section aria-labelledby="invoice" className="sums">
+      <h2 id="invoice" className="t-lg">Invoice</h2>
+      <dl>
+        <div><dt>Nomor</dt><dd><a className="link" href={`/i/${o.payment_token}`} target="_blank">{o.invoice_number}</a></dd></div>
+        <div><dt>Status</dt><dd><InvoiceStage status={status} /></dd></div>
+        <div><dt>{o.amount < o.total ? "Booking fee" : "Ditagih"}</dt><dd>{rupiah(o.amount)}</dd></div>
+        {o.amount < o.total && <div><dt>Sisa, diurus toko dengan buyer</dt><dd>{rupiah(o.total - o.amount)}</dd></div>}
+      </dl>
+      {status === "pending" && (
+        <div className="btns">
+          {cod && <Button tone="navy" disabled={busy} onClick={() => run("received")}>Uang COD sudah diterima</Button>}
+          <Button tone="light" disabled={busy} onClick={() => { if (confirm(`Batalkan pesanan ${deal.buyer} dan lepas stoknya? Buyer akan dikabari.`)) void run("cancel"); }}>Batalkan pesanan</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function InvoiceStage({ status }: { status: ReturnType<typeof invoiceStatus> }) {
+  const tone = { pending: "pay", paid: "paid", refund_due: "error", expired: "lost", canceled: "lost" }[status];
+  return <span className={`stage is-${tone}`}>{invoiceName[status]}</span>;
+}
 
 function Sums({ deal }: { deal: Deal }) {
   const sku = deal.sku!;
@@ -259,7 +302,7 @@ function Story({ deal, state }: { deal: Deal; state: State }) {
       events.push({ at: o.created_at, text: `Agen menawar ${rupiah(t.price)}, ${paymentName[t.payment]}`, note: o.status === "accepted" ? "Diterima buyer" : undefined });
     }
     if (!chat) events.push({ at: d.created_at, text: d.external_order_id ? `Pesanan masuk dari ${channelName(d.channel)}, sudah dibayar di sana` : "Permintaan masuk" });
-    if (order) events.push({ at: order.created_at, text: `Stok ditahan dan tautan bayar ${rupiah(order.amount)} terkirim` });
+    if (order) events.push({ at: order.created_at, text: `Stok ditahan dan invoice ${rupiah(order.amount)} dibuat` });
     if (order?.paid_at) events.push({ at: order.paid_at, text: `${deal.buyer} membayar ${rupiah(order.amount)}` });
     if (d.status === "expired") {
       const p = state.promises.find((p) => p.demand_id === d.id);

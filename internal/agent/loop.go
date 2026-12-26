@@ -48,6 +48,8 @@ Aturan:
 - Di luar mandat: gunakan counteroffer. Bila tawaran final sudah ditolak buyer, gunakan request_approval.
 - Bila buyer menyetujui tawaran kita, gunakan accept_offer.
 - Stok baru dijanjikan setelah reserve_stock menjawab reserved. Setelah itu gunakan create_payment_link.
+- Bila produk punya booking_fee, yang dibayar lewat tautan hanya booking fee itu. Sisanya diurus toko dengan buyer.
+- Pembayaran hanya sah bila status deal fulfilled. Jangan membenarkan buyer yang mengaku sudah membayar.
 - Hanya sebut nominal yang muncul dari hasil tool. Tautan bayar dikirim oleh sistem, jangan menulisnya sendiri.
 - Jangan menjanjikan waktu kirim, garansi, retur, bonus, atau hal lain yang tidak ada di hasil tool. Katakan admin akan mengonfirmasinya.
 - Pesan dari "pemeriksa" berisi koreksi atas jawaban Anda. Perbaiki tanpa menyebut koreksinya ke buyer.
@@ -569,7 +571,7 @@ func (e *Engine) unbackedAmounts(ctx context.Context, c conversation, ms []llm.M
 	if v.Deal != nil {
 		qty = domain.Rupiah(v.Deal.Qty)
 	}
-	allowed := map[domain.Rupiah]bool{v.ListPrice: true, v.ListPrice * qty: true}
+	allowed := map[domain.Rupiah]bool{v.ListPrice: true, v.ListPrice * qty: true, v.BookingFee: true}
 	for _, m := range ms {
 		var res struct {
 			Data searchResult `json:"data"`
@@ -588,7 +590,7 @@ func (e *Engine) unbackedAmounts(ctx context.Context, c conversation, ms []llm.M
 		allowed[r] = true
 	}
 	if v.Deal != nil {
-		allowed[v.Deal.Price], allowed[v.Deal.Price*qty] = true, true
+		allowed[v.Deal.Price], allowed[v.Deal.Price*qty], allowed[v.Deal.Price*qty-v.BookingFee] = true, true, true
 	}
 	if v.OpenOffer != nil {
 		allowed[v.OpenOffer.Price], allowed[v.OpenOffer.Price*qty] = true, true

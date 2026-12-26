@@ -61,7 +61,8 @@ type dealView struct {
 	Description   string                 `json:"description,omitempty"`
 	Attributes    []catalog.Attribute    `json:"attributes,omitempty"`
 	ListPrice     domain.Rupiah          `json:"list_price,omitempty"`
-	Available     *int                   `json:"available,omitempty"` // kosong untuk jasa
+	BookingFee    domain.Rupiah          `json:"booking_fee,omitempty"` // yang ditagih dulu; sisanya diurus toko
+	Available     *int                   `json:"available,omitempty"`   // kosong untuk jasa
 	Payments      []domain.PaymentMethod `json:"payment_methods,omitempty"`
 	OtherProducts int                    `json:"other_products"` // produk lain yang juga dijual
 	Deal          *deal                  `json:"deal,omitempty"`
@@ -569,6 +570,13 @@ func (e *Engine) reserveForChat(ctx context.Context, c conversation, d *domain.D
 	return res, nil
 }
 
+type linkResult struct {
+	Amount domain.Rupiah        `json:"amount"` // yang ditagih sekarang; lebih kecil dari total bila booking fee
+	Total  domain.Rupiah        `json:"total"`
+	PayBy  domain.PaymentMethod `json:"pay_by"`
+	Sent   bool                 `json:"sent_to_buyer"`
+}
+
 func (e *Engine) linkForChat(ctx context.Context, d *domain.Demand) (any, error) {
 	promise, err := e.cfg.Deals.ActivePromise(ctx, d.ID)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -581,7 +589,7 @@ func (e *Engine) linkForChat(ctx context.Context, d *domain.Demand) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"amount": l.Order.Amount, "sent_to_buyer": true}, nil
+	return linkResult{l.Order.Amount, l.Order.Total, d.Payment, true}, nil
 }
 
 func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, err error) {
@@ -601,7 +609,7 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	if !s.Archived {
 		v.OtherProducts--
 	}
-	v.ProductID, v.Product, v.Kind, v.Description, v.Attributes, v.ListPrice = s.ID, s.Name, s.Kind, s.Description, s.Attributes, s.Mandate.ListPrice
+	v.ProductID, v.Product, v.Kind, v.Description, v.Attributes, v.ListPrice, v.BookingFee = s.ID, s.Name, s.Kind, s.Description, s.Attributes, s.Mandate.ListPrice, s.BookingFee
 	if v.Payments, err = e.cfg.Rates.Payments(ctx, c.Channel, s.Kind); err != nil {
 		return v, err
 	}
@@ -623,6 +631,12 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 		return v, err
 	}
 	v.Deal = &deal{d.Qty, d.Price, d.Payment, d.Status}
+	switch d.Status {
+	case "reserved":
+		v.Hint = "Pesanan sudah diamankan dan menunggu pembayaran. Bila buyer mengaku sudah membayar, jangan membenarkannya: sistem mengabari otomatis begitu uangnya masuk."
+	case "fulfilled":
+		v.Hint = "Pesanan ini sudah dibayar. Bila buyer ingin memesan lagi, panggil submit_offer."
+	}
 	orders, err := e.cfg.Deals.DemandOrders(ctx, d.ID)
 	if err != nil {
 		return v, err

@@ -6,29 +6,60 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/platform/database"
 )
 
 type Order struct {
 	ID        int64         `json:"id"`
 	PromiseID int64         `json:"promise_id"`
-	Amount    domain.Rupiah `json:"amount"`
-	Token     string        `json:"token"`
+	Number    string        `json:"invoice_number"`
+	Amount    domain.Rupiah `json:"amount"` // yang ditagih sekarang
+	Total     domain.Rupiah `json:"total"`  // nilai deal; lebih besar dari Amount bila memakai booking fee
+	Token     string        `json:"-"`      // siapa pun yang memegangnya bisa membuka invoice
 	Status    string        `json:"status"`
 }
+
+// codHold: pesanan COD baru dibayar saat barang tiba, jadi stoknya ditahan
+// selama pengiriman, bukan selama batas bayar transfer.
+const codHold = 14 * 24 * time.Hour
 
 // CreateOrder membuat order untuk janji aktif. Pemanggilan ulang
 // mengembalikan order yang sama.
 func (l *Ledger) CreateOrder(ctx context.Context, promiseID int64) (o Order, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO orders (store_id, promise_id, amount, payment_token, created_at)
-			SELECT store_id, id, qty * price, ?, ? FROM promises WHERE id = ? AND store_id = ? AND status = 'active'
-			ON CONFLICT (promise_id) DO UPDATE SET promise_id = excluded.promise_id`,
-			rand.Text(), l.now().UnixMilli(), promiseID, l.store)
-		if err := mustAffect(res, err); err != nil {
+		var sku int64
+		var total domain.Rupiah
+		var pay domain.PaymentMethod
+		err := database.One(ctx, tx, []any{&sku, &total, &pay},
+			`SELECT sku_id, qty * price, payment FROM promises WHERE id = ? AND store_id = ? AND status = 'active'`, promiseID, l.store)
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.ErrInvalidState
+		}
+		if err != nil {
 			return err
+		}
+		o, err = scanOrder(tx.QueryRowContext(ctx, orderSQL+`promise_id = ?`, l.store, promiseID))
+		if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		s, err := catalog.Load(ctx, tx, l.store, sku)
+		if err != nil {
+			return err
+		}
+		now := l.now()
+		number := "INV" + now.In(domain.WIB).Format("060102") + rand.Text()[:8]
+		if _, err := tx.ExecContext(ctx, `INSERT INTO orders (store_id, promise_id, invoice_number, amount, total, payment_token, created_at) VALUES (?,?,?,?,?,?,?)`,
+			l.store, promiseID, number, s.DueNow(total), total, rand.Text(), now.UnixMilli()); err != nil {
+			return err
+		}
+		if pay == domain.PaymentCOD {
+			if _, err := tx.ExecContext(ctx, `UPDATE promises SET expires_at = ? WHERE id = ? AND store_id = ?`, now.Add(codHold).UnixMilli(), promiseID, l.store); err != nil {
+				return err
+			}
 		}
 		o, err = scanOrder(tx.QueryRowContext(ctx, orderSQL+`promise_id = ?`, l.store, promiseID))
 		return err
@@ -115,10 +146,10 @@ func (l *Ledger) NewDemands(ctx context.Context) (ds []domain.Demand, err error)
 	return ds, err
 }
 
-const orderSQL = `SELECT id, promise_id, amount, payment_token, status FROM orders WHERE store_id = ? AND `
+const orderSQL = `SELECT id, promise_id, invoice_number, amount, total, payment_token, status FROM orders WHERE store_id = ? AND `
 
 func scanOrder(row *sql.Row) (o Order, err error) {
-	err = row.Scan(&o.ID, &o.PromiseID, &o.Amount, &o.Token, &o.Status)
+	err = row.Scan(&o.ID, &o.PromiseID, &o.Number, &o.Amount, &o.Total, &o.Token, &o.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrNotFound
 	}

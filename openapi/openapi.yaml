@@ -7,8 +7,9 @@ info:
     atau bentuk respons berbeda dari file ini.
 
     x-access: public (siapa saja), auth (membuka atau menutup sesi), owner (data
-    toko pemegang sesi), signed (HMAC di X-Signature), demo (simulator, butuh
-    sesi, tidak dipasang di production). Toko selalu diambil dari sesi.
+    toko pemegang sesi), signed (tanda tangan pengirim: X-Signature, DOKU, atau Meta), demo (simulator, butuh
+    sesi, tidak dipasang di production), token (buyer yang memegang tautan
+    invoice; token acak di alamatnya adalah kuncinya). Toko selalu diambil dari sesi.
 paths:
   /health:
     get:
@@ -386,6 +387,162 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /api/orders/{id}/received:
+    post:
+      operationId: receiveCod
+      summary: Catat uang COD yang sudah diterima toko
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/orders/{id}/cancel:
+    post:
+      operationId: cancelOrder
+      summary: Batalkan pesanan yang belum dibayar dan lepas stoknya
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /i/{token}:
+    get:
+      operationId: invoicePage
+      summary: Halaman invoice untuk buyer
+      x-access: public
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Halaman invoice
+          content: { text/html: { schema: { type: string } } }
+  /api/invoices/{token}:
+    get:
+      operationId: getInvoice
+      summary: Isi invoice
+      x-access: token
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Invoice
+          content: { application/json: { schema: { $ref: '#/components/schemas/Invoice' } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/invoices/{token}/pay:
+    post:
+      operationId: payInvoice
+      summary: Buka halaman bayar DOKU, atau langsung lunas bila simulasi
+      x-access: token
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Alamat halaman bayar
+          content: { application/json: { schema: { type: object, additionalProperties: false, required: [url], properties: { url: { type: string, description: Kosong bila pembayarannya simulasi } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/channels/{channel}/connect:
+    post:
+      operationId: connectChannel
+      summary: Sambungkan bot Telegram atau nomor WhatsApp
+      x-access: owner
+      parameters:
+        - { name: channel, in: path, required: true, schema: { type: string, enum: [telegram, whatsapp] } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ChannelConnect' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/channels/{channel}/disconnect:
+    post:
+      operationId: disconnectChannel
+      summary: Putuskan kanal dan hapus tokennya
+      x-access: owner
+      parameters:
+        - { name: channel, in: path, required: true, schema: { type: string, enum: [telegram, whatsapp] } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/webhooks/doku:
+    post:
+      operationId: dokuWebhook
+      summary: Notifikasi pembayaran DOKU
+      x-access: signed
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/webhooks/whatsapp/{key}:
+    get:
+      operationId: verifyWhatsapp
+      summary: Pemeriksaan alamat webhook oleh Meta
+      x-access: signed
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: hub.mode, in: query, schema: { type: string } }
+        - { name: hub.verify_token, in: query, schema: { type: string } }
+        - { name: hub.challenge, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Isi hub.challenge
+          content: { text/plain: { schema: { type: string } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: whatsappWebhook
+      summary: Pesan WhatsApp masuk, aman dikirim ulang
+      x-access: signed
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/webhooks/payment:
     post:
       operationId: paymentWebhook
@@ -448,6 +605,7 @@ paths:
         '200': { $ref: '#/components/responses/State' }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
@@ -536,13 +694,16 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [store_id, store_name, email, guest, simulated]
+      required: [store_id, store_name, email, guest, simulated, live, public_url, gateway]
       properties:
         store_id: { type: integer, format: int64 }
         store_name: { type: string }
         email: { type: string, description: Kosong untuk pengunjung demo }
         guest: { type: boolean }
-        simulated: { type: boolean, description: Kanal dan pembayarannya tiruan }
+        simulated: { type: boolean, description: Alat uji dan data contoh tersedia }
+        live: { type: boolean, description: Boleh menyambungkan kanal sungguhan }
+        public_url: { type: string, description: Alamat aplikasi yang bisa dibuka buyer }
+        gateway: { type: string, enum: [doku, ''], description: Kosong berarti pembayarannya simulasi }
     Login:
       type: object
       required: [email, password]
@@ -559,7 +720,7 @@ components:
     Sku:
       type: object
       additionalProperties: false
-      required: [id, code, name, kind, category, description, attributes, archived, photo_version, physical_stock, safety_stock, cogs, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval, available]
+      required: [id, code, name, kind, category, description, attributes, archived, photo_version, physical_stock, safety_stock, cogs, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval, booking_fee, available]
       properties:
         id: { type: integer, format: int64 }
         code: { type: string }
@@ -573,6 +734,7 @@ components:
         physical_stock: { type: integer }
         safety_stock: { type: integer }
         cogs: { $ref: '#/components/schemas/Rupiah' }
+        booking_fee: { type: integer, format: int64, description: 'Yang ditagih dulu untuk unit tunggal; 0 berarti bayar penuh' }
         list_price: { $ref: '#/components/schemas/Rupiah' }
         min_price: { $ref: '#/components/schemas/Rupiah' }
         min_contribution: { $ref: '#/components/schemas/Rupiah' }
@@ -657,12 +819,14 @@ components:
     Order:
       type: object
       additionalProperties: false
-      required: [id, promise_id, demand_id, amount, payment_token, status, payment_ref, created_at, paid_at]
+      required: [id, promise_id, demand_id, invoice_number, amount, total, payment_token, status, payment_ref, created_at, paid_at]
       properties:
         id: { type: integer, format: int64 }
         promise_id: { type: integer, format: int64 }
         demand_id: { type: integer, format: int64 }
-        amount: { $ref: '#/components/schemas/Rupiah' }
+        invoice_number: { type: string }
+        amount: { type: integer, format: int64, description: Yang ditagih sekarang }
+        total: { type: integer, format: int64, description: Nilai deal; lebih besar dari amount bila memakai booking fee }
         payment_token: { type: string }
         status: { type: string, enum: [pending, paid, refund_due] }
         payment_ref: { type: string, nullable: true }
@@ -681,19 +845,20 @@ components:
     Conversation:
       type: object
       additionalProperties: false
-      required: [id, sku_id, channel, buyer, plan, created_at, owner_handles]
+      required: [id, sku_id, channel, buyer, contact, plan, created_at, owner_handles]
       properties:
         id: { type: integer, format: int64 }
         sku_id: { type: integer, format: int64, nullable: true, description: 'null: buyer belum jelas ingin produk yang mana' }
         channel: { type: string }
         buyer: { type: string }
+        contact: { type: string, description: Alamat buyer di kanal sungguhan; kosong untuk simulasi }
         plan: { type: string, description: 'JSON [{stage,title,status}]' }
         created_at: { $ref: '#/components/schemas/Millis' }
         owner_handles: { type: boolean, description: 'Owner membalas sendiri, agen diam' }
     Message:
       type: object
       additionalProperties: false
-      required: [id, conversation_id, sender, text, order_id, created_at]
+      required: [id, conversation_id, sender, text, order_id, created_at, delivery, delivery_error]
       properties:
         id: { type: integer, format: int64 }
         conversation_id: { type: integer, format: int64 }
@@ -701,6 +866,8 @@ components:
         text: { type: string }
         order_id: { type: integer, format: int64, nullable: true }
         created_at: { $ref: '#/components/schemas/Millis' }
+        delivery: { type: string, enum: ['', pending, sent, failed], description: Kosong untuk chat simulasi dan pesan buyer }
+        delivery_error: { type: string }
     Task:
       type: object
       additionalProperties: false
@@ -770,7 +937,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, restock, costs, defaults]
+      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, accounts, restock, costs, defaults]
       properties:
         skus: { type: array, items: { $ref: '#/components/schemas/Sku' } }
         channels: { type: array, items: { $ref: '#/components/schemas/Channel' } }
@@ -784,9 +951,49 @@ components:
         tasks: { type: array, items: { $ref: '#/components/schemas/Task' } }
         runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
         traces: { type: array, items: { $ref: '#/components/schemas/Trace' } }
+        accounts: { type: array, items: { $ref: '#/components/schemas/ChannelAccount' } }
         restock: { $ref: '#/components/schemas/Restock' }
         costs: { type: array, items: { $ref: '#/components/schemas/ChannelCost' } }
         defaults: { $ref: '#/components/schemas/Defaults' }
+    ChannelAccount:
+      type: object
+      additionalProperties: false
+      required: [channel, name, error, connected_at, last_in_at, webhook_path, verify_token]
+      properties:
+        channel: { type: string, enum: [telegram, whatsapp] }
+        name: { type: string, description: Nama bot atau nomor yang dilihat buyer }
+        error: { type: string, description: Masalah terakhir; kosong bila normal }
+        connected_at: { $ref: '#/components/schemas/Millis' }
+        last_in_at: { type: integer, format: int64, description: '0: belum ada pesan masuk' }
+        webhook_path: { type: string, description: Dipasang owner di Meta; kosong untuk Telegram }
+        verify_token: { type: string }
+    ChannelConnect:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, description: Token bot Telegram atau access token WhatsApp }
+        phone_number_id: { type: string, description: Hanya WhatsApp }
+        app_secret: { type: string, description: Hanya WhatsApp }
+    Invoice:
+      type: object
+      additionalProperties: false
+      required: [invoice_number, store, buyer, product, qty, price, total, amount, payment, status, created_at, expires_at, paid_at, pay_with, sandbox]
+      properties:
+        invoice_number: { type: string }
+        store: { type: string }
+        buyer: { type: string }
+        product: { type: string }
+        qty: { type: integer }
+        price: { $ref: '#/components/schemas/Rupiah' }
+        total: { $ref: '#/components/schemas/Rupiah' }
+        amount: { type: integer, format: int64, description: Yang ditagih sekarang }
+        payment: { type: string, enum: [transfer, cod, channel] }
+        status: { type: string, enum: [pending, paid, refund_due, expired, canceled] }
+        created_at: { $ref: '#/components/schemas/Millis' }
+        expires_at: { $ref: '#/components/schemas/Millis' }
+        paid_at: { type: integer, format: int64, nullable: true }
+        pay_with: { type: string, enum: [doku, simulation, ''], description: Kosong bila tidak bisa dibayar di halaman ini }
+        sandbox: { type: boolean, description: Tidak ada uang sungguhan }
     NewDemand:
       type: object
       required: [channel, buyer, qty, price, payment]
@@ -824,6 +1031,7 @@ components:
         physical_stock: { type: integer }
         safety_stock: { type: integer }
         cogs: { $ref: '#/components/schemas/Rupiah' }
+        booking_fee: { type: integer, format: int64, description: 'Yang ditagih dulu untuk unit tunggal; 0 berarti bayar penuh' }
         list_price: { $ref: '#/components/schemas/Rupiah' }
         min_price: { $ref: '#/components/schemas/Rupiah' }
         min_contribution: { $ref: '#/components/schemas/Rupiah' }

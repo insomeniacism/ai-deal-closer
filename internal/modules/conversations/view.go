@@ -12,7 +12,8 @@ type ConversationView struct {
 	SKUID     *int64 `json:"sku_id"` // null: produknya belum jelas
 	Channel   string `json:"channel"`
 	Buyer     string `json:"buyer"`
-	Plan      string `json:"plan"` // JSON [{stage,title,status}]
+	Contact   string `json:"contact"` // alamat di kanal sungguhan; kosong untuk simulasi
+	Plan      string `json:"plan"`    // JSON [{stage,title,status}]
 	CreatedAt int64  `json:"created_at"`
 	// OwnerHandles: owner membalas sendiri, agen diam.
 	OwnerHandles bool `json:"owner_handles"`
@@ -25,6 +26,9 @@ type MessageView struct {
 	Text           string `json:"text"`
 	OrderID        *int64 `json:"order_id"`
 	CreatedAt      int64  `json:"created_at"`
+	// Delivery hanya terisi untuk kanal sungguhan: pending, sent, atau failed.
+	Delivery      string `json:"delivery"`
+	DeliveryError string `json:"delivery_error"`
 }
 
 type TaskView struct {
@@ -76,13 +80,15 @@ type Activity struct {
 
 func LoadActivity(ctx context.Context, q database.Querier, store domain.StoreID) (v Activity, err error) {
 	if v.Conversations, err = database.List(ctx, q, func(c *ConversationView) []any {
-		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Plan, &c.CreatedAt, &c.OwnerHandles}
-	}, `SELECT id, sku_id, channel, buyer, plan, created_at, owner_handles FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
+		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Contact, &c.Plan, &c.CreatedAt, &c.OwnerHandles}
+	}, `SELECT id, sku_id, channel, buyer, contact, plan, created_at, owner_handles FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Messages, err = database.List(ctx, q, func(m *MessageView) []any {
-		return []any{&m.ID, &m.ConversationID, &m.Sender, &m.Text, &m.OrderID, &m.CreatedAt}
-	}, `SELECT id, conversation_id, sender, text, order_id, created_at FROM messages WHERE store_id = ? ORDER BY id DESC LIMIT 500`, store); err != nil {
+		return []any{&m.ID, &m.ConversationID, &m.Sender, &m.Text, &m.OrderID, &m.CreatedAt, &m.Delivery, &m.DeliveryError}
+	}, `SELECT m.id, m.conversation_id, m.sender, m.text, m.order_id, m.created_at, CASE WHEN c.contact = '' OR m.sender = 'buyer' THEN ''
+		WHEN m.delivered_at > 0 THEN 'sent' WHEN m.delivery_attempts >= 6 THEN 'failed' ELSE 'pending' END, m.delivery_error
+		FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.store_id = ? ORDER BY m.id DESC LIMIT 500`, store); err != nil {
 		return v, err
 	}
 	if v.Tasks, err = database.List(ctx, q, func(t *TaskView) []any {

@@ -29,6 +29,8 @@ type Config struct {
 	Model   llm.Model
 	Notify  func(Trace)      // dipanggil untuk setiap jejak audit
 	Now     func() time.Time // boleh nil
+	// PublicURL adalah alamat aplikasi yang bisa dibuka buyer, tanpa garis miring di akhir.
+	PublicURL string
 }
 
 type Engine struct {
@@ -211,7 +213,8 @@ func (e *Engine) run(ctx context.Context) error {
 	return e.settle(ctx)
 }
 
-// settle melengkapi tautan bayar yang belum ada dan menyamakan stok kanal.
+// settle melengkapi tautan bayar yang belum ada, mengabarkan pembayaran ke
+// buyer, dan menyamakan stok kanal.
 // Aman diulang, jadi kegagalan kanal dicoba lagi pada Tick berikutnya.
 func (e *Engine) settle(ctx context.Context) error {
 	ids, err := e.cfg.Deals.PromisesWithoutOrder(ctx)
@@ -220,6 +223,18 @@ func (e *Engine) settle(ctx context.Context) error {
 	}
 	for _, id := range ids {
 		if _, err := call[PaymentLink](ctx, e, "create_payment_link", promiseArg{id}); err != nil {
+			return err
+		}
+	}
+	notices, err := e.cfg.Deals.Notices(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range notices {
+		if err := e.cfg.Chats.AddMessage(ctx, n.ConversationID, "system", noticeText(n)); err != nil {
+			return err
+		}
+		if err := e.cfg.Deals.SetNoticed(ctx, n.ID, n.State); err != nil {
 			return err
 		}
 	}
@@ -236,4 +251,20 @@ func (e *Engine) settle(ctx context.Context) error {
 		_, _ = call[SyncResult](ctx, e, "sync_channel_stock", skusArg{stale})
 	}
 	return nil
+}
+
+// noticeText adalah kabar invoice untuk buyer. Ditulis server, bukan model.
+func noticeText(n deals.Notice) string {
+	switch n.State {
+	case "paid":
+		if rest := n.Total - n.Amount; rest > 0 {
+			return fmt.Sprintf("Booking fee %s untuk invoice %s sudah kami terima. Unitnya kami simpan untuk Anda. Sisa %s dibayar sesuai kesepakatan dengan toko.", n.Amount, n.Number, rest)
+		}
+		return fmt.Sprintf("Pembayaran %s untuk invoice %s sudah kami terima. Terima kasih!", n.Amount, n.Number)
+	case "refund_due":
+		return fmt.Sprintf("Pembayaran %s untuk invoice %s masuk setelah stoknya dilepas. Toko akan menghubungi Anda untuk pengembalian dana.", n.Amount, n.Number)
+	case "canceled":
+		return fmt.Sprintf("Pesanan dengan invoice %s dibatalkan. Tautan bayarnya tidak berlaku lagi.", n.Number)
+	}
+	return fmt.Sprintf("Batas waktu bayar invoice %s sudah lewat, jadi stoknya kami lepas. Balas chat ini bila masih berminat.", n.Number)
 }

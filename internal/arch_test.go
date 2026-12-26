@@ -68,13 +68,14 @@ var allowed = map[string][]string{
 	"internal/domain":                nil,
 	"internal/platform":              {"internal/domain", "internal/platform"},
 	"internal/llm":                   nil,
+	"internal/doku":                  {"internal/domain"},
 	"internal/modules/catalog":       {"internal/domain", "internal/platform"},
 	"internal/modules/channels":      {"internal/domain", "internal/platform"},
 	"internal/modules/conversations": {"internal/domain", "internal/platform"},
 	"internal/modules/identity":      {"internal/domain", "internal/platform"},
 	"internal/modules/deals":         {"internal/domain", "internal/platform", "internal/modules/catalog"},
 	"internal/modules/reports": {"internal/domain", "internal/platform", "internal/modules/catalog",
-		"internal/modules/conversations", "internal/modules/deals"},
+		"internal/modules/channels", "internal/modules/conversations", "internal/modules/deals"},
 	"internal/agent": {"internal/domain", "internal/llm", "internal/modules"},
 	"internal/demo":  {"internal/domain", "internal/modules", "internal/platform"},
 	"internal/app":   {"internal", "web"},
@@ -86,6 +87,7 @@ var allowed = map[string][]string{
 var forbidden = map[string][]string{
 	"internal/domain": {"net/http", "database/sql", "modernc.org"},
 	"internal/agent":  {"net/http", "database/sql", "modernc.org"},
+	"internal/doku":   {"database/sql", "modernc.org"},
 	"internal/llm":    {"database/sql", "modernc.org"},
 }
 
@@ -117,7 +119,7 @@ func TestArahDependensi(t *testing.T) {
 var owners = map[string]string{
 	"skus": "catalog", "mandates": "catalog", "mandate_defaults": "catalog", "product_photos": "catalog", "channel_mappings": "catalog",
 	"demands": "deals", "cost_components": "deals", "allocations": "deals", "promises": "deals",
-	"channel_costs": "deals", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
+	"channel_costs": "deals", "channel_accounts": "channels", "channel_inbox": "channels", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",
 	"agent_tasks": "conversations", "audit_traces": "conversations",
 	"stores": "identity", "users": "identity", "store_members": "identity", "sessions": "identity",
@@ -151,8 +153,15 @@ func TestTabelHanyaDisentuhPemiliknya(t *testing.T) {
 // pekerja latar yang hanya mengambil daftar toko.
 var acrossStores = []string{
 	`SELECT store_id FROM orders WHERE payment_token = ?`,
+	`SELECT payment_token FROM orders WHERE invoice_number = ?`,
+	`UPDATE orders SET checked_at = ?1 WHERE status = 'pending'`,
 	`SELECT DISTINCT p.store_id FROM promises p`,
 	`SELECT DISTINCT store_id FROM approvals WHERE status = 'pending'`,
+	`SELECT DISTINCT store_id FROM channel_inbox`,
+	`SELECT DISTINCT m.store_id FROM conversations c`,
+	`SELECT store_id FROM channel_accounts WHERE channel = ? AND external_id = ?`,
+	`SELECT count(*) FROM channel_accounts WHERE webhook_key = ?`,
+	`SELECT store_id, channel, external_id, name, cursor, connected_at, secret FROM channel_accounts`,
 	`SELECT DISTINCT store_id FROM agent_runs WHERE status IN`,
 }
 

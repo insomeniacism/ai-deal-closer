@@ -14,13 +14,13 @@ type Form = Required<ProductInput>;
 
 const blank: Form = {
   name: "", code: "", kind: "goods", category: "", description: "", attributes: [], physical_stock: 0, safety_stock: 0,
-  cogs: 0, list_price: 0, min_price: 0, min_contribution: 0, hold_minutes: 120, cod_needs_approval: true,
+  cogs: 0, list_price: 0, min_price: 0, min_contribution: 0, booking_fee: 0, hold_minutes: 120, cod_needs_approval: true,
 };
 
 const formOf = (s: Sku): Form => ({
   name: s.name, code: s.code, kind: s.kind, category: s.category, description: s.description, attributes: s.attributes,
   physical_stock: s.physical_stock, safety_stock: s.safety_stock, cogs: s.cogs, list_price: s.list_price, min_price: s.min_price,
-  min_contribution: s.min_contribution, hold_minutes: Math.round(s.reservation_ttl_ms / 60_000), cod_needs_approval: s.cod_needs_approval,
+  min_contribution: s.min_contribution, booking_fee: s.booking_fee, hold_minutes: Math.round(s.reservation_ttl_ms / 60_000), cod_needs_approval: s.cod_needs_approval,
 });
 
 const bounds = ({ min_contribution, hold_minutes, cod_needs_approval }: State["defaults"]) => ({ min_contribution, hold_minutes, cod_needs_approval });
@@ -113,6 +113,7 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
                 <Field label="Stok cadangan" hint="Tidak pernah dijanjikan agen">{count("safety_stock", 0, 100_000)}</Field>
               </>
             )}
+            {f.kind === "single" && <Field label="Booking fee" hint="Ditagih lewat invoice. Sisanya Anda urus dengan buyer. Kosongkan bila dibayar penuh"><MoneyInput optional value={f.booking_fee} onChange={(booking_fee) => set({ booking_fee })} /></Field>}
             {f.kind === "single" && (
               <label className="check">
                 <input type="checkbox" checked={f.physical_stock > 0} disabled={held > 0} onChange={(e) => set({ physical_stock: e.target.checked ? 1 : 0 })} />

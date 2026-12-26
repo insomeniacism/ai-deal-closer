@@ -33,13 +33,16 @@ var Channels = []string{"whatsapp", "shopify", "shopee", "tokopedia"}
 
 // DirectChannel melaporkan apakah seller boleh bernegosiasi dan menagih
 // langsung di kanal ini. Marketplace dan Shopify memakai checkout kanalnya.
-func DirectChannel(name string) bool { return name == "whatsapp" }
+func DirectChannel(name string) bool { return name == "whatsapp" || name == "telegram" }
 
 // Rates adalah angka awal biaya tiap cara jual, sampai owner mengisi angkanya
 // sendiri di Pengaturan.
 var Rates = []deals.Rate{
 	{Channel: "whatsapp", Payment: domain.PaymentTransfer, Active: true, Packing: 8_000, ShippingSubsidy: 15_000, PaymentFee: TransferFee},
 	{Channel: "whatsapp", Payment: domain.PaymentCOD, Active: true, PaymentFee: 15_000, ShippingSubsidy: 25_000, Packing: 8_000,
+		ExpectedLoss: domain.ExpectedLoss(17, 300_000)},
+	{Channel: "telegram", Payment: domain.PaymentTransfer, Active: true, Packing: 8_000, ShippingSubsidy: 15_000, PaymentFee: TransferFee},
+	{Channel: "telegram", Payment: domain.PaymentCOD, Active: true, PaymentFee: 15_000, ShippingSubsidy: 25_000, Packing: 8_000,
 		ExpectedLoss: domain.ExpectedLoss(17, 300_000)},
 	{Channel: "shopify", Payment: domain.PaymentChannel, Active: true, PaymentFee: 12_000, ShippingSubsidy: 20_000, Packing: 8_000, Promo: 7_000},
 	{Channel: "shopee", Payment: domain.PaymentChannel, Active: true, ChannelFeeBPS: 800, Promo: 15_000, ShippingSubsidy: 13_000, Packing: 8_000},
@@ -89,7 +92,7 @@ func Wipe(ctx context.Context, tx *sql.Tx, store domain.StoreID) error {
 	if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
 		return err
 	}
-	for _, clear := range []func(context.Context, database.Querier, domain.StoreID) error{conversations.Clear, deals.Clear, catalog.Clear} {
+	for _, clear := range []func(context.Context, database.Querier, domain.StoreID) error{conversations.Clear, channels.Clear, deals.Clear, catalog.Clear} {
 		if err := clear(ctx, tx, store); err != nil {
 			return err
 		}
@@ -124,7 +127,7 @@ func Mappings(code string) (ms []catalog.Mapping) {
 // Simulators membuat kanal tiruan di memori. Hanya kanal langsung yang boleh
 // bernegosiasi dan menagih lewat tautan sendiri.
 func Simulators() (out []channels.Adapter) {
-	for _, n := range Channels {
+	for _, n := range append([]string{"telegram"}, Channels...) { // Telegram tidak punya katalog, jadi stoknya tidak disamakan
 		d := DirectChannel(n)
 		out = append(out, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}

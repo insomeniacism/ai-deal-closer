@@ -1,4 +1,4 @@
-import type { Approval, Conversation, Demand, Kind, Message, Offer, Order, Payment, Run, Sku, State } from "./api";
+import type { Approval, Conversation, Demand, Invoice, Kind, Message, Offer, Order, Payment, Run, Sku, State } from "./api";
 import { parse, paymentName, rupiah, when } from "./format";
 
 /** Tahap deal. */
@@ -58,12 +58,12 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
   const [stage, now, problem = false] = ((): [Stage, string, boolean?] => {
     if (order?.status === "refund_due") return ["lost", `Dibayar setelah stok dilepas. Kembalikan ${rupiah(order.amount)}`, true];
     switch (d?.status) {
-      case "fulfilled": return ["paid", `Sisa bersih ${rupiah(d.contribution * d.qty)}`];
+      case "fulfilled": return ["paid", order && order.amount < order.total ? `Booking fee ${rupiah(order.amount)} diterima` : `Sisa bersih ${rupiah(d.contribution * d.qty)}`];
       case "expired": return ["lost", "Tidak dibayar sampai batas waktu"];
-      case "released": return ["lost", promise ? "Stok dilepas" : "Buyer memilih produk lain"];
+      case "released": return ["lost", order ? "Pesanan dibatalkan" : promise ? "Stok dilepas" : "Buyer memilih produk lain"];
       case "rejected": return ["lost", `Anda menolak ${rupiah(d.price)}`];
       case "conflict": return ["lost", "Pesanan marketplace masuk saat stok habis", true];
-      case "reserved": return ["pay", promise ? `${sku?.kind === "service" ? "Harus dibayar sebelum" : "Stok ditahan sampai"} ${when(promise.expires_at)}` : "Tautan bayar terkirim"];
+      case "reserved": return ["pay", d.payment === "cod" ? "Dibayar ke kurir saat barang tiba" : promise ? `${sku?.kind === "service" ? "Harus dibayar sebelum" : "Stok ditahan sampai"} ${when(promise.expires_at)}` : "Tautan bayar terkirim"];
     }
     if (mine) return ["owner", last?.sender === "buyer" ? "Buyer menunggu balasan Anda" : "Anda yang membalas chat ini"];
     if (approval) {
@@ -95,7 +95,16 @@ export function chatDeals(deals: Deal[]) {
   return [...latest.values()].sort((a, b) => last(b) - last(a));
 }
 
+/** Status invoice seperti yang dilihat buyer. */
+export function invoiceStatus(state: State, o: Order): Invoice["status"] {
+  if (o.status !== "pending") return o.status;
+  const hold = state.promises.find((p) => p.id === o.promise_id)?.status;
+  return hold === "expired" ? "expired" : hold === "released" ? "canceled" : "pending";
+}
+
 export const valueOf = (d: Deal) => (d.demand ? d.demand.price * d.demand.qty : 0);
+/** Uang yang benar-benar masuk; untuk booking fee lebih kecil dari nilai dealnya. */
+export const paidOf = (d: Deal) => d.order?.amount ?? valueOf(d);
 export const sumOf = (ds: Deal[], f: (d: Deal) => number) => ds.reduce((n, d) => n + f(d), 0);
 export const countLabel = (ds: Deal[]) => `${ds.length} deal`;
 

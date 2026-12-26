@@ -95,6 +95,12 @@ func validStoreName(name string) (string, error) {
 	return name, nil
 }
 
+// StoreName adalah nama toko yang dilihat buyer.
+func (s *Service) StoreName(ctx context.Context, store domain.StoreID) (name string, err error) {
+	err = database.One(ctx, s.db, []any{&name}, `SELECT name FROM stores WHERE id = ?`, store)
+	return name, err
+}
+
 // RenameStore mengganti nama toko dan mengembalikan nama yang tersimpan.
 func (s *Service) RenameStore(ctx context.Context, store domain.StoreID, name string) (string, error) {
 	name, err := validStoreName(name)

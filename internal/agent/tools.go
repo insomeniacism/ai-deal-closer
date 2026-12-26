@@ -34,7 +34,7 @@ type approvalArg struct {
 
 type PaymentLink struct {
 	Order  deals.Order `json:"order"`
-	URL    string      `json:"url,omitempty"`
+	URL    string      `json:"-"`       // memuat token invoice, jadi tidak ikut jejak audit
 	PayVia string      `json:"pay_via"` // link, atau channel_checkout untuk marketplace
 }
 
@@ -125,11 +125,26 @@ func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLi
 	if l.URL == "" {
 		l.PayVia = "channel_checkout"
 	}
-	if convID != 0 && l.URL != "" {
-		// Tautan ditulis server, bukan model, dan hanya sekali per order.
-		err = e.cfg.Chats.SendLink(ctx, convID, o.ID, fmt.Sprintf("Stok sudah direservasi. Total %s, bayar di %s", o.Amount, l.URL))
+	if convID == 0 || l.URL == "" {
+		return l, nil
 	}
-	return l, err
+	inv, err := e.cfg.Deals.Invoice(ctx, o.Token)
+	if err != nil {
+		return l, err
+	}
+	// Tautan ditulis server, bukan model, dan hanya sekali per order.
+	return l, e.cfg.Chats.SendLink(ctx, convID, o.ID, linkText(inv, e.cfg.PublicURL+l.URL))
+}
+
+func linkText(v deals.Invoice, url string) string {
+	due := v.ExpiresAt.In(domain.WIB).Format("2/1/2006 15.04") + " WIB"
+	switch {
+	case v.Payment == domain.PaymentCOD:
+		return fmt.Sprintf("Invoice %s. Total %s, dibayar ke kurir saat barang tiba. Rinciannya di %s", v.Number, v.Total, url)
+	case v.Amount < v.Total:
+		return fmt.Sprintf("Invoice %s. Booking fee %s dari total %s. Bayar sebelum %s di %s", v.Number, v.Amount, v.Total, due, url)
+	}
+	return fmt.Sprintf("Invoice %s. Total %s. Bayar sebelum %s di %s", v.Number, v.Total, due, url)
 }
 
 // syncChannelStock menyamakan beberapa produk sekaligus, supaya impor CSV

@@ -108,7 +108,7 @@ func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
 	registered := map[string]string{}
 	for _, r := range start(t).srv.Routes() {
 		registered[r.Pattern()] = string(r.Access)
-		if !slices.Contains([]httpapi.Access{httpapi.Public, httpapi.Auth, httpapi.Owner, httpapi.Signed, httpapi.Demo}, r.Access) {
+		if !slices.Contains([]httpapi.Access{httpapi.Public, httpapi.Auth, httpapi.Owner, httpapi.Signed, httpapi.Token, httpapi.Demo}, r.Access) {
 			t.Errorf("%s tidak punya klasifikasi akses", r.Pattern())
 		}
 		if r.Access == httpapi.Public && r.Method != "GET" {
@@ -128,7 +128,8 @@ const productBody = `{"code":"KMJ-01","name":"Kemeja Flanel","physical_stock":3,
 // Setiap rute JSON harus pernah menjawab 200 sesuai skema.
 func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	t.Parallel()
-	c := start(t)
+	out := newOutside(t)
+	c := startWith(t, out.options())
 	c.get("/health")
 	c.post("/api/demo/reset", "", 200)
 	addOwner(t, c.srv)
@@ -147,7 +148,9 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.post("/api/products/import", `{"dry_run":true,"rows":[{"code":"A"}]}`, 200)
 	s := c.rush()
 	c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 200)
-	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
+	c.get("/api/invoices/" + orderOf(s, wa).Token)
+	c.post("/api/invoices/"+orderOf(s, wa).Token+"/pay", "", 200)
+	c.dokuPaid(orderOf(s, wa).Number, int64(orderOf(s, wa).Amount), 200)
 	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", orderOf(s, shopify).ID), "", 200)
 	c.clean()
 	order := fmt.Sprintf(`{"store_id":%d,"channel":"shopee","order_id":"S-1","external_sku":"shopee-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
@@ -157,9 +160,19 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":true}`, 200)
-	o := orderOf(s, "Ani")
+	c.post(fmt.Sprintf("/api/orders/%d/received", orderOf(s, "Ani").ID), "", 200)
+	c.post("/api/products/"+fmt.Sprint(s.SKUs[0].ID), `{"physical_stock":9}`, 200)
+	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Fani","qty":1,"price":510000,"payment":"transfer"}`, 200)
+	o := orderOf(s, "Fani")
 	paid := fmt.Sprintf(`{"token":%q,"ref":"TX-9","amount":%d}`, o.Token, o.Amount)
 	c.post("/api/webhooks/payment", paid, 200, "X-Signature", sign(paid))
+	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Dedi","qty":1,"price":510000,"payment":"transfer"}`, 200)
+	c.post("/pay/"+orderOf(s, "Dedi").Token, "", 200)
+	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Eka","qty":1,"price":510000,"payment":"transfer"}`, 200)
+	c.post(fmt.Sprintf("/api/orders/%d/cancel", orderOf(s, "Eka").ID), "", 200)
+	key := c.connectWhatsApp()
+	c.whatsapp(key, "wamid.1", "628111", "halo", 200)
+	c.post("/api/channels/whatsapp/disconnect", "", 200)
 	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"halo"}`, 200)
 	c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"halo lagi"}`, 200)
 	chat := fmt.Sprintf("/api/conversations/%d", s.Conversations[0].ID)
@@ -172,8 +185,9 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.post("/api/logout", "", 200)
 
 	for _, r := range c.srv.Routes() {
-		// Dashboard dan SSE bukan JSON; keduanya diuji terpisah.
-		if r.Path != "/" && r.Path != "/api/events" && !c.contract.seen[r.Pattern()] {
+		// Halaman, SSE, dan jawaban teks ke Meta bukan JSON; diuji terpisah.
+		plain := r.Path == "/" || r.Path == "/i/{token}" || r.Path == "/api/events" || r.Pattern() == "GET /api/webhooks/whatsapp/{key}"
+		if !plain && !c.contract.seen[r.Pattern()] {
 			t.Errorf("%s tidak diuji", r.Pattern())
 		}
 	}

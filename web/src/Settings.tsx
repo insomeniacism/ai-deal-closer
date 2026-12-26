@@ -22,11 +22,14 @@ export function Settings({ session, state, act, onSession, onLeave }: {
         <Store session={session} onSession={onSession} />
         <Limits key={JSON.stringify(state.defaults)} state={state} act={act} />
         {state.costs.length > 0 && <Costs key={JSON.stringify(state.costs)} state={state} act={act} />}
-        {session.simulated && (
-          <Section title="Kanal" text="WhatsApp, Shopify, Shopee, serta Tokopedia & TikTok Shop di sini masih tiruan, begitu juga pembayarannya.">
-            <span className="only-small"><Button tone="light" href="#/beli">Tes agen</Button></span>
-          </Section>
-        )}
+        <Section title="Kanal dan pembayaran" text={session.gateway
+          ? "Pembayaran lewat DOKU mode uji, jadi tidak ada uang sungguhan. Shopify, Shopee, serta Tokopedia & TikTok Shop masih simulasi."
+          : "Pembayaran masih simulasi, begitu juga Shopify, Shopee, serta Tokopedia & TikTok Shop."}>
+          <div className="btns">
+            <Button tone="light" href="#/kanal">{state.accounts.length ? "Atur kanal" : "Sambungkan Telegram atau WhatsApp"}</Button>
+            {session.simulated && <span className="only-small"><Button tone="light" href="#/beli">Tes agen</Button></span>}
+          </div>
+        </Section>
         {session.guest ? (
           <Section title="Data contoh" text="Mulai lagi dari delapan deal contoh. Perubahan Anda di toko demo ini hilang.">
             <Button tone="light" onClick={refill}>Kembalikan data contoh</Button>

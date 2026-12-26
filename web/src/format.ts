@@ -1,11 +1,15 @@
-import type { Payment, Trace } from "./api";
+import type { Invoice, Payment, Trace } from "./api";
 
 export const rupiah = (n: number) => `${n < 0 ? "-" : ""}Rp${Math.abs(n).toLocaleString("id-ID")}`;
 
 export const channelName = (c: string) =>
-  ({ whatsapp: "WhatsApp", shopify: "Shopify", shopee: "Shopee", tokopedia: "Tokopedia & TikTok Shop" })[c] ?? c;
+  ({ whatsapp: "WhatsApp", telegram: "Telegram", shopify: "Shopify", shopee: "Shopee", tokopedia: "Tokopedia & TikTok Shop" })[c] ?? c;
 
 export const paymentName: Record<Payment, string> = { transfer: "transfer", cod: "COD", channel: "checkout kanal" };
+
+export const invoiceName: Record<Invoice["status"], string> = {
+  pending: "Belum dibayar", paid: "Lunas", refund_due: "Kembalikan dana", expired: "Kedaluwarsa", canceled: "Dibatalkan",
+};
 
 export const costParts: ["channel_fee" | "payment_fee" | "shipping_subsidy" | "promo" | "packing" | "expected_loss", string][] = [
   ["channel_fee", "Biaya kanal"], ["payment_fee", "Biaya pembayaran"], ["shipping_subsidy", "Ongkir ditanggung toko"],
@@ -64,6 +68,10 @@ const tools: Record<string, string> = {
   chat_taken_over: "Chat diambil alih",
   chat_released: "Chat dikembalikan ke agen",
   owner_replied: "Owner membalas",
+  cod_received: "Uang COD diterima",
+  order_canceled: "Pesanan dibatalkan",
+  channel_connected: "Kanal disambungkan",
+  channel_disconnected: "Kanal diputus",
   deal_closed: "Owner mengunci kesepakatan",
 };
 

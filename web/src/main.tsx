@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { currentSession, type Session } from "./api";
 import { App } from "./App";
+import { InvoicePage } from "./InvoicePage";
 import { Login } from "./Login";
 import "./style.css";
 
@@ -33,4 +34,6 @@ function Root() {
   return session ? <App key={session.store_id} session={session} onSession={setSession} onExit={exit} /> : <Login onEnter={setSession} />;
 }
 
-createRoot(document.getElementById("root")!).render(<Root />);
+createRoot(document.getElementById("root")!).render(
+  location.pathname.startsWith("/i/") ? <InvoicePage token={location.pathname.slice(3)} /> : <Root />,
+);

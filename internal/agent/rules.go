@@ -28,6 +28,8 @@ var (
 	bankRe   = regexp.MustCompile(`(?i)\btransfer\b`)
 	// Buyer mungkin menanyakan produk lain, bukan sekadar menyebut kata yang sama.
 	switchRe = regexp.MustCompile(`(?i)\b(kalau|kalo|ganti|cari|jual|ada|lihat|yang|yg|mau|sepertinya)\b`)
+	thanksRe = regexp.MustCompile(`(?i)\b(terima ?kasih|makasih|mksh|thanks?|trims)\b`)
+	paidRe   = regexp.MustCompile(`(?i)\b(sudah|udah|dah|sdh)\b.*\b(bayar|dibayar|transfer|tf|lunas)\b`)
 	detailRe = regexp.MustCompile(`(?i)\b(detail|info|spesifikasi|spek|deskripsi|jelaskan|keterangan|kondisi\w*|seperti apa|tentang)\b`)
 )
 
@@ -70,9 +72,11 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		dealView
 		offerView
 		offerCheck
-		Decision string        `json:"decision"`
-		Status   string        `json:"status"`
-		Amount   domain.Rupiah `json:"amount"`
+		Decision string               `json:"decision"`
+		Status   string               `json:"status"`
+		Amount   domain.Rupiah        `json:"amount"`
+		Total    domain.Rupiah        `json:"total"`
+		PayBy    domain.PaymentMethod `json:"pay_by"`
 	}
 	// dealView dan offerView tidak punya nama field JSON yang sama.
 	if err := json.Unmarshal(res.Data, &d); err != nil {
@@ -81,6 +85,9 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	switch last.Name {
 	case "get_deal_context":
 		in := lastInbound(r.Messages)
+		if text := afterDeal(d.dealView, in); text != "" {
+			return say(text), nil
+		}
 		if in.From != "sistem" && (d.ProductID == 0 || d.OtherProducts > 0 && switchRe.MatchString(in.Text)) {
 			return use("search_products", map[string]any{"query": in.Text}), nil
 		}
@@ -126,9 +133,36 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		}
 		return say("Stoknya sedang dijanjikan ke buyer lain. Anda masuk daftar tunggu, dan tautan bayar dikirim otomatis begitu ada stok."), nil
 	case "create_payment_link":
+		switch {
+		case d.PayBy == domain.PaymentCOD:
+			return say(fmt.Sprintf("Siap, pesanannya sudah diamankan. Totalnya %s, dibayar ke kurir saat barang tiba.", d.Total)), nil
+		case d.Amount < d.Total:
+			return say(fmt.Sprintf("Siap, unitnya kami simpan untuk Kakak. Booking fee-nya %s, silakan bayar lewat tautan yang dikirim sistem. Sisa %s diurus dengan toko.", d.Amount, d.Total-d.Amount)), nil
+		}
 		return say(fmt.Sprintf("Siap, pesanannya sudah diamankan. Totalnya %s, silakan bayar lewat tautan yang dikirim sistem.", d.Amount)), nil
 	}
 	return llm.Message{}, fmt.Errorf("aturan untuk tool %q belum ada", last.Name)
+}
+
+// afterDeal menjawab pesan yang tidak mengubah deal: ucapan terima kasih, dan
+// buyer yang menunggu atau mengaku sudah membayar.
+func afterDeal(v dealView, in inbound) string {
+	if in.From != "buyer" || len(domain.ParseAmounts(in.Text)) > 0 {
+		return ""
+	}
+	held := v.Deal != nil && v.Deal.Status == "reserved"
+	short := len(strings.Fields(in.Text)) <= 6 && !strings.Contains(in.Text, "?")
+	switch {
+	case held && v.Deal.Payment == domain.PaymentCOD && short:
+		return "Pesanan Kakak sudah kami catat dan dibayar ke kurir saat barang tiba."
+	case held && paidRe.MatchString(in.Text):
+		return "Pembayarannya belum tercatat di sistem kami. Begitu masuk, kami kabari otomatis di chat ini."
+	case thanksRe.MatchString(in.Text) && short:
+		return "Sama-sama, Kak."
+	case held && short:
+		return "Pesanan Kakak sudah kami simpan. Silakan selesaikan pembayarannya lewat tautan yang tadi dikirim."
+	}
+	return ""
 }
 
 // afterSearch memilih produk bila sudah pasti, dan bertanya bila belum.

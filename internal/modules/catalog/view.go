@@ -23,6 +23,7 @@ type SKUView struct {
 	PhysicalStock    int           `json:"physical_stock"`
 	SafetyStock      int           `json:"safety_stock"`
 	COGS             domain.Rupiah `json:"cogs"`
+	BookingFee       domain.Rupiah `json:"booking_fee"`
 	ListPrice        domain.Rupiah `json:"list_price"`
 	MinPrice         domain.Rupiah `json:"min_price"`
 	MinContribution  domain.Rupiah `json:"min_contribution"`
@@ -44,8 +45,8 @@ func SKUViews(ctx context.Context, q database.Querier, store domain.StoreID) ([]
 		attrs string
 	}
 	rows, err := database.List(ctx, q, func(v *row) []any {
-		return []any{&v.ID, &v.Code, &v.Name, &v.Kind, &v.Category, &v.Description, &v.attrs, &v.Archived, &v.PhotoVersion, &v.PhysicalStock, &v.SafetyStock, &v.COGS, &v.ListPrice, &v.MinPrice, &v.MinContribution, &v.ReservationTTLMS, &v.CODNeedsApproval}
-	}, `SELECT s.id, s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, coalesce(p.updated_at, 0), s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
+		return []any{&v.ID, &v.Code, &v.Name, &v.Kind, &v.Category, &v.Description, &v.attrs, &v.Archived, &v.PhotoVersion, &v.PhysicalStock, &v.SafetyStock, &v.COGS, &v.BookingFee, &v.ListPrice, &v.MinPrice, &v.MinContribution, &v.ReservationTTLMS, &v.CODNeedsApproval}
+	}, `SELECT s.id, s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, coalesce(p.updated_at, 0), s.physical_stock, s.safety_stock, s.cogs, s.booking_fee, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
 		FROM skus s JOIN mandates m ON m.sku_id = s.id LEFT JOIN product_photos p ON p.sku_id = s.id WHERE s.store_id = ? ORDER BY s.id`, store)
 	out := make([]SKUView, len(rows))
 	for i, r := range rows {

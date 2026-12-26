@@ -6,8 +6,8 @@ import { rupiah, when } from "./format";
 import { Button } from "./ui/ui";
 
 /** Simulasi HP buyer. Yang tampil hanya yang memang dilihat buyer. */
-export function Buyer({ id, store, state, deals, act, refresh }: {
-  id: number; store: string; state: State; deals: Deal[]; act: Act; refresh: () => Promise<void>;
+export function Buyer({ id, gateway, store, state, deals, act, refresh }: {
+  id: number; gateway: string; store: string; state: State; deals: Deal[]; act: Act; refresh: () => Promise<void>;
 }) {
   const chat = state.conversations.find((c) => c.id === id);
   const deal = deals.find((d) => d.chat?.id === id);
@@ -48,7 +48,7 @@ export function Buyer({ id, store, state, deals, act, refresh }: {
     <main className="page buyer">
       <div className="buyer-text">
         <h1 className="t-xl">{chat ? `Anda sekarang ${chat.buyer}` : "Tes agen"}</h1>
-        <p>Tulis pesan sebagai buyer dan lihat cara agen menjawab, sebelum kanal sungguhan disambungkan. Yang Anda lakukan di sini masuk ke Deal dan Chat.</p>
+        <p>Tulis pesan sebagai buyer dan lihat cara agen menjawab, tanpa memakai kanal sungguhan. Yang Anda lakukan di sini masuk ke Deal dan Chat.</p>
         {deal?.approval && <p className="buyer-now">Agen berhenti di sini sampai owner memutuskan.</p>}
         <div className="btns">
           <Button tone={deal?.stage === "owner" ? "mint" : "light"} href={deal?.href ?? "#/"}>{deal ? "Lihat dari sisi toko" : "Kembali ke toko"}</Button>
@@ -73,7 +73,7 @@ export function Buyer({ id, store, state, deals, act, refresh }: {
               <div>{openers.map((o) => <button key={o} onClick={() => send(o)}>{o}</button>)}</div>
             </li>
           )}
-          {messages.map((m) => <Line key={m.id} m={m} state={state} act={act} />)}
+          {messages.map((m) => <Line key={m.id} m={m} state={state} act={act} gateway={gateway} />)}
           {echo && <li className="bubble is-me is-sending"><p>{sending}</p></li>}
           {typing && <li className="phone-note">Toko sedang mengetik…</li>}
         </ol>
@@ -103,24 +103,28 @@ function suggestions(skus: Sku[]) {
 /** Nominal seperti ditulis orang di chat: 430rb, 1,2 juta. */
 const short = (n: number) => n < 1e6 ? `${Math.round(n / 1000)}rb` : n < 1e9 ? `${(n / 1e6).toLocaleString("id-ID", { maximumFractionDigits: n < 1e8 ? 1 : 0 })} juta` : `${(n / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 2 })} miliar`;
 
-function Line({ m, state, act }: { m: Message; state: State; act: Act }) {
+function Line({ m, state, act, gateway }: { m: Message; state: State; act: Act; gateway: string }) {
   const [busy, setBusy] = useState(false);
   const bill = state.orders.find((o) => o.id === m.order_id);
   if (bill) {
     const until = state.promises.find((p) => p.id === bill.promise_id);
     const open = until?.status === "active";
+    const cod = state.demands.find((d) => d.id === bill.demand_id)?.payment === "cod";
+    const page = `/i/${bill.payment_token}`;
     return (
       <li className="bill">
-        <p>Tagihan <b className="t-lg">{rupiah(bill.amount)}</b></p>
+        <p>{bill.amount < bill.total ? "Booking fee" : "Tagihan"} <b className="t-lg">{rupiah(bill.amount)}</b></p>
         {bill.status === "paid" ? <p className="is-paid">Lunas, terima kasih</p>
           : bill.status === "refund_due" ? <p>Pembayaran terlambat. Uang akan dikembalikan.</p>
           : !open ? <p>Batas waktu bayar sudah lewat.</p>
+          : cod ? <p>Dibayar ke kurir saat barang tiba.</p>
           : (
             <>
               <p>Bayar sebelum {when(until.expires_at)}</p>
-              <Button tone="mint" disabled={busy} onClick={async () => { setBusy(true); await act(`/pay/${bill.payment_token}`); setBusy(false); }}>Bayar (simulasi)</Button>
+              {gateway ? <Button tone="mint" href={page}>Bayar di halaman invoice</Button> : <Button tone="mint" disabled={busy} onClick={async () => { setBusy(true); await act(`/pay/${bill.payment_token}`); setBusy(false); }}>Bayar (simulasi)</Button>}
             </>
           )}
+        <a className="link" href={page} target="_blank">Lihat invoice {bill.invoice_number}</a>
       </li>
     );
   }

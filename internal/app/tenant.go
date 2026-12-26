@@ -25,23 +25,26 @@ import (
 // tenant adalah satu toko yang sedang dipakai. Semua facade di dalamnya sudah
 // terikat ke toko itu, dan tiap toko punya agen, kanal, dan SSE sendiri.
 type tenant struct {
-	app      *App
-	store    domain.StoreID
-	ledger   *deals.Ledger
-	catalog  *catalog.Store
-	rates    deals.Rates
-	chats    *conversations.Store
-	engine   *agent.Engine
-	hub      httpapi.Hub
-	handlers map[string]http.HandlerFunc
-	used     atomic.Int64 // detik unix permintaan terakhir
-	briefing sync.Mutex
+	app       *App
+	store     domain.StoreID
+	ledger    *deals.Ledger
+	catalog   *catalog.Store
+	rates     deals.Rates
+	chats     *conversations.Store
+	engine    *agent.Engine
+	hub       httpapi.Hub
+	handlers  map[string]http.HandlerFunc
+	used      atomic.Int64 // detik unix permintaan terakhir
+	briefing  sync.Mutex
+	paying    sync.Mutex // membuat halaman bayar
+	sending   sync.Mutex // mengirim balasan ke kanal
+	answering sync.Map   // channels.Sender -> *sync.Mutex
 }
 
 func (a *App) newTenant(store domain.StoreID) *tenant {
 	t := &tenant{app: a, store: store, ledger: deals.New(a.db, store, a.now), catalog: catalog.New(a.db, store), rates: rates(a.db, store, a.env),
 		chats: conversations.New(a.db, store, a.now), handlers: map[string]http.HandlerFunc{}}
-	t.engine = newEngine(a.db, store, t.ledger, a.env, a.model, a.now, func(tr agent.Trace) { t.hub.Send(tr) })
+	t.engine = newEngine(a.db, store, t.ledger, a.env, a.model, a.publicURL, a.now, func(tr agent.Trace) { t.hub.Send(tr) })
 	for _, r := range t.routes() {
 		t.handlers[r.Pattern()] = r.Handler
 	}
@@ -89,7 +92,8 @@ func (t *tenant) routes() []httpapi.Route {
 		d,
 		catalog.HTTP{Catalog: t.catalog, Save: t.saveProduct, Import: t.importProducts, Archive: t.archiveProduct,
 			SavePhoto: t.savePhoto, SaveDefaults: t.saveDefaults},
-		conversations.HTTP{Start: t.startChat, Say: t.engine.Say, State: t.state, Handover: t.handover, Reply: t.reply},
+		conversations.HTTP{Start: t.startChat, Say: t.simulateSay, State: t.state, Handover: t.handover, Reply: t.reply},
+		channels.SettingsHTTP{Connect: t.connect, Disconnect: t.disconnect},
 		demo.HTTP{Restart: t.refillSample, State: t.state, Ledger: t.ledger, Pay: d.Pay, Direct: t.engine.DirectPayment},
 	} {
 		out = append(out, m.Routes()...)
@@ -230,7 +234,7 @@ func (a *App) deleteGuest(ctx context.Context, id domain.StoreID) error {
 	return wipe()
 }
 
-func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env, model llm.Model, now func() time.Time, notify func(agent.Trace)) *agent.Engine {
+func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env, model llm.Model, publicURL string, now func() time.Time, notify func(agent.Trace)) *agent.Engine {
 	// Production belum punya kanal resmi, jadi agen tidak bisa menghubungi siapa pun.
 	var chs []channels.Adapter
 	if env.Simulated() {
@@ -238,6 +242,6 @@ func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env
 	}
 	return agent.New(agent.Config{
 		Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store, now),
-		Rates: rates(db, store, env), Model: model, Notify: notify, Now: now,
+		Rates: rates(db, store, env), Model: model, Notify: notify, Now: now, PublicURL: publicURL,
 	}, chs...)
 }

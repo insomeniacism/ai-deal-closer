@@ -27,9 +27,10 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 │   │   ├── catalog/        # SKU, mandat, pemetaan kanal
 │   │   ├── deals/          # Permintaan, tawaran, approval, janji stok, order (ledger anti-oversell)
 │   │   ├── conversations/  # Chat, run agen, tugas sub-agent, jejak audit
-│   │   ├── channels/       # Kontrak ChannelAdapter, simulator, webhook pesanan
+│   │   ├── channels/       # Telegram, WhatsApp, simulator marketplace, webhook pesanan
 │   │   └── reports/        # Potret dashboard; tidak punya tabel
 │   ├── agent/              # Loop agen, tool, sub-agent; akses data hanya lewat ports.go
+│   ├── doku/               # Klien DOKU Checkout (sandbox)
 │   ├── llm/                # Klien provider dan failover
 │   ├── evals/              # Skenario perilaku agen
 │   ├── demo/               # Data dan endpoint simulasi, hanya dipasang app
@@ -70,15 +71,36 @@ Sesi disimpan di cookie `HttpOnly`, password memakai Argon2id. Semua tabel opera
 
 ### Alur aplikasi
 
-Menu samping (tab bawah di HP): Ringkasan, Deal per tahap, Chat, Produk, dan Pengaturan. Kerangkanya di `web/src/Shell.tsx`.
+Menu samping (tab bawah di HP): Ringkasan, Deal per tahap, Chat, Produk, Invoice, Kanal, dan Pengaturan. Di HP, Invoice dibuka dari Deal dan Kanal dari Pengaturan. Kerangkanya di `web/src/Shell.tsx`.
 
 1. **Produk dan batas:** owner menambah produk satu per satu atau mengimpor CSV, lalu mengisi modal, stok, harga terendah, dan sisa bersih minimal. Produk bisa berupa barang, unit tunggal (rumah, mobil), atau jasa.
 2. **Negosiasi:** buyer menawar di chat. Agen menghitung sisa bersih lalu menerima atau menawar balik di dalam batas.
 3. **Menunggu owner:** tawaran di luar batas berhenti di sini. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat dan mengunci deal sendiri.
-4. **Menunggu bayar:** stok ditahan dan tautan bayar terkirim. Bila lewat waktu, stok dilepas.
-5. **Terbayar:** stok fisik berkurang dan semua kanal disamakan.
+4. **Menunggu bayar:** stok ditahan dan tautan invoice (`/i/TOKEN`) terkirim ke chat. Unit tunggal bisa memakai booking fee. Pesanan COD dibayar ke kurir, lalu owner menandainya. Bila lewat waktu, stok dilepas dan buyer dikabari.
+5. **Terbayar:** buyer dikabari, stok fisik berkurang, dan semua kanal disamakan.
 
-Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Tes agen** meniru HP buyer karena kanal WhatsApp masih simulasi; di HP tautannya ada di Pengaturan.
+Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Tes agen** meniru HP buyer tanpa kanal sungguhan; di HP tautannya ada di Pengaturan.
+
+### Menyambungkan layanan sungguhan
+
+Salin `.env.example` ke `.env`, isi yang dipakai, lalu jalankan ulang server. Semuanya boleh dikerjakan terpisah dan dalam urutan apa pun; yang kosong tetap simulasi. Jangan pernah memasukkan kunci ke git atau chat.
+
+**1. AI.** Buat kunci gratis di [build.nvidia.com](https://build.nvidia.com) (`NVIDIA_API_KEY`), dan satu cadangan di [openrouter.ai](https://openrouter.ai) (`OPENROUTER_API_KEY`). Bila semua gagal, agen memakai aturan tetap. Uji dengan `go run ./cmd/eval`.
+
+**2. Telegram.** Tidak butuh alamat publik.
+1. Isi `SECRET_KEY` dengan hasil `openssl rand -hex 32`.
+2. Kirim `/newbot` ke [@BotFather](https://t.me/BotFather) dan salin tokennya.
+3. Masuk dengan akun owner, buka **Kanal**, tempel tokennya. Satu bot hanya boleh dipakai satu server yang sedang jalan.
+
+**3. DOKU sandbox.** Daftar di [sandbox.doku.com](https://sandbox.doku.com/bo/sandbox-registration), lalu isi `DOKU_CLIENT_ID` dan `DOKU_SECRET_KEY`. Hanya sandbox yang dipakai, jadi tidak ada uang sungguhan. Status pembayaran ditanyakan berkala ke DOKU, sehingga tetap jalan tanpa alamat publik; notifikasi DOKU dipakai bila `PUBLIC_URL` https.
+
+**4. WhatsApp.** Butuh alamat https, karena Meta mengirim pesan ke server ini.
+1. Buat aplikasi di [Meta for Developers](https://developers.facebook.com/apps), tambahkan WhatsApp, dan daftarkan nomor penerima uji di API Setup.
+2. Jalankan `scripts/publik.sh` (butuh `cloudflared`). Selama jalan, aplikasi bisa dibuka siapa pun yang tahu alamatnya.
+3. Buka alamat yang tercetak, masuk, lalu di **Kanal** isi phone number ID, access token, dan app secret.
+4. Tempel Callback URL dan verify token dari halaman itu ke Meta (WhatsApp, Configuration), lalu subscribe `messages`.
+
+Token sementara dari API Setup berlaku beberapa jam; untuk lebih lama pakai token system user. Alamat dari `scripts/publik.sh` berganti setiap dijalankan, jadi Callback URL harus ikut diganti. Setelah di-deploy, isi `PUBLIC_URL` dengan alamat tetapnya. WhatsApp hanya menerima balasan biasa dalam 24 jam sejak pesan terakhir buyer.
 
 Cek health endpoint:
 
@@ -86,12 +108,12 @@ Cek health endpoint:
 curl http://localhost:8080/health
 ```
 
-Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PAYMENT_WEBHOOK_SECRET` (wajib bila memakai webhook eksternal), dan `APP_ENV`:
+Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PUBLIC_URL` (`http://localhost:PORT`), `PAYMENT_WEBHOOK_SECRET` (wajib bila memakai webhook eksternal), dan `APP_ENV`:
 
 | `APP_ENV` | Perilaku |
 |---|---|
 | `development` (bawaan), `demo` | Data demo, kanal simulator, dan pembayaran sandbox aktif |
-| `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: belum ada kanal resmi |
+| `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: biaya per kanal dan adapternya baru dipasang di mode demo |
 
 Nilai lain membuat server menolak jalan. Isi `TRUST_PROXY=true` bila server di belakang reverse proxy, supaya batas percobaan login dihitung per alamat pengunjung.
 
@@ -102,7 +124,7 @@ curl -c sesi.txt -X POST http://localhost:8080/api/demo/session
 curl -b sesi.txt http://localhost:8080/api/state
 ```
 
-Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
+Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
 
 | Endpoint | Fungsi |
 |---|---|
@@ -125,12 +147,18 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`
 | `POST /api/conversations/{id}/takeover`, `/release` | Owner mengambil alih chat / mengembalikannya ke agen |
 | `POST /api/conversations/{id}/replies` | Balasan owner di chat yang diambil alih: `text` |
 | `POST /api/conversations/{id}/deal` | Owner mengunci kesepakatan dan mengirim tautan bayar |
+| `GET /i/{token}`, `GET /api/invoices/{token}` | Halaman invoice buyer dan isinya |
+| `POST /api/invoices/{token}/pay` | Buka halaman bayar DOKU; tanpa DOKU langsung lunas (simulasi) |
+| `POST /api/orders/{id}/received`, `/cancel` | Uang COD diterima / batalkan pesanan yang belum dibayar |
+| `POST /api/channels/{channel}/connect`, `/disconnect` | Sambungkan atau putuskan `telegram` dan `whatsapp` |
+| `GET`, `POST /api/webhooks/whatsapp/{key}` | Webhook Meta, dibuktikan dengan `X-Hub-Signature-256` |
+| `POST /api/webhooks/doku` | Notifikasi DOKU, dibuktikan dengan `Signature` |
 | `POST /pay/{token}` | Simulasi pembayaran lewat tautan sendiri (WhatsApp/toko sendiri) |
 | `POST /api/simulator/orders/{id}/pay` | Simulasi pembayaran di checkout marketplace |
 | `POST /api/webhooks/orders` | Pesanan final marketplace (bertanda tangan): `store_id`, `channel`, `order_id`, `external_sku`, `buyer`, `qty`, `price` |
 | `POST /api/webhooks/payment` | Webhook: `token`, `ref`, `amount`; header `X-Signature` = hex HMAC-SHA256 body |
 
-Semua kanal adalah simulator.
+Telegram dan WhatsApp tersambung sungguhan bila diisi. Shopify, Shopee, serta Tokopedia & TikTok Shop adalah simulator.
 
 ### Agen
 

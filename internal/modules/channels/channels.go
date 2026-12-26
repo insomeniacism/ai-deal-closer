@@ -61,7 +61,7 @@ func (s *Simulator) CreateCheckout(ctx context.Context, token string) (string, e
 	if !s.policy.DirectPayment {
 		return "", s.HealthCheck(ctx)
 	}
-	return "/pay/" + token, s.HealthCheck(ctx)
+	return "/i/" + token, s.HealthCheck(ctx)
 }
 
 func (s *Simulator) HealthCheck(context.Context) error {

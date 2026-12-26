@@ -45,11 +45,21 @@ type row struct {
 	Sender        string `json:"sender"`
 	OwnerHandles  bool   `json:"owner_handles"`
 	Price         int64  `json:"price"`
+	Number        string `json:"invoice_number"`
+	Total         int64  `json:"total"`
+	Contact       string `json:"contact"`
+	Delivery      string `json:"delivery"`
+	DeliveryError string `json:"delivery_error"`
+	Channel       string `json:"channel"`
+	Error         string `json:"error"`
+	WebhookPath   string `json:"webhook_path"`
+	VerifyToken   string `json:"verify_token"`
+	ConvID        int64  `json:"conversation_id"`
 }
 
 type snapshot struct {
 	SKUs, Demands, Promises, Approvals, Orders, Channels, Traces []row
-	Conversations, Messages, Runs, Tasks                         []row
+	Conversations, Messages, Runs, Tasks, Accounts               []row
 	StoreID                                                      int64 `json:"store_id"`
 	Restock                                                      struct{ Qty int }
 }
@@ -64,15 +74,18 @@ type client struct {
 	store    int64
 }
 
-func start(t *testing.T) *client {
+func start(t *testing.T) *client { return startWith(t, Options{}) }
+
+func startWith(t *testing.T, o Options) *client {
 	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	c := &client{t: t, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
-	c.srv, err = New(Options{DB: db, Env: config.Demo, WebhookSecret: []byte("rahasia"), Model: agent.Rules{},
-		Now: func() time.Time { return c.now }})
+	o.DB, o.Env, o.WebhookSecret, o.Model = db, config.Demo, []byte("rahasia"), agent.Rules{}
+	o.Now = func() time.Time { return c.now }
+	c.srv, err = New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +394,7 @@ func TestChatSampaiLunas(t *testing.T) {
 	o := orderOf(s, "Budi")
 	links := 0
 	for _, m := range s.Messages {
-		if strings.Contains(m.Text, "/pay/"+o.Token) {
+		if strings.Contains(m.Text, "/i/"+o.Token) {
 			links++
 		}
 	}
