@@ -111,24 +111,42 @@ func (e *Engine) Say(ctx context.Context, convID int64, text string) error {
 	if c.OwnerHandles {
 		return e.cfg.Chats.AddMessage(ctx, convID, "buyer", text)
 	}
-	return e.startRun(ctx, convID, "buyer", text)
+	return e.startRun(ctx, convID, text, "")
 }
 
-func (e *Engine) startRun(ctx context.Context, convID int64, sender, text string) error {
+// errAnswered: pesan terakhir di chat bukan dari buyer, jadi tidak ada yang dijawab.
+var errAnswered = errors.New("tidak ada pesan yang menunggu jawaban")
+
+// AnswerPending menjawab pesan buyer yang tertinggal saat chat kembali ke agen.
+func (e *Engine) AnswerPending(ctx context.Context, convID int64) error {
+	if err := e.startRun(ctx, convID, "", ""); !errors.Is(err, errAnswered) {
+		return err
+	}
+	return nil
+}
+
+// startRun memulai giliran agen. said adalah pesan baru buyer; note adalah
+// petunjuk server yang hanya dibaca agen dan tidak pernah masuk ke chat.
+func (e *Engine) startRun(ctx context.Context, convID int64, said, note string) error {
 	l := e.lockFor(convID)
 	l.Lock()
 	defer l.Unlock()
-	return e.startRunLocked(ctx, convID, sender, text)
+	return e.startRunLocked(ctx, convID, said, note)
 }
 
-func (e *Engine) startRunLocked(ctx context.Context, convID int64, sender, text string) error {
+func (e *Engine) startRunLocked(ctx context.Context, convID int64, said, note string) error {
 	c, err := e.cfg.Chats.Load(ctx, convID)
 	if err != nil {
 		return err
 	}
 	r := &run{convID: convID, status: "running"}
-	r.id, err = e.cfg.Chats.StartRun(ctx, convID, sender, text, e.model.Name(), func(ms []conversations.Message) (string, error) {
+	r.id, err = e.cfg.Chats.StartRun(ctx, convID, said, e.model.Name(), func(ms []conversations.Message) (string, error) {
 		r.transcript = history(ms)
+		if note != "" {
+			r.transcript = append(r.transcript, wrap("sistem", note))
+		} else if len(ms) == 0 || ms[len(ms)-1].Sender != "buyer" {
+			return "", errAnswered
+		}
 		b, err := json.Marshal(r.transcript)
 		return string(b), err
 	})
@@ -423,7 +441,7 @@ func (e *Engine) ResumeApproval(ctx context.Context, approvalID int64) error {
 		case a.Status == "approved":
 			text = "Owner menyetujui syarat yang diminta buyer. Lanjutkan reservasi."
 		}
-		return e.startRunLocked(ctx, convID, "system", text)
+		return e.startRunLocked(ctx, convID, "", text)
 	}
 	if err != nil {
 		return err

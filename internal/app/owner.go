@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 
 	"ai-deal-closer/internal/domain"
@@ -20,18 +21,31 @@ func (t *tenant) saveDefaults(r *http.Request, d catalog.Defaults) (any, error) 
 }
 
 // handover memindahkan chat ke owner atau kembali ke agen. Approval yang masih
-// menunggu ditutup, karena owner memilih bicara langsung dengan buyer.
+// menunggu ditutup selama owner bicara langsung dengan buyer, lalu dibuka lagi
+// bila chatnya dikembalikan tanpa kesepakatan baru.
 func (t *tenant) handover(r *http.Request, convID int64, owner bool) (any, error) {
 	action := "chat_released"
 	if owner {
 		action = "chat_taken_over"
 	}
-	return t.act(r, "owner", action, map[string]any{"conversation_id": convID}, func(ctx context.Context) (any, error) {
-		if err := t.chats.SetOwnerHandles(ctx, convID, owner); err != nil || !owner {
+	state, err := t.act(r, "owner", action, map[string]any{"conversation_id": convID}, func(ctx context.Context) (any, error) {
+		if err := t.chats.SetOwnerHandles(ctx, convID, owner); err != nil {
 			return nil, err
 		}
-		return nil, t.ledger.DropApprovals(ctx, convID, "Chat diambil alih owner")
+		if owner {
+			return nil, t.ledger.PauseApprovals(ctx, convID)
+		}
+		return nil, t.ledger.ReopenApprovals(ctx, convID)
 	})
+	if err != nil || owner {
+		return state, err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if err := t.engine.AnswerPending(ctx, convID); err != nil {
+		// Chatnya sudah kembali ke agen; pesan buyer berikutnya tetap dijawab.
+		log.Printf("menjawab pesan tertinggal di chat %d: %v", convID, err)
+	}
+	return t.state(ctx)
 }
 
 func (t *tenant) reply(r *http.Request, convID int64, text string) (any, error) {

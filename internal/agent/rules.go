@@ -22,6 +22,7 @@ func (Rules) Name() string { return "aturan-tetap" }
 
 var (
 	acceptRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|ok|sip|boleh|jadi|mau|ya|iya)\b`)
+	askRe    = regexp.MustCompile(`(?i)\b(apa|apakah|berapa|kapan|mana|dimana|gimana|bagaimana|kenapa|siapa)\b`)
 	refuseRe = regexp.MustCompile(`(?i)\b(tidak|nggak|enggak|gak|ga|belum|jangan|batal)\b`)
 	qtyRe    = regexp.MustCompile(`(?i)\b(\d{1,3})\s*(pcs|unit|pasang|buah)\b`)
 	codRe    = regexp.MustCompile(`(?i)\bcod\b`)
@@ -310,7 +311,7 @@ func decide(v dealView, in inbound) llm.Message {
 	case bankRe.MatchString(in.Text) && v.OpenOffer == nil:
 		pay, changed = domain.PaymentTransfer, true
 	}
-	agrees := acceptRe.MatchString(in.Text) && !refuseRe.MatchString(in.Text) && !strings.Contains(in.Text, "?")
+	agrees := acceptRe.MatchString(in.Text) && !refuseRe.MatchString(in.Text) && !askRe.MatchString(in.Text) && !strings.Contains(in.Text, "?")
 	switch {
 	case changed:
 		return use("submit_offer", map[string]any{"qty": qty, "price": price, "payment": pay})

@@ -9,6 +9,7 @@ import (
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/catalog"
+	"ai-deal-closer/internal/platform/database"
 )
 
 // Tindakan di berkas ini hanya untuk owner. Agen tidak punya jalan ke sini
@@ -64,9 +65,12 @@ func (l *Ledger) CounterApproval(ctx context.Context, approvalID int64, price do
 	return o, err
 }
 
-// DropApprovals menutup approval yang menunggu di satu chat, karena owner
+// takenOver menandai approval yang ditutup karena owner mengambil alih chatnya.
+const takenOver = "Chat diambil alih owner"
+
+// PauseApprovals menutup approval yang menunggu di satu chat, karena owner
 // memilih menanganinya sendiri.
-func (l *Ledger) DropApprovals(ctx context.Context, convID int64, note string) error {
+func (l *Ledger) PauseApprovals(ctx context.Context, convID int64) error {
 	return l.tx(ctx, func(tx *sql.Tx) error {
 		ds, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND d.status = 'needs_approval'`, convID)
 		if err != nil {
@@ -74,7 +78,7 @@ func (l *Ledger) DropApprovals(ctx context.Context, convID int64, note string) e
 		}
 		for _, d := range ds {
 			if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'superseded', note = ?, decided_at = ?
-				WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, note, l.now().UnixMilli(), d.ID, l.store); err != nil {
+				WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, takenOver, l.now().UnixMilli(), d.ID, l.store); err != nil {
 				return err
 			}
 			if err := l.setStatus(ctx, tx, d.ID, "new"); err != nil {
@@ -131,4 +135,27 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 		return err
 	})
 	return p, err
+}
+
+// ReopenApprovals membuka lagi approval yang ditutup PauseApprovals, selama
+// syarat yang diminta buyer masih sama dan belum ada kesepakatan.
+func (l *Ledger) ReopenApprovals(ctx context.Context, convID int64) error {
+	return l.tx(ctx, func(tx *sql.Tx) error {
+		ids, err := database.List(ctx, tx, database.Scalar[int64], `UPDATE approvals SET status = 'pending', note = '', decided_at = NULL
+			WHERE status = 'superseded' AND note = ? AND id IN (
+				SELECT (SELECT max(id) FROM approvals WHERE demand_id = d.id) FROM demands d
+				WHERE d.store_id = ? AND d.conversation_id = ? AND d.status = 'new')
+			AND EXISTS (SELECT 1 FROM demands d WHERE d.id = demand_id
+				AND d.qty = approvals.qty AND d.price = approvals.price AND d.payment = approvals.payment)
+			RETURNING demand_id`, takenOver, l.store, convID)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := l.setStatus(ctx, tx, id, "needs_approval"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

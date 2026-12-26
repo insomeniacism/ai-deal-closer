@@ -82,18 +82,20 @@ func (s *Store) SetProduct(ctx context.Context, convID, skuID int64) error {
 	return err
 }
 
-// StartRun menyimpan pesan masuk, menggantikan run lama yang belum selesai, dan
+// StartRun menyimpan pesan baru buyer bila ada, menggantikan run lama yang belum selesai, dan
 // membuat run baru. transcript menyusun isi awal run dari riwayat chat.
-func (s *Store) StartRun(ctx context.Context, convID int64, sender, text, model string, transcript func([]Message) (string, error)) (id int64, err error) {
+func (s *Store) StartRun(ctx context.Context, convID int64, said, model string, transcript func([]Message) (string, error)) (id int64, err error) {
 	err = database.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		t := s.now()
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_runs SET status = 'superseded', updated_at = ?
 			WHERE conversation_id = ? AND store_id = ? AND status IN ('running', 'waiting_approval')`, t, convID, s.id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
-			s.id, convID, sender, text, t); err != nil {
-			return err
+		if said != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,'buyer',?,?)`,
+				s.id, convID, said, t); err != nil {
+				return err
+			}
 		}
 		history, err := database.List(ctx, tx, func(m *Message) []any { return []any{&m.Sender, &m.Text} },
 			`SELECT sender, text FROM (SELECT id, sender, text FROM messages
