@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import type { Act } from "./App";
-import type { Message, Sku, State } from "./api";
+import type { Message, State } from "./api";
 import type { Deal } from "./deals";
 import { rupiah, when } from "./format";
 import { Button } from "./ui/ui";
 
 /** Simulasi HP buyer. Yang tampil hanya yang memang dilihat buyer. */
-export function Buyer({ id, store, state, sku, deals, act, refresh }: {
-  id: number; store: string; state: State; sku: Sku; deals: Deal[]; act: Act; refresh: () => Promise<void>;
+export function Buyer({ id, store, state, deals, act, refresh }: {
+  id: number; store: string; state: State; deals: Deal[]; act: Act; refresh: () => Promise<void>;
 }) {
   const chat = state.conversations.find((c) => c.id === id);
   const deal = deals.find((d) => d.chat?.id === id);
+  const selling = state.skus.filter((s) => !s.archived);
+  const [choice, setChoice] = useState(() => selling.find((s) => s.available > 0)?.id ?? selling[0]?.id);
+  const sku = state.skus.find((s) => s.id === (chat?.sku_id ?? choice)) ?? state.skus[0]!;
   const [buyer, setBuyer] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState("");
   const log = useRef<HTMLOListElement>(null);
-  const openers = ["Masih ada?", `Bisa ${Math.round((sku.list_price * 0.86) / 1000)}rb? Bayar transfer`, "Mau 1, COD ya"];
+  const openers = ["Masih ada?", `Bisa ${short(sku.list_price * 0.86)}? Bayar transfer`, ...(sku.kind === "goods" ? ["Mau 1, COD ya"] : [])];
   const messages = chat ? state.messages.filter((m) => m.conversation_id === id).reverse() : [];
   const typing = !chat?.owner_handles && (sending !== "" || deal?.run?.status === "running");
   // Pesan yang baru dikirim tampil dulu sampai server mengembalikannya.
@@ -30,12 +33,12 @@ export function Buyer({ id, store, state, sku, deals, act, refresh }: {
     const name = buyer.trim() || "Buyer baru";
     const known = new Set(state.conversations.map((c) => c.id));
     const early = setTimeout(() => void refresh(), 300);
-    let ok: boolean;
+    let ok: unknown;
     if (chat) ok = await act(`/api/conversations/${id}/messages`, { text: body });
     else {
-      ok = await act("/api/conversations", { channel: "whatsapp", buyer: name, text: body });
-      const fresh = ok && await fetch("/api/state").then((r) => r.json() as Promise<State>, () => null);
-      const made = fresh && fresh.conversations.find((c) => !known.has(c.id));
+      const started = await act("/api/conversations", { sku_id: sku.id, channel: "whatsapp", buyer: name, text: body });
+      ok = started;
+      const made = started?.conversations.find((c) => !known.has(c.id));
       if (made) location.hash = `#/beli/${made.id}`;
     }
     clearTimeout(early);
@@ -46,8 +49,8 @@ export function Buyer({ id, store, state, sku, deals, act, refresh }: {
   return (
     <main className="page buyer">
       <div className="buyer-text">
-        <h1 className="t-xl">{chat ? `Anda sekarang ${chat.buyer}` : "Tawar sebagai buyer"}</h1>
-        <p>Layar HP ini meniru WhatsApp buyer. Agen menjawab dengan aturan yang sama seperti di toko sungguhan.</p>
+        <h1 className="t-xl">{chat ? `Anda sekarang ${chat.buyer}` : "Tes agen"}</h1>
+        <p>Tulis pesan sebagai buyer dan lihat cara agen menjawab, sebelum kanal sungguhan disambungkan. Yang Anda lakukan di sini masuk ke Deal dan Chat.</p>
         {deal?.approval && <p className="buyer-now">Agen berhenti di sini sampai owner memutuskan.</p>}
         <div className="btns">
           <Button tone={deal?.stage === "owner" ? "mint" : "light"} href={deal?.href ?? "#/"}>{deal ? "Lihat dari sisi toko" : "Kembali ke toko"}</Button>
@@ -67,6 +70,11 @@ export function Buyer({ id, store, state, sku, deals, act, refresh }: {
         <ol ref={log} tabIndex={0} aria-live="polite" aria-label="Isi chat">
           {!chat && !sending && (
             <li className="phone-start">
+              {selling.length > 1 && (
+                <label>Produk yang ditanyakan
+                  <select value={sku.id} onChange={(e) => setChoice(Number(e.target.value))}>{selling.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                </label>
+              )}
               <label>Nama buyer<input maxLength={60} placeholder="Buyer baru" value={buyer} onChange={(e) => setBuyer(e.target.value)} /></label>
               <p>Tulis tawaran sendiri, atau mulai dengan:</p>
               <div>{openers.map((o) => <button key={o} onClick={() => send(o)}>{o}</button>)}</div>
@@ -85,6 +93,9 @@ export function Buyer({ id, store, state, sku, deals, act, refresh }: {
   );
 }
 
+/** Nominal seperti ditulis orang di chat: 430rb, 1,2 juta. */
+const short = (n: number) => n < 1e6 ? `${Math.round(n / 1000)}rb` : n < 1e9 ? `${(n / 1e6).toLocaleString("id-ID", { maximumFractionDigits: n < 1e8 ? 1 : 0 })} juta` : `${(n / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 2 })} miliar`;
+
 function Line({ m, state, act }: { m: Message; state: State; act: Act }) {
   const [busy, setBusy] = useState(false);
   const bill = state.orders.find((o) => o.id === m.order_id);
@@ -99,7 +110,7 @@ function Line({ m, state, act }: { m: Message; state: State; act: Act }) {
           : !open ? <p>Batas waktu bayar sudah lewat.</p>
           : (
             <>
-              <p>Stok ditahan sampai {when(until.expires_at)}</p>
+              <p>Bayar sebelum {when(until.expires_at)}</p>
               <Button tone="mint" disabled={busy} onClick={async () => { setBusy(true); await act(`/pay/${bill.payment_token}`); setBusy(false); }}>Bayar (simulasi)</Button>
             </>
           )}

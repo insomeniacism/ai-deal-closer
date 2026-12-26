@@ -15,6 +15,7 @@ import (
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/deals"
 )
 
@@ -94,6 +95,7 @@ type competitor struct {
 }
 
 type stockView struct {
+	NoStock      bool          `json:"no_stock,omitempty"` // jasa, stoknya tidak dihitung
 	Physical     int           `json:"physical"`
 	Safety       int           `json:"safety"`
 	Reserved     int           `json:"reserved"`
@@ -134,7 +136,7 @@ func (e *Engine) stockPosition(ctx context.Context, approvalID int64) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	v := stockView{Physical: p.SKU.Physical, Safety: p.SKU.Safety, Reserved: p.Held, Available: p.Available,
+	v := stockView{NoStock: p.SKU.Kind == catalog.Service, Physical: p.SKU.Physical, Safety: p.SKU.Safety, Reserved: p.Held, Available: p.Available,
 		RequestQty: d.Qty, Contribution: domain.Contribution(d.Price, cogs, d.Costs), Competitors: []competitor{}}
 	if v.Restock, err = e.cfg.Deals.Restock(ctx, d.SKUID); err != nil {
 		return nil, err

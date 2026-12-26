@@ -39,8 +39,8 @@ type Route struct {
 func (r Route) Pattern() string { return r.Method + " " + r.Path }
 
 // Act menjalankan aksi manusia atau sistem luar, membiarkan agen menanggapi,
-// lalu mengembalikan state terbaru. f menerima SKU aktif.
-type Act func(r *http.Request, actor, action string, args any, f func(ctx context.Context, skuID int64) (any, error)) (any, error)
+// lalu mengembalikan state terbaru.
+type Act func(r *http.Request, actor, action string, args any, f func(context.Context) (any, error)) (any, error)
 
 var (
 	ErrSignature = errors.New("tanda tangan webhook tidak valid")
@@ -143,8 +143,11 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 const maxBody = 1 << 16
 
-func ReadJSON(r *http.Request, v any) error {
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(v); err != nil {
+func ReadJSON(r *http.Request, v any) error { return ReadLargeJSON(r, v, maxBody) }
+
+// ReadLargeJSON adalah ReadJSON dengan batas ukuran sendiri, untuk impor dan foto.
+func ReadLargeJSON(r *http.Request, v any, limit int64) error {
+	if err := json.NewDecoder(io.LimitReader(r.Body, limit)).Decode(v); err != nil {
 		return fmt.Errorf("%w: %v", domain.ErrInvalidInput, err)
 	}
 	return nil

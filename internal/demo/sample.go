@@ -11,11 +11,29 @@ import (
 // owner; tawaran, approval, reservasi, dan stoknya dihasilkan mesin yang sama
 // dengan yang dipakai toko sungguhan (lihat internal/app/sample.go).
 
-// SampleCode dan SampleSKU adalah produk toko contoh.
-const SampleCode = code
-
-var SampleSKU = catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: 14, Safety: 1, COGS: COGS,
+// SampleSKU adalah produk yang ditawar di deal contoh.
+var SampleSKU = catalog.SKU{Code: code, Kind: catalog.Goods, Category: "Sepatu",
+	Description: "Sepatu kulit sintetis warna hitam, sol karet, bisa untuk kerja dan acara resmi.",
+	Attributes:  []catalog.Attribute{{Name: "Ukuran", Value: "42"}, {Name: "Warna", Value: "Hitam"}}, Name: "Sepatu Hitam Ukuran 42", Physical: 14, Safety: 1, COGS: COGS,
 	Mandate: domain.Mandate{ListPrice: 500_000, MinPrice: 450_000, MinContribution: 70_000, ReservationTTL: 2 * time.Hour}}
+
+// SampleCatalog melengkapi katalog contoh dengan ketiga jenis produk.
+var SampleCatalog = []catalog.SKU{
+	{Code: "SPT-HTM-41", Kind: catalog.Goods, Category: "Sepatu", Name: "Sepatu Hitam Ukuran 41", Physical: 6, Safety: 1, COGS: COGS,
+		Attributes: []catalog.Attribute{{Name: "Ukuran", Value: "41"}, {Name: "Warna", Value: "Hitam"}}, Mandate: SampleSKU.Mandate},
+	{Code: "SPT-PTH-40", Kind: catalog.Goods, Category: "Sepatu", Name: "Sepatu Putih Ukuran 40", Physical: 0, COGS: 310_000,
+		Attributes: []catalog.Attribute{{Name: "Ukuran", Value: "40"}, {Name: "Warna", Value: "Putih"}},
+		Mandate:    domain.Mandate{ListPrice: 450_000, MinPrice: 405_000, MinContribution: 60_000, ReservationTTL: 2 * time.Hour}},
+	{Code: "TAS-KNV-01", Kind: catalog.Goods, Category: "Tas", Name: "Tas Kanvas Krem", Physical: 21, Safety: 2, COGS: 95_000,
+		Mandate: domain.Mandate{ListPrice: 185_000, MinPrice: 165_000, MinContribution: 25_000, ReservationTTL: 2 * time.Hour}},
+	{Code: "JSA-CUCI", Kind: catalog.Service, Category: "Jasa", Name: "Cuci Sepatu Premium", COGS: 25_000,
+		Description: "Cuci luar dalam, selesai dua hari kerja.",
+		Mandate:     domain.Mandate{ListPrice: 90_000, MinPrice: 80_000, MinContribution: 20_000, ReservationTTL: 24 * time.Hour}},
+	{Code: "RMH-T45-01", Kind: catalog.Single, Category: "Properti", Name: "Rumah Tipe 45, Cimahi", Physical: 1, COGS: 610_000_000,
+		Description: "Rumah satu lantai siap huni, sertifikat hak milik.",
+		Attributes:  []catalog.Attribute{{Name: "Luas tanah", Value: "72 m²"}, {Name: "Luas bangunan", Value: "45 m²"}, {Name: "Kamar tidur", Value: "2"}},
+		Mandate:     domain.Mandate{ListPrice: 725_000_000, MinPrice: 690_000_000, MinContribution: 50_000_000, ReservationTTL: 72 * time.Hour, CODNeedsApproval: true}},
+}
 
 type Ending string
 

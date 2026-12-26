@@ -19,7 +19,7 @@ eval-rules:
 	go run ./cmd/eval -rules
 
 web-build:
-	cd web && npm ci && npm run build
+	cd web && npm ci && npm test && npm run build
 
 types:
 	cd web && npm run types

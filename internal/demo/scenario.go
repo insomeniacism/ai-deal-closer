@@ -108,10 +108,19 @@ func Wipe(ctx context.Context, tx *sql.Tx, store domain.StoreID) error {
 
 // SeedSKU membuat SKU demo beserta mandat dan pemetaan kanalnya.
 func SeedSKU(ctx context.Context, q database.Querier, store domain.StoreID) (int64, error) {
-	return catalog.Add(ctx, q, store, code, catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate}, Mappings(code))
+	return AddSKU(ctx, q, store, catalog.SKU{Code: code, Kind: catalog.Goods, Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate})
 }
 
 const code = "SPT-HTM-42"
+
+// AddSKU membuat produk dan memasangnya di semua kanal simulator.
+func AddSKU(ctx context.Context, q database.Querier, store domain.StoreID, s catalog.SKU) (int64, error) {
+	id, err := catalog.Add(ctx, q, store, s)
+	if err != nil || s.Kind != catalog.Goods {
+		return id, err
+	}
+	return id, catalog.Map(ctx, q, store, id, Mappings(s.Code))
+}
 
 // Mappings memasangkan satu kode produk ke semua kanal simulator.
 func Mappings(code string) (ms []catalog.Mapping) {

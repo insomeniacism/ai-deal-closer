@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -127,7 +128,7 @@ func call[R any](ctx context.Context, e *Engine, name string, args any) (R, erro
 
 // Do menjalankan aksi manusia atau sistem luar (buyer, owner, pembayaran),
 // mencatatnya, lalu menjalankan agen untuk menanggapi perubahan.
-func (e *Engine) Do(ctx context.Context, skuID int64, actor, action string, args any, f func(context.Context) (any, error)) (any, error) {
+func (e *Engine) Do(ctx context.Context, actor, action string, args any, f func(context.Context) (any, error)) (any, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	start := time.Now()
@@ -135,7 +136,7 @@ func (e *Engine) Do(ctx context.Context, skuID int64, actor, action string, args
 	if err := errors.Join(err, e.record(ctx, actor, action, args, res, err, time.Since(start))); err != nil {
 		return nil, err
 	}
-	return res, e.run(ctx, skuID)
+	return res, e.run(ctx)
 }
 
 // Exclusive menjalankan f tanpa ada alur agen lain yang berjalan.
@@ -146,7 +147,7 @@ func (e *Engine) Exclusive(f func() error) error {
 }
 
 // Tick melepas reservasi kedaluwarsa dan menindaklanjuti hasil promosinya.
-func (e *Engine) Tick(ctx context.Context, skuID int64) error {
+func (e *Engine) Tick(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	due, err := e.cfg.Deals.HasDue(ctx)
@@ -158,20 +159,24 @@ func (e *Engine) Tick(ctx context.Context, skuID int64) error {
 			return err
 		}
 	}
-	return e.settle(ctx, skuID)
+	return e.settle(ctx)
 }
 
-func (e *Engine) run(ctx context.Context, skuID int64) error {
-	ids, err := e.cfg.Deals.NewDemands(ctx, skuID)
+func (e *Engine) run(ctx context.Context) error {
+	fresh, err := e.cfg.Deals.NewDemands(ctx)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if _, err := call[domain.Evaluation](ctx, e, "evaluate_demand", demandArg{id}); err != nil {
+	var skus []int64 // produk yang punya permintaan baru; stoknya dibagi per produk
+	for _, d := range fresh {
+		if _, err := call[domain.Evaluation](ctx, e, "evaluate_demand", demandArg{d.ID}); err != nil {
 			return err
 		}
+		if !slices.Contains(skus, d.SKUID) {
+			skus = append(skus, d.SKUID)
+		}
 	}
-	if len(ids) > 0 {
+	for _, skuID := range skus {
 		ds, err := call[[]deals.Decision](ctx, e, "allocate_stock", skuArg{skuID})
 		if err != nil {
 			return err
@@ -205,12 +210,12 @@ func (e *Engine) run(ctx context.Context, skuID int64) error {
 			}
 		}
 	}
-	return e.settle(ctx, skuID)
+	return e.settle(ctx)
 }
 
 // settle melengkapi tautan bayar yang belum ada dan menyamakan stok kanal.
 // Aman diulang, jadi kegagalan kanal dicoba lagi pada Tick berikutnya.
-func (e *Engine) settle(ctx context.Context, skuID int64) error {
+func (e *Engine) settle(ctx context.Context) error {
 	ids, err := e.cfg.Deals.PromisesWithoutOrder(ctx)
 	if err != nil {
 		return err
@@ -220,17 +225,17 @@ func (e *Engine) settle(ctx context.Context, skuID int64) error {
 			return err
 		}
 	}
-	n, err := e.cfg.Deals.Available(ctx, skuID)
+	levels, err := e.cfg.Deals.Levels(ctx)
 	if err != nil {
 		return err
 	}
-	stale, err := e.cfg.Catalog.OutOfSync(ctx, skuID, n)
+	stale, err := e.cfg.Catalog.Unsynced(ctx, levels)
 	if err != nil {
 		return err
 	}
-	if stale {
+	if len(stale) > 0 {
 		// Gangguan kanal tidak membatalkan keputusan yang sudah tersimpan.
-		_, _ = call[SyncResult](ctx, e, "sync_channel_stock", skuArg{skuID})
+		_, _ = call[SyncResult](ctx, e, "sync_channel_stock", skusArg{stale})
 	}
 	return nil
 }

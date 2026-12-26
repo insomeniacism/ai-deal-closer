@@ -27,6 +27,11 @@ import (
 type row struct {
 	ID            int64  `json:"id"`
 	DemandID      int64  `json:"demand_id"`
+	SKUID         int64  `json:"sku_id"`
+	Name          string `json:"name"`
+	MinPrice      int64  `json:"min_price"`
+	Archived      bool   `json:"archived"`
+	PhotoVersion  int64  `json:"photo_version"`
 	Buyer         string `json:"buyer"`
 	Status        string `json:"status"`
 	Contribution  int64  `json:"contribution"`
@@ -100,7 +105,7 @@ func (c *client) clean() {
 		})
 	}
 	if err == nil {
-		err = s.tick(c.t.Context())
+		err = s.engine.Tick(c.t.Context())
 	}
 	if err != nil {
 		c.t.Fatal(err)
@@ -117,11 +122,11 @@ func (c *client) rush() snapshot {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	sku, err := s.catalog.Default(ctx)
+	sku, err := s.catalog.Pick(ctx, 0)
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	if _, err := s.engine.Do(ctx, sku, "buyer", "demands_received", nil, func(ctx context.Context) (any, error) {
+	if _, err := s.engine.Do(ctx, "buyer", "demands_received", nil, func(ctx context.Context) (any, error) {
 		for _, d := range demo.Demands(sku) {
 			if _, err := s.ledger.AddDemand(ctx, d); err != nil {
 				return nil, err
@@ -166,7 +171,7 @@ func (c *client) do(req *http.Request, sent string, want int) (s snapshot) {
 	if err := c.contract.check(req, sent, res, b.Bytes()); err != nil {
 		c.t.Fatal(err)
 	}
-	if want != 200 {
+	if want != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
 		return s
 	}
 	if err := json.Unmarshal(b.Bytes(), &s); err != nil {
@@ -180,13 +185,18 @@ func (c *client) check(s snapshot, physical, available int, statuses map[string]
 	if s.SKUs[0].PhysicalStock != physical || s.SKUs[0].Available != available {
 		c.t.Fatalf("stok %+v, mau %d/%d", s.SKUs[0], physical, available)
 	}
-	if len(s.Channels) != 4 {
-		c.t.Fatalf("%d kanal", len(s.Channels))
-	}
+	channels := 0
 	for _, ch := range s.Channels {
+		if ch.SKUID != s.SKUs[0].ID {
+			continue
+		}
+		channels++
 		if ch.Synced == nil || *ch.Synced != available {
 			c.t.Fatalf("kanal belum sinkron: %+v", ch)
 		}
+	}
+	if channels != 4 {
+		c.t.Fatalf("%d kanal", channels)
 	}
 	for _, d := range s.Demands {
 		if want, ok := statuses[d.Buyer]; ok && d.Status != want {
@@ -216,6 +226,7 @@ func orderOf(s snapshot, buyer string) row {
 const wa, shopify, shopee, cod = "Buyer lama", "Buyer Shopify", "Buyer Shopee", "Buyer baru (COD)"
 
 func TestStokRebutan(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	c.check(c.state(), 2, 2, nil)
 
@@ -249,6 +260,7 @@ func TestStokRebutan(t *testing.T) {
 }
 
 func TestKedaluwarsaMemberiTautanKeWaitlist(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	s := c.rush()
 	late := orderOf(s, wa)
@@ -272,6 +284,7 @@ func TestKedaluwarsaMemberiTautanKeWaitlist(t *testing.T) {
 }
 
 func TestApprovalOwner(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	add := `{"channel":"whatsapp","buyer":"Budi","qty":1,"price":510000,"payment":"cod"}`
 	s := c.post("/api/demands", add, 200)
@@ -292,6 +305,7 @@ func TestApprovalOwner(t *testing.T) {
 }
 
 func TestSSEMengirimJejak(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	res, err := c.http.Get(c.url + "/api/events")
 	if err != nil {
@@ -317,6 +331,7 @@ func sign(body string) string {
 }
 
 func TestPesananFinalMarketplace(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	c.rush()
 	body := fmt.Sprintf(`{"store_id":%d,"channel":"tokopedia","order_id":"T-1","external_sku":"tokopedia-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
@@ -336,6 +351,7 @@ func TestPesananFinalMarketplace(t *testing.T) {
 }
 
 func TestChatSampaiLunas(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"Sepatu ukuran 42 bisa 430rb?"}`, 200)
 	if !strings.Contains(s.Messages[0].Text, "Rp475.000") {

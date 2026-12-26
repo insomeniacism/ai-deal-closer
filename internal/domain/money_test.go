@@ -10,6 +10,7 @@ func TestNominal(t *testing.T) {
 		"ukuran 42 bisa 430rb?":               {430_000},
 		"Rp470.000, ya. Atau Rp 1.010.000":    {470_000, 1_010_000},
 		"1,2 juta / 1.5jt / 450 ribu / 400k":  {1_200_000, 1_500_000, 450_000, 400_000},
+		"rumahnya 1,25 miliar boleh?":         {1_250_000_000},
 		"Rp470.000,00 untuk 2 kali kirim":     {470_000},
 		"2 pasang ukuran 42, tidak ada harga": nil,
 	} {

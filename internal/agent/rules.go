@@ -102,7 +102,7 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		}
 		return say("Stoknya sedang dijanjikan ke buyer lain. Anda masuk daftar tunggu, dan tautan bayar dikirim otomatis begitu ada stok."), nil
 	case "create_payment_link":
-		return say(fmt.Sprintf("Siap, stoknya sudah diamankan. Totalnya %s, silakan bayar lewat tautan yang dikirim sistem.", d.Amount)), nil
+		return say(fmt.Sprintf("Siap, pesanannya sudah diamankan. Totalnya %s, silakan bayar lewat tautan yang dikirim sistem.", d.Amount)), nil
 	}
 	return llm.Message{}, fmt.Errorf("aturan untuk tool %q belum ada", last.Name)
 }
@@ -199,6 +199,9 @@ func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
 		f.Summary = fmt.Sprintf("Stok bebas %d unit, dan tidak ada buyer lain yang lebih menguntungkan.", d.Available)
 		if d.BetterQty > 0 {
 			f.Summary = fmt.Sprintf("Stok bebas %d unit, dan buyer yang lebih menguntungkan butuh %d unit.", d.Available, d.BetterQty)
+		}
+		if d.NoStock {
+			f.Summary = "Jasa tidak memakai stok, jadi tidak ada unit yang diperebutkan."
 		}
 		f.Points = []string{fmt.Sprintf("Permintaan yang belum terpenuhi: %d unit.", d.Restock.Qty)}
 		switch {

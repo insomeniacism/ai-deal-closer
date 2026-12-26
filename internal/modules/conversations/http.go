@@ -15,7 +15,7 @@ import (
 type HTTP struct {
 	Handover func(r *http.Request, convID int64, owner bool) (any, error)
 	Reply    func(r *http.Request, convID int64, text string) (any, error)
-	Start    func(ctx context.Context, channel, buyer, text string) error
+	Start    func(ctx context.Context, skuID int64, channel, buyer, text string) error
 	Say      func(ctx context.Context, convID int64, text string) error
 	State    func(context.Context) (any, error)
 }
@@ -32,6 +32,7 @@ func (h HTTP) Routes() []httpapi.Route {
 
 func (h HTTP) start(r *http.Request) (any, error) {
 	var in struct {
+		SKUID   int64  `json:"sku_id"` // boleh kosong bila produknya hanya satu
 		Channel string `json:"channel"`
 		Buyer   string `json:"buyer"`
 		Text    string `json:"text"`
@@ -44,7 +45,7 @@ func (h HTTP) start(r *http.Request) (any, error) {
 	}
 	// Jawaban agen diselesaikan walau browser menutup koneksi.
 	ctx := context.WithoutCancel(r.Context())
-	if err := h.Start(ctx, in.Channel, in.Buyer, in.Text); err != nil {
+	if err := h.Start(ctx, in.SKUID, in.Channel, in.Buyer, in.Text); err != nil {
 		return nil, err
 	}
 	return h.State(ctx)

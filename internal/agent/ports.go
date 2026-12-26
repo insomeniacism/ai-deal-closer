@@ -19,7 +19,7 @@ type Deals interface {
 	ChangeTerms(ctx context.Context, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error
 	Demand(ctx context.Context, id int64) (domain.Demand, domain.Rupiah, domain.Mandate, error)
 	ChatDemand(ctx context.Context, convID int64) (domain.Demand, error)
-	NewDemands(ctx context.Context, skuID int64) ([]int64, error)
+	NewDemands(context.Context) ([]domain.Demand, error)
 
 	// Tawaran dan approval. Agen hanya bisa meminta approval.
 	MakeOffer(ctx context.Context, demandID int64, transferFee domain.Rupiah) (domain.Offer, error)
@@ -33,6 +33,7 @@ type Deals interface {
 
 	// Stok. Mandat ditegakkan ledger di dalam transaksinya.
 	Available(ctx context.Context, skuID int64) (int, error)
+	Levels(context.Context) (map[int64]int, error)
 	Position(ctx context.Context, skuID int64) (deals.Position, error)
 	Restock(ctx context.Context, skuID int64) (deals.Restock, error)
 	Allocate(ctx context.Context, skuID int64) ([]deals.Decision, error)
@@ -52,7 +53,7 @@ type Catalog interface {
 	Load(ctx context.Context, skuID int64) (catalog.SKU, error)
 	Mappings(ctx context.Context, skuID int64) ([]catalog.Mapping, error)
 	SetSynced(ctx context.Context, channel string, skuID int64, stock int) error
-	OutOfSync(ctx context.Context, skuID int64, stock int) (bool, error)
+	Unsynced(ctx context.Context, stock map[int64]int) ([]int64, error)
 }
 
 type Chats interface {

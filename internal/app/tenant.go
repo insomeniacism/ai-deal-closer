@@ -61,11 +61,11 @@ func (a *App) tenant(ctx context.Context, store domain.StoreID) (*tenant, error)
 	t := a.newTenant(store)
 	if a.env.Simulated() {
 		// Hanya toko pengunjung yang diisi contoh. Owner mulai dari toko kosong.
-		if _, err := t.catalog.Default(ctx); errors.Is(err, domain.ErrNotFound) && guest {
-			if err := a.fillSample(ctx, store); err != nil {
-				return nil, err
-			}
-		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		n, err := catalog.Count(ctx, a.db, store)
+		if err == nil && n == 0 && guest {
+			err = a.fillSample(ctx, store)
+		}
+		if err != nil {
 			return nil, err
 		}
 		// Stok simulator hanya ada di memori, jadi sinkron ulang setelah restart.
@@ -73,7 +73,7 @@ func (a *App) tenant(ctx context.Context, store domain.StoreID) (*tenant, error)
 			return nil, err
 		}
 	}
-	if err := t.tick(ctx); err != nil {
+	if err := t.engine.Tick(ctx); err != nil {
 		return nil, err
 	}
 	a.tenants[store] = t
@@ -86,7 +86,8 @@ func (t *tenant) routes() []httpapi.Route {
 	for _, m := range []interface{ Routes() []httpapi.Route }{
 		t.reports(),
 		d,
-		catalog.HTTP{Save: t.saveProduct, SaveDefaults: t.saveDefaults},
+		catalog.HTTP{Catalog: t.catalog, Save: t.saveProduct, Import: t.importProducts, Archive: t.archiveProduct,
+			SavePhoto: t.savePhoto, SaveDefaults: t.saveDefaults},
 		conversations.HTTP{Start: t.startChat, Say: t.engine.Say, State: t.state, Handover: t.handover, Reply: t.reply},
 		demo.HTTP{Restart: t.refillSample, State: t.state, Ledger: t.ledger, Pay: d.Pay, Direct: t.engine.DirectPayment},
 	} {
@@ -96,7 +97,7 @@ func (t *tenant) routes() []httpapi.Route {
 }
 
 func (t *tenant) deals() deals.HTTP {
-	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Quote: quote(t.app.env), Resume: t.engine.ResumeApproval, Chat: t.ownedChat}
+	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Quote: quote(t.app.env), Pick: t.catalog.Pick, Resume: t.engine.ResumeApproval, Chat: t.ownedChat}
 }
 
 func (t *tenant) reports() reports.Reports {
@@ -118,36 +119,21 @@ func (t *tenant) state(ctx context.Context) (any, error) {
 	return t.reports().State(ctx)
 }
 
-func (t *tenant) act(r *http.Request, actor, action string, args any, f func(context.Context, int64) (any, error)) (any, error) {
+func (t *tenant) act(r *http.Request, actor, action string, args any, f func(context.Context) (any, error)) (any, error) {
 	// Alur yang sudah dimulai diselesaikan walau browser menutup koneksi.
 	ctx := context.WithoutCancel(r.Context())
-	sku, err := t.catalog.Default(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := t.engine.Do(ctx, sku, actor, action, args, func(ctx context.Context) (any, error) { return f(ctx, sku) }); err != nil {
+	if _, err := t.engine.Do(ctx, actor, action, args, f); err != nil {
 		return nil, err
 	}
 	return t.state(ctx)
 }
 
-func (t *tenant) startChat(ctx context.Context, channel, buyer, text string) error {
-	sku, err := t.catalog.Default(ctx)
+func (t *tenant) startChat(ctx context.Context, skuID int64, channel, buyer, text string) error {
+	sku, err := t.catalog.Pick(ctx, skuID)
 	if err != nil {
 		return err
 	}
 	return t.engine.StartConversation(ctx, sku, channel, buyer, text)
-}
-
-func (t *tenant) tick(ctx context.Context) error {
-	id, err := t.catalog.Default(ctx)
-	if errors.Is(err, domain.ErrNotFound) {
-		return nil // toko belum punya produk
-	}
-	if err != nil {
-		return err
-	}
-	return t.engine.Tick(ctx, id)
 }
 
 // active melaporkan apakah dashboard toko ini baru saja dibuka.
@@ -188,7 +174,7 @@ func (a *App) Tick(ctx context.Context) error {
 		}
 	}
 	a.mu.Unlock()
-	return a.each(ctx, stores, func(t *tenant) error { return t.tick(ctx) })
+	return a.each(ctx, stores, func(t *tenant) error { return t.engine.Tick(ctx) })
 }
 
 // Recover meneruskan percakapan agen yang terputus karena restart. Aman

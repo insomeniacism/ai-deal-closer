@@ -21,7 +21,7 @@ func (r Rupiah) String() string {
 }
 
 var (
-	amountRe = regexp.MustCompile(`(?i)(\d[\d.,]*)\s*(rb|ribu|k|jt|juta)?\b`)
+	amountRe = regexp.MustCompile(`(?i)(\d[\d.,]*)\s*(rb|ribu|k|jt|juta|miliar|milyar)?\b`)
 	centsRe  = regexp.MustCompile(`[.,]\d{3},\d{2}$`)
 )
 
@@ -41,6 +41,8 @@ func ParseAmounts(text string) []Rupiah {
 			scale = 1_000
 		case "jt", "juta":
 			scale = 1_000_000
+		case "miliar", "milyar":
+			scale = 1_000_000_000
 		}
 		if scale == 1 {
 			num = strings.NewReplacer(".", "", ",", "").Replace(num)

@@ -96,7 +96,7 @@ func (l *Ledger) Position(ctx context.Context, skuID int64) (p Position, err err
 		if p.Held, err = Held(ctx, tx, l.store, skuID); err != nil {
 			return err
 		}
-		p.Available = max(0, p.SKU.Physical-p.SKU.Safety-p.Held)
+		p.Available = p.SKU.Free(p.Held)
 		p.Open, err = loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
 		return err
 	})
@@ -111,16 +111,21 @@ type Restock struct {
 }
 
 func (l *Ledger) Restock(ctx context.Context, skuID int64) (Restock, error) {
-	return RestockFor(ctx, l.db, l.store, skuID)
+	return restock(ctx, l.db, l.store, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
 }
 
-func RestockFor(ctx context.Context, q database.Querier, store domain.StoreID, skuID int64) (r Restock, err error) {
-	s, err := catalog.Load(ctx, q, store, skuID)
-	if err != nil {
-		return r, err
-	}
-	ds, err := loadDemands(ctx, q, store, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
+// RestockAll menjumlahkan usulan semua produk toko.
+func RestockAll(ctx context.Context, q database.Querier, store domain.StoreID) (Restock, error) {
+	return restock(ctx, q, store, `d.status = 'waitlisted'`)
+}
+
+func restock(ctx context.Context, q database.Querier, store domain.StoreID, where string, args ...any) (r Restock, err error) {
+	ds, err := loadDemands(ctx, q, store, where, args...)
 	for _, d := range ds {
+		s, err := catalog.Load(ctx, q, store, d.SKUID)
+		if err != nil {
+			return r, err
+		}
 		r.Qty += d.Qty
 		r.Buyers++
 		r.Contribution += domain.Contribution(d.Price, s.COGS, d.Costs) * domain.Rupiah(d.Qty)

@@ -1,79 +1,138 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import type { Act } from "./App";
-import type { Sku, State } from "./api";
+import type { Kind, ProductInput, Sku, State } from "./api";
+import { photoUrl } from "./Catalog";
 import { floorPrice, totalCost } from "./deals";
 import { channelName, paymentName, rupiah } from "./format";
+import { kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
-import { ChannelIcon } from "./ui/Icon";
+import { ChannelIcon, Icon } from "./ui/Icon";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
 
-const blank = {
-  name: "", code: "", physical_stock: 0, safety_stock: 0, cogs: 0, list_price: 0, min_price: 0, min_contribution: 0,
-  hold_minutes: 120, cod_needs_approval: true,
+type Form = Required<ProductInput>;
+
+const blank: Form = {
+  name: "", code: "", kind: "goods", category: "", description: "", attributes: [], physical_stock: 0, safety_stock: 0,
+  cogs: 0, list_price: 0, min_price: 0, min_contribution: 0, hold_minutes: 120, cod_needs_approval: true,
 };
 
-const pick = ({ min_contribution, hold_minutes, cod_needs_approval }: State["defaults"]) => ({ min_contribution, hold_minutes, cod_needs_approval });
+const formOf = (s: Sku): Form => ({
+  name: s.name, code: s.code, kind: s.kind, category: s.category, description: s.description, attributes: s.attributes,
+  physical_stock: s.physical_stock, safety_stock: s.safety_stock, cogs: s.cogs, list_price: s.list_price, min_price: s.min_price,
+  min_contribution: s.min_contribution, hold_minutes: Math.round(s.reservation_ttl_ms / 60_000), cod_needs_approval: s.cod_needs_approval,
+});
 
-/** Produk yang dijual dan batas agen. Untuk toko baru, layar ini langkah pertamanya. */
-export function Product({ state, sku, act }: { state: State; sku?: Sku; act: Act }) {
-  const saved = sku ? {
-    name: sku.name, code: sku.code, physical_stock: sku.physical_stock, safety_stock: sku.safety_stock, cogs: sku.cogs,
-    list_price: sku.list_price, min_price: sku.min_price, min_contribution: sku.min_contribution,
-    hold_minutes: Math.round(sku.reservation_ttl_ms / 60_000), cod_needs_approval: sku.cod_needs_approval,
-  } : { ...blank, ...pick(state.defaults) };
-  const [draft, setDraft] = useState<Partial<typeof blank>>({});
+const bounds = ({ min_contribution, hold_minutes, cod_needs_approval }: State["defaults"]) => ({ min_contribution, hold_minutes, cod_needs_approval });
+
+/** Satu produk: tambah, ubah, atau salin dari `from`. */
+export function Product({ state, sku, from, act }: { state: State; sku?: Sku; from?: Sku; act: Act }) {
+  const saved: Form = sku ? formOf(sku) : from ? { ...formOf(from), code: "", physical_stock: from.kind === "single" ? 1 : 0 } : { ...blank, ...bounds(state.defaults) };
+  const [draft, setDraft] = useState<Partial<Form>>({});
+  const [photo, setPhoto] = useState<Picked | null>(); // undefined: tidak diganti, null: dihapus
   const [busy, setBusy] = useState(false);
   const f = { ...saved, ...draft };
   // Produk baru: harga terendah mengikuti diskon bawaan toko sampai diisi sendiri.
-  if (!sku && draft.min_price === undefined) f.min_price = Math.min(f.list_price, Math.ceil((f.list_price * (100 - state.defaults.max_discount)) / 100_000) * 1000);
-  const set = (patch: Partial<typeof blank>) => setDraft((d) => ({ ...d, ...patch }));
-  const dirty = Object.entries(draft).some(([k, v]) => v !== saved[k as keyof typeof blank]);
-  const held = sku ? state.promises.filter((p) => p.status === "active").reduce((n, p) => n + p.qty, 0) : 0;
+  if (!sku && !from && draft.min_price === undefined) f.min_price = Math.min(f.list_price, Math.ceil((f.list_price * (100 - state.defaults.max_discount)) / 100_000) * 1000);
+  const set = (patch: Partial<Form>) => setDraft((d) => ({ ...d, ...patch }));
+  const dirty = photo !== undefined || Object.entries(draft).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof Form]));
+  const held = sku ? state.promises.filter((p) => p.status === "active" && p.sku_id === sku.id).reduce((n, p) => n + p.qty, 0) : 0;
+  const categories = [...new Set(state.skus.map((s) => s.category).filter(Boolean))];
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    if (await act("/api/product", f)) {
+    const next = await act(sku ? `/api/products/${sku.id}` : "/api/products", f);
+    const id = sku?.id ?? next?.skus.reduce((n, s) => Math.max(n, s.id), 0);
+    // Foto menyusul setelah produknya punya nomor.
+    if (next && (photo === undefined || (photo === null && !sku) || (await act(`/api/products/${id}/photo`, { data: photo?.data ?? "" })))) {
       setDraft({});
-      if (!sku) location.hash = "#/";
-    }
+      setPhoto(undefined);
+      if (!sku) location.hash = "#/produk";
+    } else if (next && !sku) location.hash = `#/produk/${id}`; // produknya sudah ada; jangan dibuat dua kali
     setBusy(false);
   }
   const count = (key: "physical_stock" | "safety_stock" | "hold_minutes", min: number, max: number) => (
     <input type="number" required min={min} max={max} value={f[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} />
   );
+  const setAttr = (i: number, patch: Partial<Form["attributes"][number]>) => set({ attributes: f.attributes.map((a, n) => (n === i ? { ...a, ...patch } : a)) });
 
   return (
     <main className="page">
+      <a className="link back" href="#/produk">Semua produk</a>
       <Head
-        title={sku ? "Produk" : "Tambah produk"}
-        text={sku ? "Agen memakai angka ini di setiap tawaran. Yang di luar batas dibawa ke Anda." : "Setelah disimpan, agen siap menerima buyer."}
-      />
+        title={sku ? sku.name : from ? "Salin produk" : "Tambah produk"}
+        text={sku?.archived ? "Diarsipkan. Agen tidak menawarkan produk ini." : from ? `Isi disalin dari ${from.name}. Ganti kode dan bagian yang berbeda, misalnya ukuran.` : undefined}
+      >
+        {sku && (
+          <div className="btns">
+            <Button tone="light" href={`#/produk/salin-${sku.id}`}>Salin</Button>
+            <Button tone="light" disabled={busy} onClick={() => act(`/api/products/${sku.id}/archive`, { archived: !sku.archived })}>{sku.archived ? "Jual lagi" : "Arsipkan"}</Button>
+          </div>
+        )}
+      </Head>
       <form className="panel product" onSubmit={save}>
         <div className="product-form">
           <fieldset>
             <legend className="t-lg">Yang dijual</legend>
+            <div className="kinds" role="radiogroup" aria-label="Jenis produk">
+              {(Object.keys(kinds) as Kind[]).map((k) => (
+                <label key={k}>
+                  <input type="radio" name="kind" checked={f.kind === k} onChange={() => set({ kind: k, ...(k === "single" ? { physical_stock: Math.min(1, f.physical_stock || 1), safety_stock: 0 } : {}) })} />
+                  <Icon name={kinds[k].icon} size={18} /><b>{kinds[k].name}</b><small>{kinds[k].note}</small>
+                </label>
+              ))}
+            </div>
+            <PhotoField current={sku && photoUrl(sku)} picked={photo} onPick={setPhoto} />
             <Field label="Nama produk" wide><input required maxLength={120} value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-            <Field label="Kode produk"><input required maxLength={40} value={f.code} onChange={(e) => set({ code: e.target.value })} /></Field>
-            <Field label="Modal per unit"><MoneyInput value={f.cogs} onChange={(cogs) => set({ cogs })} /></Field>
-            <Field label="Stok di gudang" hint={held > 0 ? `${held} unit sedang ditahan untuk buyer` : undefined}>{count("physical_stock", held, 100_000)}</Field>
-            <Field label="Stok cadangan" hint="Tidak pernah dijanjikan agen">{count("safety_stock", 0, 100_000)}</Field>
+            <Field label="Kode produk" hint="Unik, dipakai untuk mencocokkan impor"><input required maxLength={40} value={f.code} onChange={(e) => set({ code: e.target.value })} /></Field>
+            <Field label="Kategori">
+              <input maxLength={60} list="kategori" value={f.category} onChange={(e) => set({ category: e.target.value })} />
+              <datalist id="kategori">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+            </Field>
+            <Field label="Deskripsi" wide><textarea rows={3} maxLength={2000} value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+            <div className="attrs">
+              <p>Keterangan tambahan <small className="muted">Misalnya ukuran, warna, atau luas tanah</small></p>
+              {f.attributes.map((a, i) => (
+                <div key={i}>
+                  <input aria-label={`Nama keterangan ${i + 1}`} placeholder="Ukuran" maxLength={40} value={a.name} onChange={(e) => setAttr(i, { name: e.target.value })} />
+                  <input aria-label={`Isi keterangan ${i + 1}`} placeholder="42" maxLength={120} value={a.value} onChange={(e) => setAttr(i, { value: e.target.value })} />
+                  <button type="button" aria-label={`Hapus keterangan ${i + 1}`} onClick={() => set({ attributes: f.attributes.filter((_, n) => n !== i) })}><Icon name="close" size={16} /></button>
+                </div>
+              ))}
+              {f.attributes.length < 20 && <button type="button" className="link" onClick={() => set({ attributes: [...f.attributes, { name: "", value: "" }] })}>Tambah keterangan</button>}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="t-lg">{f.kind === "service" ? "Harga" : "Harga dan stok"}</legend>
+            <Field label="Harga normal" hint="Titik awal tawar-menawar"><MoneyInput value={f.list_price} onChange={(list_price) => set({ list_price })} /></Field>
+            <Field label={f.kind === "goods" ? "Modal per unit" : "Modal"} hint="Tidak pernah dilihat buyer"><MoneyInput value={f.cogs} onChange={(cogs) => set({ cogs })} /></Field>
+            {f.kind === "goods" && (
+              <>
+                <Field label="Stok di gudang" hint={held > 0 ? `${held} unit sedang ditahan untuk buyer` : undefined}>{count("physical_stock", held, 100_000)}</Field>
+                <Field label="Stok cadangan" hint="Tidak pernah dijanjikan agen">{count("safety_stock", 0, 100_000)}</Field>
+              </>
+            )}
+            {f.kind === "single" && (
+              <label className="check">
+                <input type="checkbox" checked={f.physical_stock > 0} disabled={held > 0} onChange={(e) => set({ physical_stock: e.target.checked ? 1 : 0 })} />
+                {held > 0 ? "Sedang dipesan buyer" : "Masih tersedia"}
+              </label>
+            )}
           </fieldset>
           <fieldset>
             <legend className="t-lg">Batas agen</legend>
-            <Field label="Harga normal" hint="Titik awal tawar-menawar"><MoneyInput value={f.list_price} onChange={(list_price) => set({ list_price })} /></Field>
             <Field label="Harga terendah" hint="Di bawah ini agen bertanya dulu"><MoneyInput value={f.min_price} onChange={(min_price) => set({ min_price })} /></Field>
-            <Field label="Sisa bersih minimal" hint="Per unit, setelah modal dan semua biaya"><MoneyInput optional value={f.min_contribution} onChange={(min_contribution) => set({ min_contribution })} /></Field>
-            <Field label="Stok ditahan (menit)" hint="Waktu buyer untuk membayar">{count("hold_minutes", 5, 10_080)}</Field>
+            <Field label="Sisa bersih minimal" hint="Setelah modal dan semua biaya"><MoneyInput optional value={f.min_contribution} onChange={(min_contribution) => set({ min_contribution })} /></Field>
+            <Field label="Waktu bayar (menit)" hint={f.kind === "service" ? "Setelah sepakat" : "Selama itu stoknya ditahan"}>{count("hold_minutes", 5, 10_080)}</Field>
             <label className="check">
               <input type="checkbox" checked={f.cod_needs_approval} onChange={(e) => set({ cod_needs_approval: e.target.checked })} />
               Semua pesanan COD harus lewat persetujuan saya
             </label>
           </fieldset>
           <div className="product-save">
-            <Button type="submit" tone="mint" disabled={busy || !dirty}>{busy ? "Menyimpan…" : sku ? "Simpan perubahan" : "Simpan dan mulai"}</Button>
-            {dirty && sku && <button type="button" className="link" onClick={() => setDraft({})}>Batalkan</button>}
+            <Button type="submit" tone="mint" disabled={busy || (!dirty && !from)}>{busy ? "Menyimpan…" : sku ? "Simpan perubahan" : "Simpan produk"}</Button>
+            {dirty && sku && <button type="button" className="link" onClick={() => { setDraft({}); setPhoto(undefined); }}>Batalkan</button>}
           </div>
         </div>
         <Effect f={f} state={state} sku={sku} />
@@ -82,13 +141,58 @@ export function Product({ state, sku, act }: { state: State; sku?: Sku; act: Act
   );
 }
 
+type Picked = { data: string; url: string };
+
+/** Foto dikecilkan di browser, jadi foto kamera beberapa MB tetap ringan di server. */
+async function shrink(file: File): Promise<Picked> {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 900 / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#fff"; // JPG tidak punya transparansi
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const url = canvas.toDataURL("image/jpeg", 0.82);
+  return { url, data: url.slice(url.indexOf(",") + 1) };
+}
+
+function PhotoField({ current, picked, onPick }: { current?: string; picked?: Picked | null; onPick: (p: Picked | null) => void }) {
+  const [error, setError] = useState("");
+  const url = picked === null ? undefined : (picked?.url ?? current);
+  async function pick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      onPick(await shrink(file));
+      setError("");
+    } catch {
+      setError("Berkas ini tidak bisa dibaca sebagai foto. Pakai JPG, PNG, atau WebP.");
+    }
+  }
+  return (
+    <div className="photo">
+      <span className="photo-box">{url ? <img src={url} alt="Foto produk" /> : <span className="muted">Belum ada foto</span>}</span>
+      <div>
+        <label className="btn btn-light">{url ? "Ganti foto" : "Pilih foto"}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={pick} /></label>
+        {url && <button type="button" className="link" onClick={() => onPick(null)}>Hapus foto</button>}
+        {error && <p role="alert" className="is-short">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
 function Field({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) {
   return <label className={wide ? "field is-wide" : "field"}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
 /** Akibat angka di formulir, dihitung selagi diketik. */
-function Effect({ f, state, sku }: { f: typeof blank; state: State; sku?: Sku }) {
+function Effect({ f, state, sku }: { f: Form; state: State; sku?: Sku }) {
+  // Rumah dan jasa hanya dijual lewat chat, tidak lewat marketplace.
   const chat = state.costs.filter((c) => c.payment !== "channel");
+  const costs = f.kind === "goods" ? state.costs : chat;
   const transfer = chat.find((c) => c.payment === "transfer");
   const low = floorPrice(f, transfer ? totalCost(transfer) : 0);
   const ready = f.list_price > 0 && f.min_price > 0;
@@ -100,12 +204,12 @@ function Effect({ f, state, sku }: { f: typeof blank; state: State; sku?: Sku })
           : low > f.list_price ? "Batas ini lebih tinggi dari harga normal, jadi semua tawaran akan dibawa ke Anda."
           : `Untuk pembayaran transfer. Di bawah ${rupiah(low)}, agen berhenti dan meminta keputusan Anda.`}
       </p>
-      {ready && state.costs.length > 0 && (
+      {ready && costs.length > 0 && (
         <table>
           <caption className="sr-only">Biaya dan sisa bersih tiap cara jual</caption>
           <thead><tr><th>Cara jual</th><th>Biaya</th><th>Sisa di harga normal</th></tr></thead>
           <tbody>
-            {state.costs.map((c) => {
+            {costs.map((c) => {
               const left = f.list_price - f.cogs - totalCost(c);
               return (
                 <tr key={c.channel + c.payment}>
@@ -118,17 +222,15 @@ function Effect({ f, state, sku }: { f: typeof blank; state: State; sku?: Sku })
           </tbody>
         </table>
       )}
-      {sku && (
+      {sku?.kind === "goods" && f.kind === "goods" && !sku.archived && (
         <>
           <h3>Stok yang tampil di kanal</h3>
-          <p>{sku.available} unit bebas dijual{sku.physical_stock !== sku.available && ` dari ${sku.physical_stock} di gudang`}.</p>
-          {state.channels.length === 0 ? <p>Belum ada kanal yang terhubung.</p> : (
-            <ul>
-              {state.channels.map((c) => (
-                <li key={c.channel}><ChannelIcon channel={c.channel} size={14} />{channelName(c.channel)}<b>{c.synced_stock ?? "menunggu"}</b></li>
-              ))}
-            </ul>
-          )}
+          <p>{stockLabel(sku)}{sku.physical_stock !== sku.available && ` dari ${sku.physical_stock} di gudang`}.</p>
+          <ul>
+            {state.channels.filter((c) => c.sku_id === sku.id).map((c) => (
+              <li key={c.channel}><ChannelIcon channel={c.channel} size={14} />{channelName(c.channel)}<b>{c.synced_stock ?? "menunggu"}</b></li>
+            ))}
+          </ul>
         </>
       )}
     </aside>

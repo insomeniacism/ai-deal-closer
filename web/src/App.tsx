@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { post, useLiveState, type Session } from "./api";
+import { post, useLiveState, type Session, type State } from "./api";
 import { Buyer } from "./Buyer";
 import { Chats } from "./Chats";
 import { DealPage } from "./DealPage";
 import { Deals } from "./DealBoard";
 import { dealsOf, stageName, type Stage } from "./deals";
 import { Home } from "./Home";
+import { Catalog } from "./Catalog";
+import { ImportCsv } from "./ImportCsv";
 import { Product } from "./Product";
 import { Settings } from "./Settings";
 import { Shell, type Page } from "./Shell";
 import "./dashboard.css";
 
-export type Act = (path: string, body?: unknown) => Promise<boolean>;
+export type Act = (path: string, body?: unknown) => Promise<State | null>; // state terbaru, atau null bila gagal
 
 const pages: Page[] = ["", "deal", "chat", "produk", "beli", "pengaturan"];
 
@@ -35,11 +37,10 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
   const act: Act = useCallback(async (path, body) => {
     setError("");
     try {
-      await post(path, body);
-      return true;
+      return await post(path, body);
     } catch (e) {
       setError((e as Error).message);
-      return false;
+      return null;
     } finally {
       await refresh();
     }
@@ -64,27 +65,34 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
     );
   }
 
-  const sku = state.skus.at(0);
-  const deals = sku ? dealsOf(state, sku) : [];
+  const deals = dealsOf(state);
   const stage = page === "deal" && Object.hasOwn(stageName, id) ? (id as Stage) : undefined;
 
   const screen = (): ReactNode => {
     switch (page) {
-      case "produk": return <Product key={sku?.id ?? "baru"} state={state} sku={sku} act={act} />;
+      case "produk": {
+        if (!id) return <Catalog state={state} />;
+        if (id === "impor") return <ImportCsv state={state} refresh={refresh} />;
+        const [, copy, number] = /^(salin-)?(\d+)$/.exec(id) ?? [];
+        const sku = state.skus.find((s) => s.id === Number(number));
+        if (id === "baru" || (copy && sku)) return <Product key={id} state={state} from={copy ? sku : undefined} act={act} />;
+        return sku ? <Product key={id} state={state} sku={sku} act={act} />
+          : <main className="page"><p>Produk ini tidak ada. <a className="link" href="#/produk">Lihat semua produk</a></p></main>;
+      }
       case "pengaturan": return <Settings session={session} state={state} act={act} onSession={onSession} onLeave={leave} />;
       case "chat": return <Chats id={Number(id)} deals={deals} act={act} simulated={session.simulated} />;
       case "beli":
-        if (sku && session.simulated) return <Buyer key={id} id={Number(id)} store={session.store_name} state={state} sku={sku} deals={deals} act={act} refresh={refresh} />;
+        if (state.skus.length > 0 && session.simulated) return <Buyer key={id} id={Number(id)} store={session.store_name} state={state} deals={deals} act={act} refresh={refresh} />;
         break;
       case "deal": {
         if (!id || stage) return <Deals deals={deals} stage={stage} />;
         const deal = deals.find((d) => d.href === `#/deal/${id}`);
-        return sku && deal
-          ? <DealPage key={deal.key} deal={deal} state={state} sku={sku} act={act} simulated={session.simulated} />
+        return deal
+          ? <DealPage key={deal.key} deal={deal} state={state} act={act} simulated={session.simulated} />
           : <main className="page"><p>Deal ini tidak ada lagi. <a className="link" href="#/deal">Lihat semua deal</a></p></main>;
       }
     }
-    return <Home deals={deals} state={state} sku={sku} session={session} />;
+    return <Home deals={deals} state={state} session={session} />;
   };
 
   return (

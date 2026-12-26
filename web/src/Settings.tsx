@@ -20,7 +20,7 @@ export function Settings({ session, state, act, onSession, onLeave }: {
         <Limits key={JSON.stringify(state.defaults)} state={state} act={act} />
         {session.simulated && (
           <Section title="Kanal" text="WhatsApp, Shopify, Shopee, serta Tokopedia & TikTok Shop di sini masih tiruan. Pembayarannya juga, dan biaya tiap kanal adalah asumsi ilustratif.">
-            <Button tone="light" href="#/beli">Coba jadi buyer</Button>
+            <span className="only-small"><Button tone="light" href="#/beli">Tes agen</Button></span>
           </Section>
         )}
         {session.guest ? (

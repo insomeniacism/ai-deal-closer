@@ -191,7 +191,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/product": {
+    "/api/products": {
         parameters: {
             query?: never;
             header?: never;
@@ -200,8 +200,77 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Buat produk pertama toko atau perbarui produk dan batas agennya */
-        post: operations["saveProduct"];
+        /** Tambah produk; batas yang tidak disebut memakai bawaan toko */
+        post: operations["createProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tambah dan perbarui banyak produk menurut kodenya, atau hanya memeriksanya */
+        post: operations["importProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Perbarui bagian produk yang disebut */
+        post: operations["updateProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Arsipkan produk atau jual lagi */
+        post: operations["archiveProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Foto produk */
+        get: operations["getPhoto"];
+        put?: never;
+        /** Ganti atau hapus foto produk */
+        post: operations["savePhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -494,6 +563,16 @@ export interface components {
             id: number;
             code: string;
             name: string;
+            kind: components["schemas"]["Kind"];
+            category: string;
+            description: string;
+            attributes: components["schemas"]["Attribute"][];
+            archived: boolean;
+            /**
+             * Format: int64
+             * @description 0: belum ada foto
+             */
+            photo_version: number;
             physical_stock: number;
             safety_stock: number;
             cogs: components["schemas"]["Rupiah"];
@@ -504,6 +583,15 @@ export interface components {
             reservation_ttl_ms: number;
             cod_needs_approval: boolean;
             available: number;
+        };
+        /**
+         * @description goods: barang; single: hanya ada satu, mis. rumah; service: jasa tanpa stok
+         * @enum {string}
+         */
+        Kind: "goods" | "single" | "service";
+        Attribute: {
+            name: string;
+            value: string;
         };
         Channel: {
             channel: string;
@@ -707,6 +795,11 @@ export interface components {
             defaults: components["schemas"]["Defaults"];
         };
         NewDemand: {
+            /**
+             * Format: int64
+             * @description Boleh kosong bila produknya hanya satu
+             */
+            sku_id?: number;
             channel: string;
             buyer: string;
             qty: number;
@@ -723,17 +816,47 @@ export interface components {
                 payment: components["schemas"]["Payment"];
             };
         };
+        /** @description Bagian yang tidak disebut memakai nilai lama, atau bawaan toko untuk produk baru */
         ProductInput: {
-            code: string;
-            name: string;
-            physical_stock: number;
-            safety_stock: number;
-            cogs: components["schemas"]["Rupiah"];
-            list_price: components["schemas"]["Rupiah"];
-            min_price: components["schemas"]["Rupiah"];
-            min_contribution: components["schemas"]["Rupiah"];
-            hold_minutes: number;
-            cod_needs_approval: boolean;
+            code?: string;
+            name?: string;
+            kind?: components["schemas"]["Kind"];
+            category?: string;
+            description?: string;
+            attributes?: components["schemas"]["Attribute"][];
+            physical_stock?: number;
+            safety_stock?: number;
+            cogs?: components["schemas"]["Rupiah"];
+            list_price?: components["schemas"]["Rupiah"];
+            min_price?: components["schemas"]["Rupiah"];
+            min_contribution?: components["schemas"]["Rupiah"];
+            hold_minutes?: number;
+            cod_needs_approval?: boolean;
+        };
+        ProductImport: {
+            /** @description Hanya memeriksa tanpa menyimpan */
+            dry_run: boolean;
+            rows: components["schemas"]["ProductInput"][];
+        };
+        ImportResult: {
+            created: number;
+            updated: number;
+            failed: number;
+            rows: {
+                row: number;
+                code: string;
+                name: string;
+                /** @enum {string} */
+                action: "create" | "update" | "error";
+                message: string;
+            }[];
+        };
+        ArchiveInput: {
+            archived: boolean;
+        };
+        PhotoInput: {
+            /** @description Base64 JPG, PNG, atau WebP; kosong untuk menghapus */
+            data: string;
         };
         StoreProfile: {
             name: string;
@@ -775,6 +898,11 @@ export interface components {
             price: components["schemas"]["Rupiah"];
         };
         NewConversation: {
+            /**
+             * Format: int64
+             * @description Boleh kosong bila produknya hanya satu
+             */
+            sku_id?: number;
             channel: string;
             buyer: string;
             text: string;
@@ -1035,7 +1163,7 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
-    saveProduct: {
+    createProduct: {
         parameters: {
             query?: never;
             header?: never;
@@ -1045,6 +1173,141 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProductInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    importProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductImport"];
+            };
+        };
+        responses: {
+            /** @description Hasil tiap baris */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    archiveProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Foto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    savePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoInput"];
             };
         };
         responses: {

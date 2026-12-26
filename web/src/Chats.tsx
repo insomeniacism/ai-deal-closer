@@ -1,9 +1,9 @@
 import type { Act } from "./App";
 import { Talk } from "./DealPage";
 import { chatDeals, stageName, type Deal } from "./deals";
-import { ago, channelName } from "./format";
+import { ago } from "./format";
 import { Head } from "./Shell";
-import { ChannelIcon } from "./ui/Icon";
+import { Who } from "./DealBoard";
 
 /** Kotak masuk: semua chat dari semua kanal, yang terbaru di atas. */
 export function Chats({ id, deals, act, simulated }: { id: number; deals: Deal[]; act: Act; simulated: boolean }) {
@@ -16,7 +16,7 @@ export function Chats({ id, deals, act, simulated }: { id: number; deals: Deal[]
       {!open ? (
         <section className="panel blank">
           <p>Belum ada chat. Pesan buyer dari kanal akan masuk ke sini.</p>
-          {simulated && <a className="link" href="#/beli">Coba kirim pesan sebagai buyer</a>}
+          {simulated && <a className="link" href="#/beli">Tes agen dengan pesan pertama</a>}
         </section>
       ) : (
         <div className="panel inbox">
@@ -26,7 +26,7 @@ export function Chats({ id, deals, act, simulated }: { id: number; deals: Deal[]
               <a className="link inbox-back" href="#/chat">Semua chat</a>
               <p><b>{open.buyer}</b><span className={`stage is-${open.stage}`}>{stageName[open.stage]}</span></p>
               <a className="link" href={open.href}>Buka deal</a>
-              <small className="muted">{open.now}</small>
+              <small className="muted">{open.sku.name}. {open.now}</small>
             </header>
             <Talk key={open.chat!.id} deal={open} act={act} simulated={simulated} />
           </div>
@@ -45,7 +45,7 @@ export function ChatList({ chats, current }: { chats: Deal[]; current?: number }
         return (
           <li key={d.key}>
             <a href={`#/chat/${d.chat!.id}`} aria-current={d.chat!.id === current ? "true" : undefined}>
-              <span className="rows-who"><b>{d.buyer}</b><ChannelIcon channel={d.channel} size={13} /><span className="sr-only">{channelName(d.channel)}</span></span>
+              <Who d={d} />
               <time className="muted">{ago(last?.created_at ?? d.at)}</time>
               <span className="chat-last">{last ? who + last.text : "Belum ada pesan"}</span>
               {d.stage === "owner" && <span className="dot"><span className="sr-only">Menunggu Anda</span></span>}

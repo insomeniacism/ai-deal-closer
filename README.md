@@ -72,13 +72,13 @@ Sesi disimpan di cookie `HttpOnly`, password memakai Argon2id. Semua tabel opera
 
 Menu samping (tab bawah di HP): Ringkasan, Deal per tahap, Chat, Produk, dan Pengaturan. Kerangkanya di `web/src/Shell.tsx`.
 
-1. **Produk dan batas:** owner mengisi modal, stok, harga terendah, dan sisa bersih minimal.
+1. **Produk dan batas:** owner menambah produk satu per satu atau mengimpor CSV, lalu mengisi modal, stok, harga terendah, dan sisa bersih minimal. Produk bisa berupa barang, unit tunggal (rumah, mobil), atau jasa.
 2. **Negosiasi:** buyer menawar di chat. Agen menghitung sisa bersih lalu menerima atau menawar balik di dalam batas.
 3. **Menunggu owner:** tawaran di luar batas berhenti di sini. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat dan mengunci deal sendiri.
 4. **Menunggu bayar:** stok ditahan dan tautan bayar terkirim. Bila lewat waktu, stok dilepas.
 5. **Terbayar:** stok fisik berkurang dan semua kanal disamakan.
 
-Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Coba jadi buyer** meniru HP buyer karena kanal WhatsApp masih simulasi.
+Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Tes agen** meniru HP buyer karena kanal WhatsApp masih simulasi; di HP tautannya ada di Pengaturan.
 
 Cek health endpoint:
 
@@ -112,11 +112,14 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
 | `POST /api/demo/reset` | Kembalikan data contoh (hanya toko demo) |
 | `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, dan batas agen bawaan untuk produk baru |
-| `POST /api/product` | Buat atau ubah produk, stok, dan batas agen |
-| `POST /api/demands` | Permintaan buyer dari simulator: `channel`, `buyer`, `qty`, `price`, `payment` |
+| `POST /api/products`, `POST /api/products/{id}` | Tambah atau ubah produk; isian yang tidak disebut tidak berubah |
+| `POST /api/products/{id}/archive` | Berhenti menjual atau menjual lagi: `archived` |
+| `GET`, `POST /api/products/{id}/photo` | Foto produk; `data` base64, kosong untuk menghapus |
+| `POST /api/products/import` | Impor sampai 1.000 baris: `rows`, `dry_run`. Kode yang sama diperbarui, baris yang salah dilewati |
+| `POST /api/demands` | Permintaan buyer dari simulator: `channel`, `buyer`, `qty`, `price`, `payment`, dan `sku_id` bila produknya lebih dari satu |
 | `POST /api/demands/{id}/accept-offer` | Buyer menerima tawaran balik agen |
 | `POST /api/approvals/{id}` | Keputusan owner: `approve`, `note`; penolakan boleh membawa `counter` (`price`, `payment`) |
-| `POST /api/conversations` | Buka chat buyer (kanal langsung saja): `channel`, `buyer`, `text` |
+| `POST /api/conversations` | Buka chat buyer (kanal langsung saja): `channel`, `buyer`, `text`, dan `sku_id` bila produknya lebih dari satu |
 | `POST /api/conversations/{id}/messages` | Pesan buyer berikutnya: `text` |
 | `POST /api/conversations/{id}/takeover`, `/release` | Owner mengambil alih chat / mengembalikannya ke agen |
 | `POST /api/conversations/{id}/replies` | Balasan owner di chat yang diambil alih: `text` |

@@ -447,7 +447,39 @@ func AvailableIn(ctx context.Context, q database.Querier, store domain.StoreID, 
 		return 0, err
 	}
 	held, err := Held(ctx, q, store, skuID)
-	return max(0, s.Physical-s.Safety-held), err
+	return s.Free(held), err
+}
+
+// Levels adalah stok bebas semua produk toko, dibaca sekaligus.
+func (l *Ledger) Levels(ctx context.Context) (free map[int64]int, err error) {
+	err = l.tx(ctx, func(tx *sql.Tx) error {
+		free, err = LevelsIn(ctx, tx, l.store)
+		return err
+	})
+	return free, err
+}
+
+// LevelsIn adalah Levels di dalam transaksi pemanggil.
+func LevelsIn(ctx context.Context, q database.Querier, store domain.StoreID) (map[int64]int, error) {
+	type hold struct {
+		sku int64
+		qty int
+	}
+	hs, err := database.List(ctx, q, func(h *hold) []any { return []any{&h.sku, &h.qty} },
+		`SELECT sku_id, sum(qty) FROM promises WHERE store_id = ? AND status = 'active' GROUP BY sku_id`, store)
+	if err != nil {
+		return nil, err
+	}
+	held := map[int64]int{}
+	for _, h := range hs {
+		held[h.sku] = h.qty
+	}
+	ss, err := catalog.Stocks(ctx, q, store)
+	free := map[int64]int{}
+	for _, s := range ss {
+		free[s.ID] = s.Free(held[s.ID])
+	}
+	return free, err
 }
 
 // Held adalah jumlah unit yang sedang dijanjikan.

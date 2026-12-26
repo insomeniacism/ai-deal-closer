@@ -3,8 +3,6 @@ package catalog
 import (
 	"fmt"
 	"net/http"
-	"strings"
-	"time"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/platform/httpapi"
@@ -12,60 +10,92 @@ import (
 
 // HTTP menerima produk dan batas agen dari owner.
 type HTTP struct {
-	// Save membuat produk pertama toko, atau memperbarui yang sudah ada.
-	Save         func(r *http.Request, code string, s SKU) (any, error)
+	Catalog *Store
+	// Save membuat produk (id 0) atau memperbaruinya.
+	Save func(r *http.Request, id int64, d Draft) (any, error)
+	// Import menyimpan banyak produk sekaligus; dry hanya memeriksa.
+	Import       func(r *http.Request, rows []Draft, dry bool) (any, error)
+	Archive      func(r *http.Request, id int64, archived bool) (any, error)
+	SavePhoto    func(r *http.Request, id int64, data []byte) (any, error)
 	SaveDefaults func(*http.Request, Defaults) (any, error)
 }
 
 func (h HTTP) Routes() []httpapi.Route {
 	return []httpapi.Route{
-		{Method: "POST", Path: "/api/product", Access: httpapi.Owner, Handler: httpapi.Handle(h.save)},
+		{Method: "POST", Path: "/api/products", Access: httpapi.Owner, Handler: httpapi.Handle(h.create)},
+		{Method: "POST", Path: "/api/products/import", Access: httpapi.Owner, Handler: httpapi.Handle(h.importRows)},
+		{Method: "POST", Path: "/api/products/{id}", Access: httpapi.Owner, Handler: httpapi.Handle(h.update)},
+		{Method: "POST", Path: "/api/products/{id}/archive", Access: httpapi.Owner, Handler: httpapi.Handle(h.archive)},
+		{Method: "GET", Path: "/api/products/{id}/photo", Access: httpapi.Owner, Handler: h.photo},
+		{Method: "POST", Path: "/api/products/{id}/photo", Access: httpapi.Owner, Handler: httpapi.Handle(h.savePhoto)},
 		{Method: "POST", Path: "/api/settings/limits", Access: httpapi.Owner, Handler: httpapi.Handle(h.saveDefaults)},
 	}
 }
 
-const (
-	maxPrice = domain.Rupiah(1_000_000_000)
-	maxStock = 100_000
-	maxHold  = 7 * 24 * 60 // menit
-)
+func (h HTTP) create(r *http.Request) (any, error) {
+	var d Draft
+	if err := httpapi.ReadJSON(r, &d); err != nil {
+		return nil, err
+	}
+	return h.Save(r, 0, d)
+}
 
-func (h HTTP) save(r *http.Request) (any, error) {
+func (h HTTP) update(r *http.Request) (any, error) {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var d Draft
+	if err := httpapi.ReadJSON(r, &d); err != nil {
+		return nil, err
+	}
+	return h.Save(r, id, d)
+}
+
+// MaxImport adalah batas baris satu kali impor.
+const MaxImport = 1000
+
+func (h HTTP) importRows(r *http.Request) (any, error) {
 	var in struct {
-		Code             string        `json:"code"`
-		Name             string        `json:"name"`
-		PhysicalStock    int           `json:"physical_stock"`
-		SafetyStock      int           `json:"safety_stock"`
-		COGS             domain.Rupiah `json:"cogs"`
-		ListPrice        domain.Rupiah `json:"list_price"`
-		MinPrice         domain.Rupiah `json:"min_price"`
-		MinContribution  domain.Rupiah `json:"min_contribution"`
-		HoldMinutes      int           `json:"hold_minutes"`
-		CODNeedsApproval bool          `json:"cod_needs_approval"`
+		DryRun bool    `json:"dry_run"`
+		Rows   []Draft `json:"rows"`
+	}
+	if err := httpapi.ReadLargeJSON(r, &in, 4<<20); err != nil {
+		return nil, err
+	}
+	if len(in.Rows) == 0 || len(in.Rows) > MaxImport {
+		return nil, fmt.Errorf("%w: sekali impor 1 sampai 1.000 baris", domain.ErrInvalidInput)
+	}
+	return h.Import(r, in.Rows, in.DryRun)
+}
+
+func (h HTTP) archive(r *http.Request) (any, error) {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		Archived *bool `json:"archived"`
 	}
 	if err := httpapi.ReadJSON(r, &in); err != nil {
 		return nil, err
 	}
-	in.Name, in.Code = strings.TrimSpace(in.Name), strings.TrimSpace(in.Code)
-	for _, c := range []struct {
-		bad bool
-		msg string
-	}{
-		{in.Name == "" || len(in.Name) > 120, "nama produk wajib diisi, maksimal 120 karakter"},
-		{in.Code == "" || len(in.Code) > 40, "kode produk wajib diisi, maksimal 40 karakter"},
-		{in.PhysicalStock < 0 || in.PhysicalStock > maxStock, "stok harus 0 sampai 100.000"},
-		{in.SafetyStock < 0 || in.SafetyStock > maxStock, "stok cadangan harus 0 sampai 100.000"},
-		{in.COGS < 0 || in.COGS > maxPrice, "modal tidak valid"},
-		{in.ListPrice <= 0 || in.ListPrice > maxPrice, "harga normal wajib diisi"},
-		{in.MinPrice <= 0 || in.MinPrice > in.ListPrice, "harga terendah harus di antara nol dan harga normal"},
-		{in.MinContribution < 0 || in.MinContribution > maxPrice, "sisa bersih minimal tidak valid"},
-		{in.HoldMinutes < 5 || in.HoldMinutes > maxHold, "stok bisa ditahan 5 menit sampai 7 hari"},
-	} {
-		if c.bad {
-			return nil, fmt.Errorf("%w: %s", domain.ErrInvalidInput, c.msg)
-		}
+	if in.Archived == nil {
+		return nil, fmt.Errorf("%w: archived wajib diisi", domain.ErrInvalidInput)
 	}
-	return h.Save(r, in.Code, SKU{Name: in.Name, Physical: in.PhysicalStock, Safety: in.SafetyStock, COGS: in.COGS,
-		Mandate: domain.Mandate{ListPrice: in.ListPrice, MinPrice: in.MinPrice, MinContribution: in.MinContribution,
-			ReservationTTL: time.Duration(in.HoldMinutes) * time.Minute, CODNeedsApproval: in.CODNeedsApproval}})
+	return h.Archive(r, id, *in.Archived)
+}
+
+func (h HTTP) savePhoto(r *http.Request) (any, error) {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		Data []byte `json:"data"` // base64; kosong untuk menghapus
+	}
+	if err := httpapi.ReadLargeJSON(r, &in, maxPhoto*2); err != nil {
+		return nil, err
+	}
+	return h.SavePhoto(r, id, in.Data)
 }

@@ -2,57 +2,14 @@ package app
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"net/http"
 
-	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/catalog"
-	"ai-deal-closer/internal/modules/deals"
-	"ai-deal-closer/internal/platform/database"
 )
 
 // Tindakan owner yang melibatkan lebih dari satu modul.
-
-// saveProduct membuat produk pertama toko atau memperbaruinya, lalu menyamakan
-// stok kanal dan memberi stok baru ke daftar tunggu.
-func (t *tenant) saveProduct(r *http.Request, code string, s catalog.SKU) (any, error) {
-	ctx := context.WithoutCancel(r.Context())
-	var err error
-	if s.ID, err = t.catalog.Default(ctx); errors.Is(err, domain.ErrNotFound) {
-		// Di production belum ada kanal, jadi produknya belum dipetakan ke mana pun.
-		var ms []catalog.Mapping
-		if t.app.env.Simulated() {
-			ms = demo.Mappings(code)
-		}
-		err = t.engine.Exclusive(func() error {
-			return database.Tx(ctx, t.app.db, func(tx *sql.Tx) error {
-				s.ID, err = catalog.Add(ctx, tx, t.store, code, s, ms)
-				return err
-			})
-		})
-	}
-	if err != nil {
-		return nil, err
-	}
-	return t.act(r, "owner", "product_saved", s, func(ctx context.Context, _ int64) (any, error) {
-		if err := database.Tx(ctx, t.app.db, func(tx *sql.Tx) error {
-			held, err := deals.Held(ctx, tx, t.store, s.ID)
-			if err != nil {
-				return err
-			}
-			if s.Physical < held {
-				return fmt.Errorf("%w: %d unit sudah dijanjikan ke buyer, stok tidak bisa kurang dari itu", domain.ErrInvalidState, held)
-			}
-			return catalog.Update(ctx, tx, t.store, code, s)
-		}); err != nil {
-			return nil, err
-		}
-		return t.ledger.Promote(ctx, s.ID)
-	})
-}
 
 func (t *tenant) saveDefaults(r *http.Request, d catalog.Defaults) (any, error) {
 	if err := t.catalog.SaveDefaults(r.Context(), d); err != nil {
@@ -68,7 +25,7 @@ func (t *tenant) handover(r *http.Request, convID int64, owner bool) (any, error
 	if owner {
 		action = "chat_taken_over"
 	}
-	return t.act(r, "owner", action, map[string]any{"conversation_id": convID}, func(ctx context.Context, _ int64) (any, error) {
+	return t.act(r, "owner", action, map[string]any{"conversation_id": convID}, func(ctx context.Context) (any, error) {
 		if err := t.chats.SetOwnerHandles(ctx, convID, owner); err != nil || !owner {
 			return nil, err
 		}
@@ -77,7 +34,7 @@ func (t *tenant) handover(r *http.Request, convID int64, owner bool) (any, error
 }
 
 func (t *tenant) reply(r *http.Request, convID int64, text string) (any, error) {
-	return t.act(r, "owner", "owner_replied", map[string]any{"conversation_id": convID, "text": text}, func(ctx context.Context, _ int64) (any, error) {
+	return t.act(r, "owner", "owner_replied", map[string]any{"conversation_id": convID, "text": text}, func(ctx context.Context) (any, error) {
 		if _, err := t.ownedChat(ctx, convID); err != nil {
 			return nil, err
 		}

@@ -22,6 +22,7 @@ func addOwner(t *testing.T, a *App) {
 }
 
 func TestTokoLainTidakTerlihatDanTidakBisaDiubah(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	c.rush()
 	a := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Rahasia A","text":"halo"}`, 200)
@@ -79,6 +80,7 @@ func TestTokoLainTidakTerlihatDanTidakBisaDiubah(t *testing.T) {
 }
 
 func TestDatabaseMenolakRelasiLintasToko(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	s := c.rush()
 	c.visitor()
@@ -89,6 +91,7 @@ func TestDatabaseMenolakRelasiLintasToko(t *testing.T) {
 }
 
 func TestJejakSSEHanyaUntukTokonya(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	storeA := c.http
 	c.visitor()
@@ -118,6 +121,7 @@ func TestJejakSSEHanyaUntukTokonya(t *testing.T) {
 }
 
 func TestSesi(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	addOwner(t, c.srv)
 	guest := c.store
@@ -155,6 +159,7 @@ func TestSesi(t *testing.T) {
 }
 
 func TestTokoPengunjungDihapusSetelahSesiHabis(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	addOwner(t, c.srv)
 	c.rush()
@@ -182,6 +187,7 @@ func TestTokoPengunjungDihapusSetelahSesiHabis(t *testing.T) {
 }
 
 func TestPemilikDivalidasi(t *testing.T) {
+	t.Parallel()
 	a := start(t).srv
 	for _, in := range [][3]string{{"bukan email", "kata-sandi-panjang", "Toko"}, {"a@b.c", "pendek", "Toko"}, {"a@b.c", "kata-sandi-panjang", " "}} {
 		if _, err := a.identity.CreateOwner(t.Context(), in[0], in[1], in[2]); err == nil {

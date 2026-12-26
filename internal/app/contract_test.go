@@ -97,6 +97,7 @@ func visit(content openapi3.Content, media string, body []byte) error {
 }
 
 func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
+	t.Parallel()
 	documented := map[string]string{}
 	for path, item := range loadSpec(t).Paths.Map() {
 		for method, op := range item.Operations() {
@@ -126,6 +127,7 @@ const productBody = `{"code":"KMJ-01","name":"Kemeja Flanel","physical_stock":3,
 
 // Setiap rute JSON harus pernah menjawab 200 sesuai skema.
 func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	c.get("/health")
 	c.post("/api/demo/reset", "", 200)
@@ -136,7 +138,12 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.post("/api/settings/store", `{"name":"Toko Baru"}`, 200)
 	c.post("/api/settings/password", `{"current":"kata-sandi-panjang","next":"kata-sandi-lain-lagi"}`, 200)
 	c.post("/api/settings/limits", limitsBody, 200)
-	c.post("/api/product", productBody, 200)
+	p := fmt.Sprintf("/api/products/%d", c.post("/api/products", productBody, 200).SKUs[0].ID)
+	c.post(p, `{"category":"Baju"}`, 200)
+	c.post(p+"/photo", photoBody(t), 200)
+	c.get(p + "/photo")
+	c.post(p+"/archive", `{"archived":true}`, 200)
+	c.post("/api/products/import", `{"dry_run":true,"rows":[{"code":"A"}]}`, 200)
 	s := c.rush()
 	c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 200)
 	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
@@ -155,7 +162,7 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"halo"}`, 200)
 	c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"halo lagi"}`, 200)
 	chat := fmt.Sprintf("/api/conversations/%d", s.Conversations[0].ID)
-	c.post("/api/product", strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":9`, 1), 200)
+	c.post(fmt.Sprintf("/api/products/%d", s.SKUs[0].ID), `{"physical_stock":9}`, 200)
 	c.post(chat+"/takeover", "", 200)
 	c.post(chat+"/replies", `{"text":"Saya bantu langsung ya"}`, 200)
 	c.post(chat+"/deal", `{"qty":1,"price":440000,"payment":"transfer"}`, 200)
@@ -172,6 +179,7 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 }
 
 func TestAlamatTakDikenalMenjawabJSON(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	for _, m := range []string{"GET", "POST"} {
 		req, _ := http.NewRequest(m, c.url+"/api/tidak-ada", nil)
@@ -189,6 +197,7 @@ func TestAlamatTakDikenalMenjawabJSON(t *testing.T) {
 }
 
 func TestProductionTanpaDemoDanMenutupRuteOwner(t *testing.T) {
+	t.Parallel()
 	db, err := database.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -46,16 +46,15 @@ func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
 		if s.SKUs, err = catalog.SKUViews(ctx, tx, h.Store); err != nil {
 			return err
 		}
-		for i := range s.SKUs {
-			k := &s.SKUs[i]
-			if k.Available, err = deals.AvailableIn(ctx, tx, h.Store, k.ID); err != nil {
-				return err
-			}
+		free, err := deals.LevelsIn(ctx, tx, h.Store)
+		if err != nil {
+			return err
 		}
-		if len(s.SKUs) > 0 { // MVP hanya menangani satu SKU
-			if s.Restock, err = deals.RestockFor(ctx, tx, h.Store, s.SKUs[0].ID); err != nil {
-				return err
-			}
+		for i := range s.SKUs {
+			s.SKUs[i].Available = free[s.SKUs[i].ID]
+		}
+		if s.Restock, err = deals.RestockAll(ctx, tx, h.Store); err != nil {
+			return err
 		}
 		if s.Defaults, err = catalog.LoadDefaults(ctx, tx, h.Store); err != nil {
 			return err

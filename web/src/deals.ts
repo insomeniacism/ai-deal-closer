@@ -12,7 +12,7 @@ export const stages: Stage[] = ["nego", "owner", "pay", "paid"];
 
 export type Terms = { price: number; payment: Payment; contribution: number };
 export type Deal = {
-  key: string; href: string; buyer: string; channel: string; stage: Stage; at: number;
+  key: string; href: string; sku: Sku; buyer: string; channel: string; stage: Stage; at: number;
   /** Satu kalimat: apa yang sedang terjadi. */
   now: string;
   /** Tidak bisa selesai tanpa tindakan di luar aplikasi, mis. mengembalikan uang. */
@@ -24,15 +24,16 @@ export type Deal = {
 export const termsOf = (json: string | null | undefined) => (json ? parse<Terms | null>(json, null) : null);
 
 /** Satu permintaan adalah satu deal. Chat yang belum menyebut harga juga dihitung. */
-export function dealsOf(state: State, sku: Sku): Deal[] {
+export function dealsOf(state: State): Deal[] {
+  const skus = new Map(state.skus.map((s) => [s.id, s]));
   const seen = new Set<number>();
   const deals: Deal[] = [];
   for (const d of state.demands) { // terbaru lebih dulu
     const latest = d.conversation_id !== null && !seen.has(d.conversation_id);
     if (d.conversation_id !== null) seen.add(d.conversation_id);
-    deals.push(build(state, sku, d, state.conversations.find((c) => c.id === d.conversation_id), latest));
+    deals.push(build(state, skus.get(d.sku_id)!, d, state.conversations.find((c) => c.id === d.conversation_id), latest));
   }
-  for (const c of state.conversations) if (!seen.has(c.id)) deals.push(build(state, sku, undefined, c, true));
+  for (const c of state.conversations) if (!seen.has(c.id)) deals.push(build(state, skus.get(c.sku_id)!, undefined, c, true));
   return deals.sort((a, b) => b.at - a.at);
 }
 
@@ -58,7 +59,7 @@ function build(state: State, sku: Sku, d: Demand | undefined, chat: Conversation
       case "released": return ["lost", "Stok dilepas"];
       case "rejected": return ["lost", `Anda menolak ${rupiah(d.price)}`];
       case "conflict": return ["lost", "Pesanan marketplace masuk saat stok habis", true];
-      case "reserved": return ["pay", promise ? `Stok ditahan sampai ${when(promise.expires_at)}` : "Tautan bayar terkirim"];
+      case "reserved": return ["pay", promise ? `${sku.kind === "service" ? "Harus dibayar sebelum" : "Stok ditahan sampai"} ${when(promise.expires_at)}` : "Tautan bayar terkirim"];
     }
     if (mine) return ["owner", last?.sender === "buyer" ? "Buyer menunggu balasan Anda" : "Anda yang membalas chat ini"];
     if (approval) {
@@ -75,7 +76,7 @@ function build(state: State, sku: Sku, d: Demand | undefined, chat: Conversation
 
   const href = d ? `#/deal/${d.id}` : `#/deal/c${chat!.id}`; // chat tanpa tawaran belum punya nomor deal
   return {
-    key: href, href, stage, now, problem, at: ended, buyer: d?.buyer ?? chat!.buyer, channel: d?.channel ?? chat!.channel,
+    key: href, href, sku, stage, now, problem, at: ended, buyer: d?.buyer ?? chat!.buyer, channel: d?.channel ?? chat!.channel,
     demand: d, chat, approval, order, offer, messages, run,
   };
 }

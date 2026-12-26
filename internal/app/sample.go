@@ -11,7 +11,6 @@ import (
 	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
 	"ai-deal-closer/internal/modules/identity"
@@ -28,8 +27,15 @@ func (a *App) fillSample(ctx context.Context, store domain.StoreID) error {
 		if err := demo.Wipe(ctx, tx, store); err != nil {
 			return err
 		}
-		sku, err = catalog.Add(ctx, tx, store, demo.SampleCode, demo.SampleSKU, demo.Mappings(demo.SampleCode))
-		return err
+		if sku, err = demo.AddSKU(ctx, tx, store, demo.SampleSKU); err != nil {
+			return err
+		}
+		for _, s := range demo.SampleCatalog {
+			if _, err := demo.AddSKU(ctx, tx, store, s); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -42,7 +48,7 @@ func (a *App) fillSample(ctx context.Context, store domain.StoreID) error {
 	for i, d := range demo.SampleDeals {
 		at = end.Add(-d.Ago)
 		// Reservasi yang lewat waktu sebelum deal ini dimulai dilepas lebih dulu.
-		if err := e.Tick(ctx, sku); err != nil {
+		if err := e.Tick(ctx); err != nil {
 			return err
 		}
 		if err := playSample(ctx, e, ledger, chats, sku, fmt.Sprintf("CONTOH-%d", i+1), d, func(t time.Duration) { at = at.Add(t) }); err != nil {
@@ -50,7 +56,7 @@ func (a *App) fillSample(ctx context.Context, store domain.StoreID) error {
 		}
 	}
 	at = end
-	return errors.Join(e.Tick(ctx, sku), e.BriefApprovals(ctx))
+	return errors.Join(e.Tick(ctx), e.BriefApprovals(ctx))
 }
 
 // AddSampleOwner membuat akun owner yang tokonya langsung berisi data contoh,
@@ -71,7 +77,7 @@ func playSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, chats *co
 	if d.Channel != "" {
 		costs, _ := demo.QuoteCosts(d.Channel, domain.PaymentChannel)
 		order := domain.Demand{SKUID: sku, Channel: d.Channel, Buyer: d.Buyer, Qty: 1, Price: d.Price, Payment: domain.PaymentChannel, Costs: costs}
-		_, err := e.Do(ctx, sku, "channel", "order_confirmed", map[string]string{"order_id": ref}, func(ctx context.Context) (any, error) {
+		_, err := e.Do(ctx, "channel", "order_confirmed", map[string]string{"order_id": ref}, func(ctx context.Context) (any, error) {
 			return l.CommitOrder(ctx, order, ref)
 		})
 		return err
@@ -102,7 +108,7 @@ func playSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, chats *co
 		if err != nil {
 			return err
 		}
-		_, err = e.Do(ctx, sku, "payment", "payment_received", map[string]string{"ref": ref}, func(ctx context.Context) (any, error) {
+		_, err = e.Do(ctx, "payment", "payment_received", map[string]string{"ref": ref}, func(ctx context.Context) (any, error) {
 			return l.ConfirmPayment(ctx, token, ref, demand.Price*domain.Rupiah(demand.Qty))
 		})
 		return err
@@ -112,7 +118,7 @@ func playSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, chats *co
 		return errors.Join(err, errors.New("tidak ada approval untuk ditolak"))
 	}
 	id := pending[len(pending)-1]
-	if _, err := e.Do(ctx, sku, "owner", "approval_decided", map[string]any{"approval_id": id, "approve": false}, func(ctx context.Context) (any, error) {
+	if _, err := e.Do(ctx, "owner", "approval_decided", map[string]any{"approval_id": id, "approve": false}, func(ctx context.Context) (any, error) {
 		return nil, l.DecideApproval(ctx, id, false, "")
 	}); err != nil {
 		return err
@@ -138,5 +144,5 @@ func (t *tenant) refillSample(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	return t.tick(ctx)
+	return t.engine.Tick(ctx)
 }

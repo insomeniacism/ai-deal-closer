@@ -24,7 +24,7 @@ export function Shell({ session, state, deals, page, stage, onLeave, children }:
       <Icon name={icon} size={18} /><span className="item-label">{label}</span>{extra}
     </a>
   );
-  const channels = [...new Set(state.channels.map((c) => c.channel))];
+  const channels = [...new Set(state.costs.map((c) => c.channel))];
 
   return (
     <div className={narrow ? "ui app is-narrow" : "ui app"}>
@@ -53,12 +53,6 @@ export function Shell({ session, state, deals, page, stage, onLeave, children }:
           <h2 className="side-group">Toko</h2>
           {link("produk", "package", "Produk")}
           {link("pengaturan", "mandate", "Pengaturan")}
-          {session.simulated && (
-            <>
-              <h2 className="side-group">Uji coba</h2>
-              {link("beli", "phone", "Coba jadi buyer")}
-            </>
-          )}
         </nav>
 
         <div className="side-foot">
@@ -68,6 +62,7 @@ export function Shell({ session, state, deals, page, stage, onLeave, children }:
               <small>{session.simulated ? "Kanal simulasi" : "Kanal terhubung"}</small>
             </p>
           )}
+          {session.simulated && link("beli", "phone", "Tes agen")}
           <button className="item" onClick={toggle} aria-expanded={!narrow} title={narrow ? "Lebarkan menu" : undefined}>
             <Icon name="panel" size={18} /><span className="item-label">Kecilkan menu</span>
           </button>

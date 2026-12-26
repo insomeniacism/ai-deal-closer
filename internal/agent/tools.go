@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/modules/channels"
@@ -16,6 +17,10 @@ type demandArg struct {
 
 type skuArg struct {
 	SKUID int64 `json:"sku_id"`
+}
+
+type skusArg struct {
+	SKUIDs []int64 `json:"sku_ids"`
 }
 
 type promiseArg struct {
@@ -34,8 +39,8 @@ type PaymentLink struct {
 }
 
 type SyncResult struct {
-	Available int      `json:"available"`
-	Channels  []string `json:"channels"`
+	Products int      `json:"products"`
+	Channels []string `json:"channels"`
 }
 
 func (e *Engine) evaluateDemand(ctx context.Context, a demandArg) (domain.Evaluation, error) {
@@ -123,31 +128,36 @@ func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLi
 	return l, err
 }
 
-func (e *Engine) syncChannelStock(ctx context.Context, a skuArg) (SyncResult, error) {
-	n, err := e.cfg.Deals.Available(ctx, a.SKUID)
+// syncChannelStock menyamakan beberapa produk sekaligus, supaya impor CSV
+// tercatat sebagai satu langkah.
+func (e *Engine) syncChannelStock(ctx context.Context, a skusArg) (SyncResult, error) {
+	res := SyncResult{Channels: []string{}}
+	levels, err := e.cfg.Deals.Levels(ctx)
 	if err != nil {
-		return SyncResult{}, err
+		return res, err
 	}
-	targets, err := e.cfg.Catalog.Mappings(ctx, a.SKUID)
-	if err != nil {
-		return SyncResult{}, err
-	}
-	res := SyncResult{Available: n, Channels: []string{}}
 	var errs []error
-	for _, t := range targets {
-		ch, err := e.channel(t.Channel)
-		if err == nil {
-			err = ch.PushStock(ctx, t.ExternalSKU, n)
-		}
-		if err == nil {
-			err = e.cfg.Catalog.SetSynced(ctx, t.Channel, a.SKUID, n)
-		}
+	for _, id := range a.SKUIDs {
+		targets, err := e.cfg.Catalog.Mappings(ctx, id)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", t.Channel, err))
-			continue
+			return res, err
 		}
-		res.Channels = append(res.Channels, t.Channel)
+		for _, t := range targets {
+			ch, err := e.channel(t.Channel)
+			if err == nil {
+				err = ch.PushStock(ctx, t.ExternalSKU, levels[id])
+			}
+			if err == nil {
+				err = e.cfg.Catalog.SetSynced(ctx, t.Channel, id, levels[id])
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", t.Channel, err))
+			} else if !slices.Contains(res.Channels, t.Channel) {
+				res.Channels = append(res.Channels, t.Channel)
+			}
+		}
 	}
+	res.Products = len(a.SKUIDs)
 	return res, errors.Join(errs...)
 }
 

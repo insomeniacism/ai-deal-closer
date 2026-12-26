@@ -10,6 +10,7 @@ import (
 )
 
 func TestGantiPasswordMengakhiriSesiLain(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	c.post("/api/settings/password", `{"current":"","next":"kata-sandi-lain-lagi"}`, 409) // pengunjung demo tidak punya password
 	addOwner(t, c.srv)
@@ -42,6 +43,7 @@ func TestGantiPasswordMengakhiriSesiLain(t *testing.T) {
 }
 
 func TestPengaturanTokoTerpisah(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	first := c.store
 	c.post("/api/settings/store", `{"name":"  "}`, 400)

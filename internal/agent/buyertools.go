@@ -436,7 +436,7 @@ func (e *Engine) reserveForChat(ctx context.Context, c conversation, d *domain.D
 			res.Status = string(dec.Outcome)
 		}
 	}
-	if err := e.settle(ctx, c.SKUID); err != nil {
+	if err := e.settle(ctx); err != nil {
 		return nil, err
 	}
 	switch res.Status {

@@ -10,6 +10,7 @@ import (
 
 // Toko pengunjung berisi deal contoh di setiap tahap, hasil mesin yang asli.
 func TestDataContohMengisiSetiapTahap(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	for range 2 { // pengisian ulang memberi hasil yang sama
 		s := c.post("/api/demo/reset", "", 200)
@@ -34,6 +35,7 @@ func TestDataContohMengisiSetiapTahap(t *testing.T) {
 
 // Akun percobaan lokal: owner biasa, tokonya sudah berisi data contoh.
 func TestOwnerDenganDataContoh(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	if err := AddSampleOwner(t.Context(), c.srv.db, config.Production, "owner@contoh.test", "kata-sandi-panjang", "Toko"); err == nil {
 		t.Fatal("data contoh diterima di production")
@@ -51,6 +53,7 @@ func TestOwnerDenganDataContoh(t *testing.T) {
 }
 
 func TestOwnerMulaiDariTokoKosong(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	addOwner(t, c.srv)
 	c.post("/api/login", loginBody, 200)
@@ -58,17 +61,18 @@ func TestOwnerMulaiDariTokoKosong(t *testing.T) {
 		t.Fatalf("toko owner terisi: %+v", s.SKUs)
 	}
 	c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"halo"}`, 404)
-	c.post("/api/product", strings.Replace(productBody, `"min_price":170000`, `"min_price":210000`, 1), 400)
-	c.check(c.post("/api/product", productBody, 200), 3, 3, nil)
+	c.post("/api/products", strings.Replace(productBody, `"min_price":170000`, `"min_price":210000`, 1), 400)
+	c.check(c.post("/api/products", productBody, 200), 3, 3, nil)
+	path := fmt.Sprintf("/api/products/%d", c.state().SKUs[0].ID)
 
 	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"mau 2 pcs, 200rb transfer"}`, 200)
 	c.check(s, 3, 1, map[string]string{"Ani": "reserved"})
-	c.post("/api/product", strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":1`, 1), 409)
+	c.post(path, strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":1`, 1), 409)
 
 	// Menambah stok langsung memenuhi daftar tunggu dan mengirim tautan bayar.
 	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Bima","text":"mau 2 pcs, 200rb transfer"}`, 200)
 	c.check(s, 3, 1, map[string]string{"Bima": "waitlisted"})
-	s = c.post("/api/product", strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":10`, 1), 200)
+	s = c.post(path, strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":10`, 1), 200)
 	c.check(s, 10, 6, map[string]string{"Bima": "reserved"})
 	if orderOf(s, "Bima").Token == "" {
 		t.Fatal("tautan bayar belum dibuat")
@@ -89,6 +93,7 @@ func (c *client) haggle(buyer string) (s snapshot, chat string) {
 }
 
 func TestOwnerMenawarkanSyaratLain(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	s, chat := c.haggle("Budi")
 	path := fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID)
@@ -117,6 +122,7 @@ func TestOwnerMenawarkanSyaratLain(t *testing.T) {
 }
 
 func TestBuyerMenolakSyaratOwner(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	s, chat := c.haggle("Budi")
 	c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":false,"counter":{"price":448000,"payment":"transfer"}}`, 200)
@@ -128,6 +134,7 @@ func TestBuyerMenolakSyaratOwner(t *testing.T) {
 }
 
 func TestOwnerMengambilAlihChat(t *testing.T) {
+	t.Parallel()
 	c := start(t)
 	s, chat := c.haggle("Budi")
 	id := s.Approvals[0].ID

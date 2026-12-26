@@ -55,14 +55,14 @@ func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 	}
 
 	sims["shopee"].SetDown(errors.New("gangguan"))
-	if err := e.Tick(ctx, sku); err != nil {
+	if err := e.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if last.Error == "" || sims["shopify"].Stock("shopify-SPT-HTM-42") != 2 {
 		t.Fatal("gangguan satu kanal harus tercatat tanpa menghentikan kanal lain")
 	}
 	sims["shopee"].SetDown(nil)
-	if err := e.Tick(ctx, sku); err != nil {
+	if err := e.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := sims["shopee"].Stock("shopee-SPT-HTM-42"); got != 2 {

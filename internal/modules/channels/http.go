@@ -52,7 +52,7 @@ func (h HTTP) order(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := shop.Act(r, "channel", "order_confirmed", in, func(ctx context.Context, _ int64) (any, error) {
+	if _, err := shop.Act(r, "channel", "order_confirmed", in, func(ctx context.Context) (any, error) {
 		sku, err := shop.FindSKU(ctx, in.Channel, in.ExternalSKU)
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, fmt.Errorf("%w: SKU kanal %q belum dipetakan", err, in.ExternalSKU)

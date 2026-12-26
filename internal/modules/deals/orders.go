@@ -105,17 +105,14 @@ func (l *Ledger) Demand(ctx context.Context, id int64) (d domain.Demand, cogs do
 	return d, cogs, m, err
 }
 
-// NewDemands mengembalikan ID permintaan non-chat yang belum diputuskan.
+// NewDemands mengembalikan permintaan non-chat yang belum diputuskan.
 // Permintaan dari chat ditangani agen percakapan.
-func (l *Ledger) NewDemands(ctx context.Context, skuID int64) (ids []int64, err error) {
+func (l *Ledger) NewDemands(ctx context.Context) (ds []domain.Demand, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status = 'new' AND d.conversation_id IS NULL ORDER BY d.id`, skuID)
-		for _, d := range ds {
-			ids = append(ids, d.ID)
-		}
+		ds, err = loadDemands(ctx, tx, l.store, `d.status = 'new' AND d.conversation_id IS NULL ORDER BY d.id`)
 		return err
 	})
-	return ids, err
+	return ds, err
 }
 
 const orderSQL = `SELECT id, promise_id, amount, payment_token, status FROM orders WHERE store_id = ? AND `

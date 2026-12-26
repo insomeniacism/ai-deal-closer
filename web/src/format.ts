@@ -58,6 +58,8 @@ const tools: Record<string, string> = {
   payment_received: "Pembayaran diterima",
   order_confirmed: "Pesanan masuk dari kanal",
   product_saved: "Produk dan batas disimpan",
+  product_archived: "Status jual produk diubah",
+  products_imported: "Produk diimpor dari CSV",
   chat_taken_over: "Chat diambil alih",
   chat_released: "Chat dikembalikan ke agen",
   owner_replied: "Owner membalas",

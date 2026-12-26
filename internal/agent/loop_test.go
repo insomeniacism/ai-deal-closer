@@ -249,7 +249,7 @@ func TestModelLambatTidakMenahanPembayaran(t *testing.T) {
 	go func() { chatDone <- w.StartConversation(context.Background(), w.sku, "whatsapp", "Budi", "halo") }()
 	<-entered
 	go func() {
-		_, err := w.Do(context.Background(), w.sku, "payment", "uji", nil, func(context.Context) (any, error) { return nil, nil })
+		_, err := w.Do(context.Background(), "payment", "uji", nil, func(context.Context) (any, error) { return nil, nil })
 		payDone <- err
 	}()
 	select {

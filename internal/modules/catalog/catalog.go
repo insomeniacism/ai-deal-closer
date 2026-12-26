@@ -1,4 +1,4 @@
-// Package catalog memiliki tabel skus, mandates, dan channel_mappings.
+// Package catalog memiliki tabel skus, mandates, product_photos, dan channel_mappings.
 //
 // Fungsi yang menerima Querier dipakai modul lain di dalam transaksinya
 // sendiri; stok fisik dan mandat tidak dibaca lewat SQL modul lain.
@@ -7,38 +7,79 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/platform/database"
 )
 
+// Kind adalah jenis produk. Jenis menentukan arti stoknya.
+type Kind string
+
+const (
+	Goods   Kind = "goods"   // barang, dihitung per unit
+	Single  Kind = "single"  // hanya ada satu, mis. rumah atau mobil bekas
+	Service Kind = "service" // jasa, tanpa stok
+)
+
+// Unlimited adalah stok jasa: selalu lebih besar dari jumlah yang boleh dipesan.
+const Unlimited = 1_000_000
+
+// Attribute adalah keterangan bebas dari owner, mis. luas tanah.
+type Attribute struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type SKU struct {
-	ID       int64
-	Name     string
-	Physical int
-	Safety   int
-	COGS     domain.Rupiah
-	Mandate  domain.Mandate
+	ID          int64
+	Code, Name  string
+	Kind        Kind
+	Category    string
+	Description string
+	Attributes  []Attribute
+	Archived    bool
+	Physical    int
+	Safety      int
+	COGS        domain.Rupiah
+	Mandate     domain.Mandate
+}
+
+// Free adalah unit yang masih boleh dijanjikan bila held unit sudah dijanjikan.
+func (s SKU) Free(held int) int {
+	switch {
+	case s.Archived:
+		return 0
+	case s.Kind == Service:
+		return Unlimited
+	}
+	return max(0, s.Physical-s.Safety-held)
 }
 
 // Load memuat SKU beserta mandatnya.
 func Load(ctx context.Context, q database.Querier, store domain.StoreID, id int64) (SKU, error) {
 	s := SKU{ID: id}
 	var ttl int64
+	var attrs string
 	m := &s.Mandate
-	err := database.One(ctx, q, []any{&s.Name, &s.Physical, &s.Safety, &s.COGS, &m.ListPrice, &m.MinPrice, &m.MinContribution, &ttl, &m.CODNeedsApproval},
-		`SELECT s.name, s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
+	err := database.One(ctx, q, []any{&s.Code, &s.Name, &s.Kind, &s.Category, &s.Description, &attrs, &s.Archived, &s.Physical, &s.Safety, &s.COGS, &m.ListPrice, &m.MinPrice, &m.MinContribution, &ttl, &m.CODNeedsApproval},
+		`SELECT s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
 		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ? AND s.store_id = ?`, id, store)
+	if err != nil {
+		return s, err
+	}
 	m.ReservationTTL = time.Duration(ttl) * time.Millisecond
-	return s, err
+	return s, json.Unmarshal([]byte(attrs), &s.Attributes)
 }
 
 // TakeStock mengurangi stok fisik bila sisanya tetap minimal keep unit. ok
-// bernilai false bila stoknya tidak cukup, dan tidak ada yang berubah.
+// bernilai false bila stoknya tidak cukup, dan tidak ada yang berubah. Jasa
+// tidak punya stok untuk dikurangi.
 func TakeStock(ctx context.Context, q database.Querier, store domain.StoreID, id int64, qty, keep int) (ok bool, err error) {
-	res, err := q.ExecContext(ctx, `UPDATE skus SET physical_stock = physical_stock - ?1
-		WHERE id = ?2 AND physical_stock - ?1 >= ?3 AND store_id = ?4`, qty, id, keep, store)
+	res, err := q.ExecContext(ctx, `UPDATE skus SET physical_stock = iif(kind = 'service', 0, physical_stock - ?1)
+		WHERE id = ?2 AND (kind = 'service' OR physical_stock - ?1 >= ?3) AND store_id = ?4`, qty, id, keep, store)
 	if err != nil {
 		return false, err
 	}
@@ -56,11 +97,38 @@ func New(db *sql.DB, store domain.StoreID) *Store { return &Store{db, store} }
 
 func (s *Store) Load(ctx context.Context, id int64) (SKU, error) { return Load(ctx, s.db, s.id, id) }
 
-// Default adalah SKU pertama toko: MVP hanya menangani satu SKU. Tanpa SKU,
-// hasilnya domain.ErrNotFound.
-func (s *Store) Default(ctx context.Context) (id int64, err error) {
-	err = database.One(ctx, s.db, []any{&id}, `SELECT id FROM skus WHERE store_id = ? ORDER BY id LIMIT 1`, s.id)
+// Pick memeriksa produk yang dipilih buyer. Tanpa pilihan (id 0), hasilnya
+// satu-satunya produk yang dijual toko ini.
+func (s *Store) Pick(ctx context.Context, id int64) (int64, error) {
+	ids, err := database.List(ctx, s.db, func(v *int64) []any { return []any{v} },
+		`SELECT id FROM skus WHERE store_id = ? AND archived = 0 AND ? IN (0, id) ORDER BY id LIMIT 2`, s.id, id)
+	switch {
+	case err != nil:
+		return 0, err
+	case len(ids) == 0:
+		return 0, fmt.Errorf("%w: produk ini tidak dijual", domain.ErrNotFound)
+	case len(ids) > 1:
+		return 0, fmt.Errorf("%w: pilih produknya dulu", domain.ErrInvalidInput)
+	}
+	return ids[0], nil
+}
+
+// Count adalah jumlah produk toko, termasuk yang diarsipkan.
+func Count(ctx context.Context, q database.Querier, store domain.StoreID) (n int, err error) {
+	err = q.QueryRowContext(ctx, `SELECT count(*) FROM skus WHERE store_id = ?`, store).Scan(&n)
+	return n, err
+}
+
+// FindCode mencari produk dari kodenya, tanpa membedakan huruf besar dan kecil.
+func FindCode(ctx context.Context, q database.Querier, store domain.StoreID, code string) (id int64, err error) {
+	err = database.One(ctx, q, []any{&id}, `SELECT id FROM skus WHERE store_id = ? AND code = ? COLLATE NOCASE`, store, code)
 	return id, err
+}
+
+// Stocks memuat bagian SKU yang menentukan stok bebas, untuk semua produk toko.
+func Stocks(ctx context.Context, q database.Querier, store domain.StoreID) ([]SKU, error) {
+	return database.List(ctx, q, func(s *SKU) []any { return []any{&s.ID, &s.Kind, &s.Archived, &s.Physical, &s.Safety} },
+		`SELECT id, kind, archived, physical_stock, safety_stock FROM skus WHERE store_id = ?`, store)
 }
 
 type Mapping struct{ Channel, ExternalSKU string }
@@ -82,11 +150,20 @@ func (s *Store) SetSynced(ctx context.Context, channel string, skuID int64, stoc
 	return err
 }
 
-// OutOfSync melaporkan apakah ada kanal yang stoknya belum sama dengan stock.
-func (s *Store) OutOfSync(ctx context.Context, skuID int64, stock int) (stale bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM channel_mappings
-		WHERE sku_id = ? AND store_id = ? AND synced_stock IS NOT ?)`, skuID, s.id, stock).Scan(&stale)
-	return stale, err
+// Unsynced mengembalikan produk yang stoknya di kanal belum sama dengan stock.
+func (s *Store) Unsynced(ctx context.Context, stock map[int64]int) (ids []int64, err error) {
+	type synced struct {
+		sku int64
+		n   *int
+	}
+	ms, err := database.List(ctx, s.db, func(m *synced) []any { return []any{&m.sku, &m.n} },
+		`SELECT sku_id, synced_stock FROM channel_mappings WHERE store_id = ? ORDER BY sku_id`, s.id)
+	for _, m := range ms {
+		if (m.n == nil || *m.n != stock[m.sku]) && (len(ids) == 0 || ids[len(ids)-1] != m.sku) {
+			ids = append(ids, m.sku)
+		}
+	}
+	return ids, err
 }
 
 // ForgetSync memaksa sinkron ulang semua kanal.
@@ -95,10 +172,15 @@ func (s *Store) ForgetSync(ctx context.Context) error {
 	return err
 }
 
-// Add membuat SKU, mandat, dan pemetaan kanalnya.
-func Add(ctx context.Context, q database.Querier, store domain.StoreID, code string, s SKU, ms []Mapping) (int64, error) {
-	res, err := q.ExecContext(ctx, `INSERT INTO skus (store_id, code, name, physical_stock, safety_stock, cogs) VALUES (?,?,?,?,?,?)`,
-		store, code, s.Name, s.Physical, s.Safety, s.COGS)
+// Add membuat SKU dan mandatnya.
+func Add(ctx context.Context, q database.Querier, store domain.StoreID, s SKU) (int64, error) {
+	attrs, err := encode(s.Attributes)
+	if err != nil {
+		return 0, err
+	}
+	res, err := q.ExecContext(ctx, `INSERT INTO skus (store_id, code, name, kind, category, description, attributes, archived, physical_stock, safety_stock, cogs)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		store, s.Code, s.Name, s.Kind, s.Category, s.Description, attrs, s.Archived, s.Physical, s.Safety, s.COGS)
 	if err != nil {
 		return 0, err
 	}
@@ -107,34 +189,52 @@ func Add(ctx context.Context, q database.Querier, store domain.StoreID, code str
 		return 0, err
 	}
 	m := s.Mandate
-	if _, err := q.ExecContext(ctx, `INSERT INTO mandates
+	_, err = q.ExecContext(ctx, `INSERT INTO mandates
 		(store_id, sku_id, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval) VALUES (?,?,?,?,?,?,?)`,
-		store, id, m.ListPrice, m.MinPrice, m.MinContribution, m.ReservationTTL.Milliseconds(), m.CODNeedsApproval); err != nil {
-		return 0, err
-	}
-	for _, x := range ms {
-		if _, err := q.ExecContext(ctx, `INSERT INTO channel_mappings (store_id, channel, sku_id, external_sku) VALUES (?,?,?,?)`,
-			store, x.Channel, id, x.ExternalSKU); err != nil {
-			return 0, err
-		}
-	}
-	return id, nil
+		store, id, m.ListPrice, m.MinPrice, m.MinContribution, m.ReservationTTL.Milliseconds(), m.CODNeedsApproval)
+	return id, err
 }
 
 // Update mengganti data SKU dan mandatnya. Pemanggil memastikan stok fisik
 // tidak kurang dari janji aktif, di transaksi yang sama.
-func Update(ctx context.Context, q database.Querier, store domain.StoreID, code string, s SKU) error {
-	if _, err := q.ExecContext(ctx, `UPDATE skus SET code = ?, name = ?, physical_stock = ?, safety_stock = ?, cogs = ? WHERE id = ? AND store_id = ?`,
-		code, s.Name, s.Physical, s.Safety, s.COGS, s.ID, store); err != nil {
+func Update(ctx context.Context, q database.Querier, store domain.StoreID, s SKU) error {
+	attrs, err := encode(s.Attributes)
+	if err != nil {
+		return err
+	}
+	if _, err := q.ExecContext(ctx, `UPDATE skus SET code = ?, name = ?, kind = ?, category = ?, description = ?, attributes = ?, archived = ?,
+		physical_stock = ?, safety_stock = ?, cogs = ? WHERE id = ? AND store_id = ?`,
+		s.Code, s.Name, s.Kind, s.Category, s.Description, attrs, s.Archived, s.Physical, s.Safety, s.COGS, s.ID, store); err != nil {
 		return err
 	}
 	m := s.Mandate
-	_, err := q.ExecContext(ctx, `UPDATE mandates SET list_price = ?, min_price = ?, min_contribution = ?, reservation_ttl_ms = ?, cod_needs_approval = ?
+	_, err = q.ExecContext(ctx, `UPDATE mandates SET list_price = ?, min_price = ?, min_contribution = ?, reservation_ttl_ms = ?, cod_needs_approval = ?
 		WHERE sku_id = ? AND store_id = ?`, m.ListPrice, m.MinPrice, m.MinContribution, m.ReservationTTL.Milliseconds(), m.CODNeedsApproval, s.ID, store)
 	return err
 }
 
+func encode(attrs []Attribute) (string, error) {
+	b, err := json.Marshal(append([]Attribute{}, attrs...))
+	return string(b), err
+}
+
+// Map memasang produk di kanal ms, atau melepasnya dari semua kanal bila ms
+// kosong. Pemetaan yang sudah ada tidak diganti.
+func Map(ctx context.Context, q database.Querier, store domain.StoreID, id int64, ms []Mapping) error {
+	if len(ms) == 0 {
+		_, err := q.ExecContext(ctx, `DELETE FROM channel_mappings WHERE sku_id = ? AND store_id = ?`, id, store)
+		return err
+	}
+	for _, m := range ms {
+		if _, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO channel_mappings (store_id, channel, sku_id, external_sku) VALUES (?,?,?,?)`,
+			store, m.Channel, id, m.ExternalSKU); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Clear mengosongkan data satu toko.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
-	return database.DeleteStore(ctx, q, store, "channel_mappings", "mandates", "skus", "mandate_defaults")
+	return database.DeleteStore(ctx, q, store, "channel_mappings", "mandates", "product_photos", "skus", "mandate_defaults")
 }

@@ -8,9 +8,9 @@ import { ChannelIcon } from "./ui/Icon";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
 
-type Props = { deal: Deal; state: State; sku: Sku; act: Act };
+type Props = { deal: Deal; state: State; act: Act };
 
-export function DealPage({ deal, state, sku, act, simulated }: Props & { simulated: boolean }) {
+export function DealPage({ deal, state, act, simulated }: Props & { simulated: boolean }) {
   const { demand: d, chat } = deal;
   const runs = new Set(state.runs.filter((r) => r.conversation_id === chat?.id).map((r) => r.id));
   const traces = state.traces.filter((t) => t.run_id !== null && runs.has(t.run_id));
@@ -21,17 +21,18 @@ export function DealPage({ deal, state, sku, act, simulated }: Props & { simulat
         <h1 className="t-xl">{title(deal)}</h1>
         <p>
           <span className={`stage is-${deal.stage}`}>{stageName[deal.stage]}</span>
+          <a className="link" href={`#/produk/${deal.sku.id}`}>{deal.sku.name}</a>
           <span><ChannelIcon channel={deal.channel} size={14} />{channelName(deal.channel)}</span>
-          {d && <span>{d.qty} unit, {paymentName[d.payment]}</span>}
+          {d && <span>{deal.sku.kind === "goods" ? `${d.qty} unit, ` : ""}{paymentName[d.payment]}</span>}
           <span className={deal.problem ? "is-short" : ""}>{deal.now}</span>
         </p>
       </header>
       <div className={chat ? "panel deal" : "panel deal is-single"}>
         {chat && <Talk deal={deal} act={act} simulated={simulated} />}
         <div className="deal-side">
-          {deal.approval && <Decide a={deal.approval} deal={deal} state={state} sku={sku} act={act} />}
-          {chat?.owner_handles && deal.stage === "owner" && <Close deal={deal} state={state} sku={sku} act={act} />}
-          {d && <Sums deal={deal} sku={sku} />}
+          {deal.approval && <Decide a={deal.approval} deal={deal} state={state} act={act} />}
+          {chat?.owner_handles && deal.stage === "owner" && <Close deal={deal} state={state} act={act} />}
+          {d && <Sums deal={deal} />}
           <Story deal={deal} state={state} />
           {traces.length > 0 && <Traces traces={traces} />}
         </div>
@@ -112,7 +113,8 @@ function Bubble({ m, buyer, state, first }: { m: Message; buyer: string; state: 
 
 const advice: Record<string, string> = { approve: "menyarankan setuju", reject: "menyarankan tolak", counter: "menyarankan tawar balik" };
 
-function Decide({ a, deal, state, sku, act }: Props & { a: Approval }) {
+function Decide({ a, deal, state, act }: Props & { a: Approval }) {
+  const { sku } = deal;
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
   const gap = sku.min_contribution - a.contribution;
@@ -155,14 +157,14 @@ function Finding({ title, task }: { title: string; task?: Task }) {
 }
 
 /** Owner memegang chat: setelah sepakat, ia mengunci sendiri syaratnya. */
-function Close({ deal, state, sku, act }: Props) {
+function Close({ deal, state, act }: Props) {
   const [busy, setBusy] = useState(false);
   return (
     <section aria-labelledby="kunci" className="decide">
       <h2 id="kunci" className="t-lg">Sudah sepakat dengan {deal.buyer}?</h2>
       <p>Isi syaratnya. Stok langsung ditahan dan tautan bayar terkirim ke chat.</p>
       <TermsForm
-        state={state} sku={sku} channel={deal.channel} busy={busy} submit="Kunci dan kirim tautan" withQty
+        state={state} sku={deal.sku} channel={deal.channel} busy={busy} submit="Kunci dan kirim tautan" withQty
         price={deal.demand?.price} payment={deal.demand?.payment ?? "transfer"} qty={deal.demand?.qty}
         onSubmit={async (t) => { setBusy(true); await act(`/api/conversations/${deal.chat!.id}/deal`, t); setBusy(false); }}
       />
@@ -200,7 +202,8 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
 
 /* ---------- Hitungan dan riwayat ---------- */
 
-function Sums({ deal, sku }: { deal: Deal; sku: Sku }) {
+function Sums({ deal }: { deal: Deal }) {
+  const { sku } = deal;
   const d = deal.demand!;
   const gap = sku.min_contribution - d.contribution;
   return (
