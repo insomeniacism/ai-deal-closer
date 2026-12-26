@@ -33,7 +33,7 @@ export function Deals({ state, sku, act }: { state: State; sku: Sku; act: Act })
             ))}
           </ul>
           {preset && compare && (
-            <p className="mt-3 max-w-prose rounded-2xl border border-line bg-page px-4 py-3">
+            <p className="mt-3 max-w-prose rounded-2xl border border-line bg-panel px-4 py-3">
               Kalau dua unit ini diberikan ke harga tertinggi, sisanya {rupiah(compare.naive.contribution)}. Pilihan mesin menyisakan{" "}
               <strong className="text-keep">{rupiah(compare.engine.contribution)}</strong>, lebih sehat {rupiah(compare.engine.contribution - compare.naive.contribution)} walau
               omzetnya {rupiah(compare.naive.revenue - compare.engine.revenue)} lebih rendah.
@@ -132,6 +132,6 @@ function Status({ status }: { status: Demand["status"] }) {
     status === "reserved" || status === "fulfilled" ? "bg-brand text-white"
     : status === "needs_approval" ? "bg-wait"
     : status === "conflict" || status === "rejected" ? "bg-short text-white"
-    : "bg-page";
+    : "bg-panel";
   return <span className={`rounded-sm px-2 py-0.5 text-sm font-semibold ${look}`}>{statusName[status]}</span>;
 }

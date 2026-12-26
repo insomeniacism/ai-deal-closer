@@ -60,7 +60,7 @@ export function Chat({ state, act, refresh }: { state: State; act: Act; refresh:
       </div>
 
       {plan.length > 0 && (
-        <ol aria-label="Rencana agen" className="grid gap-1 border-b border-line bg-page/60 px-4 py-3 text-sm">
+        <ol aria-label="Rencana agen" className="grid gap-1 border-b border-line bg-panel/60 px-4 py-3 text-sm">
           {plan.map((s) => (
             <li key={s.stage} className={`flex gap-2 ${s.status === "pending" ? "text-soft" : ""}`}>
               <span aria-hidden className={`mt-1 size-3 flex-none rounded-full border-2 ${
@@ -112,7 +112,7 @@ function Bubble({ m, state, act }: { m: Message; state: State; act: Act }) {
   const bill = state.orders.find((o) => o.id === m.order_id);
   if (m.sender === "system") {
     return (
-      <li className="rounded-md border-l-4 border-keep bg-page px-3 py-2">
+      <li className="rounded-md border-l-4 border-keep bg-panel px-3 py-2">
         <p>{bill ? `Stok sudah direservasi. Total ${rupiah(bill.amount)}.` : m.text}</p>
         {bill?.status === "pending" && (
           <button
@@ -130,7 +130,7 @@ function Bubble({ m, state, act }: { m: Message; state: State; act: Act }) {
   }
   const mine = m.sender === "buyer";
   return (
-    <li className={`max-w-[85%] rounded-lg px-3 py-2 break-words whitespace-pre-line ${mine ? "ml-auto rounded-br-none bg-brand text-white" : "mr-auto rounded-bl-none bg-page"}`}>
+    <li className={`max-w-[85%] rounded-lg px-3 py-2 break-words whitespace-pre-line ${mine ? "ml-auto rounded-br-none bg-brand text-white" : "mr-auto rounded-bl-none bg-panel"}`}>
       <span className="sr-only">{mine ? "Buyer: " : "Agen: "}</span>
       {m.text}
     </li>

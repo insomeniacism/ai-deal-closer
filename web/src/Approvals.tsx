@@ -22,7 +22,7 @@ function Card({ a, state, sku, act }: { a: Approval; state: State; sku: Sku; act
   };
 
   return (
-    <section aria-label={`Persetujuan untuk ${d?.buyer ?? "buyer"}`} className="rounded-[20px] border border-keep/40 bg-mint/20 p-5 sm:p-6">
+    <section aria-label={`Persetujuan untuk ${d?.buyer ?? "buyer"}`} className="rounded-[20px] border border-keep/40 bg-mint/10 p-5 sm:p-6">
       <h2>
         {d?.buyer ?? "Buyer"} minta {rupiah(a.price)} dengan {paymentName[a.payment]}
       </h2>

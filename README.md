@@ -35,6 +35,7 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 │   ├── demo/               # Data dan endpoint simulasi, hanya dipasang app
 │   └── platform/           # config, database (migrasi), httpapi (rute, error, SSE)
 ├── web/                    # Frontend React + Vite + TypeScript + Tailwind CSS
+│   └── src/landing/        # Halaman depan: teks di content.ts, gaya di landing.css
 └── PRD.md
 ```
 
@@ -50,6 +51,8 @@ go run ./cmd/server                          # buka http://localhost:8080
 ```
 
 Tanpa langkah pertama, API tetap jalan dan halaman utama menampilkan petunjuk build. Saat mengubah tampilan, jalankan server lalu `cd web && npm run dev`.
+
+Gambar produk di halaman depan (`web/public/landing/*.webp`) adalah tangkapan layar dashboard. Ambil ulang bila tampilan dashboard atau angka skenario demo berubah.
 
 Halaman pertama menawarkan dua jalan masuk:
 
