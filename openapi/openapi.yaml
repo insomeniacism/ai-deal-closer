@@ -53,6 +53,28 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /api/register:
+    get:
+      operationId: getRegister
+      summary: Apakah pendaftaran owner sedang dibuka
+      x-access: public
+      responses:
+        '200':
+          description: Status pendaftaran
+          content: { application/json: { schema: { $ref: '#/components/schemas/RegisterStatus' } } }
+    post:
+      operationId: register
+      summary: Buat akun owner beserta tokonya, lalu langsung masuk (403 bila ditutup)
+      x-access: auth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Register' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/logout:
     post:
       operationId: logout
@@ -682,7 +704,7 @@ components:
       additionalProperties: false
       required: [code, message, request_id]
       properties:
-        code: { type: string, enum: [invalid_input, invalid_signature, login_required, invalid_login, rate_limited, cross_site, not_found, invalid_state, insufficient_stock, outside_mandate, internal] }
+        code: { type: string, enum: [invalid_input, invalid_signature, login_required, invalid_login, rate_limited, register_closed, cross_site, not_found, invalid_state, insufficient_stock, outside_mandate, internal] }
         message: { type: string }
         request_id: { type: string }
     Ok:
@@ -710,6 +732,19 @@ components:
       properties:
         email: { type: string }
         password: { type: string }
+    Register:
+      type: object
+      required: [store_name, email, password]
+      properties:
+        store_name: { type: string, maxLength: 60 }
+        email: { type: string }
+        password: { type: string, minLength: 12, maxLength: 200 }
+    RegisterStatus:
+      type: object
+      additionalProperties: false
+      required: [open]
+      properties:
+        open: { type: boolean }
     Health:
       type: object
       additionalProperties: false

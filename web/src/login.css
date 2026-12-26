@@ -1,0 +1,39 @@
+/* Dialog masuk dan daftar. Token dan tombolnya dari ui/base.css. */
+.auth {
+  & {
+    --lg: 28px;
+    width: min(430px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0; border-radius: 24px; overflow-y: auto; overscroll-behavior: contain;
+    font-size: 15px; line-height: 22px; box-shadow: 0 32px 64px -24px #021b4299;
+    opacity: 0; transform: translateY(12px) scale(.98); transition: opacity .2s, transform .35s var(--spring);
+  }
+  &[open] { opacity: 1; transform: none; }
+  @starting-style { &[open] { opacity: 0; transform: translateY(12px) scale(.98); } }
+  &::backdrop { background: #021b4299; backdrop-filter: blur(3px); }
+  .auth-body { position: relative; padding: 32px; }
+  .auth-close { position: absolute; top: 20px; right: 20px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--muted); transition: background .2s; }
+  .auth-close:hover { background: var(--paper); color: var(--ink); }
+  .auth-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--navy); color: #fff; --mark: var(--mint); }
+  h2 { margin-top: 20px; }
+  h2 + p { margin-top: 6px; text-wrap: pretty; }
+  form { display: grid; gap: 16px; margin-top: 24px; }
+  .auth-field { display: grid; gap: 6px; }
+  .auth-field label { width: fit-content; font-weight: 600; }
+  .auth-field small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; line-height: 18px; }
+  .auth-field .is-good { color: #11694d; }
+  input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid #cdd9d6; border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; transition: border-color .2s; }
+  input:hover { border-color: #8fa39e; }
+  input:focus-visible { outline: 2px solid var(--navy); outline-offset: -1px; border-color: transparent; }
+  ::placeholder { color: #75827f; opacity: 1; }
+  .auth-error { padding: 10px 14px; border-radius: 12px; background: #fdeeec; color: #8c2318; }
+  .auth-main { width: 100%; height: 48px; margin-top: 4px; font-size: 16px; }
+  .auth-main:disabled { opacity: .7; }
+  h2 ~ .auth-main { margin-top: 24px; }
+  .auth-switch, .auth-demo { text-align: center; color: var(--muted); }
+  .auth-switch { margin-top: 20px; }
+  .auth-demo { margin-top: 4px; }
+  :is(.auth-switch, .auth-demo) button { padding-block: 5px; color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
+  :is(.auth-switch, .auth-demo) button:hover { text-decoration-color: currentColor; }
+  :is(.auth-close, .auth-switch button, .auth-demo button):focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
+  @media (max-width: 479.98px) { .auth-body { padding: 24px 20px; } .auth-close { top: 14px; right: 12px; } }
+  @media (prefers-reduced-motion: reduce) { & { transition: none; } }
+}

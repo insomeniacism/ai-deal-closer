@@ -65,6 +65,15 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
     }
   }
 
+  async function refill() {
+    if (!(await ask({
+      title: "Kembalikan data contoh?",
+      text: "Semua chat, deal, produk, dan batas di toko demo ini diganti dengan data contoh awal.",
+      yes: "Kembalikan",
+    }))) return;
+    if (await act("/api/demo/reset")) location.hash = "#/";
+  }
+
   if (!state) return <Loading text={session.guest ? "Menyiapkan toko demo…" : "Memuat toko…"} offline={!online} />;
 
   const deals = dealsOf(state);
@@ -81,7 +90,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
         return sku ? <Product key={id} state={state} sku={sku} act={act} />
           : <main className="page"><p>Produk ini tidak ada. <a className="link" href="#/produk">Lihat semua produk</a></p></main>;
       }
-      case "pengaturan": return <Settings session={session} state={state} act={act} onSession={onSession} onLeave={leave} />;
+      case "pengaturan": return <Settings session={session} state={state} at={id} act={act} onSession={onSession} onRefill={refill} onLeave={leave} />;
       case "invoice": return <Invoices state={state} deals={deals} publicUrl={session.public_url} />;
       case "kanal": return <Channels session={session} state={state} act={act} />;
       case "chat": return <Chats id={Number(id)} deals={deals} act={act} simulated={session.simulated} />;
@@ -101,7 +110,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
   };
 
   return (
-    <Shell session={session} state={state} deals={deals} page={page} stage={stage} onLeave={leave}>
+    <Shell session={session} state={state} deals={deals} page={page} stage={stage} onRefill={refill} onLeave={leave}>
       <div className="notices" aria-live="polite">
         {!online && <Notice>Koneksi ke server terputus. Data di layar mungkin sudah lama.</Notice>}
         {error && <Notice onClose={() => setError("")}>{error}</Notice>}

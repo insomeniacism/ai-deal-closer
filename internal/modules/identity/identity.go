@@ -59,12 +59,12 @@ func CreateStore(ctx context.Context, q database.Querier, name string, guest boo
 	return domain.StoreID(id), err
 }
 
-// CreateOwner mendaftarkan pemilik beserta tokonya. Tidak ada pendaftaran
-// lewat web; dipanggil dari cmd/owner.
+// CreateOwner mendaftarkan pemilik beserta tokonya. Dipanggil dari cmd/owner
+// dan dari pendaftaran lewat web bila dibuka.
 func (s *Service) CreateOwner(ctx context.Context, email, password, storeName string) (store domain.StoreID, err error) {
 	a, err := mail.ParseAddress(email)
-	if err != nil || a.Address != email {
-		return 0, fmt.Errorf("%w: email", domain.ErrInvalidInput)
+	if err != nil || a.Address != email || len(email) > 254 {
+		return 0, fmt.Errorf("%w: alamat email tidak benar", domain.ErrInvalidInput)
 	}
 	if err := validPassword(password); err != nil {
 		return 0, err
@@ -74,6 +74,13 @@ func (s *Service) CreateOwner(ctx context.Context, email, password, storeName st
 	}
 	hash := hashPassword(password)
 	err = database.Tx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		var taken bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE email = ?)`, email).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return fmt.Errorf("%w: email ini sudah terdaftar", domain.ErrInvalidInput)
+		}
 		store, _, err = s.addMember(ctx, tx, email, hash, storeName, false)
 		return err
 	})

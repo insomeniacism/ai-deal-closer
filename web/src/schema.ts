@@ -72,6 +72,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Apakah pendaftaran owner sedang dibuka */
+        get: operations["getRegister"];
+        put?: never;
+        /** Buat akun owner beserta tokonya, lalu langsung masuk (403 bila ditutup) */
+        post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/logout": {
         parameters: {
             query?: never;
@@ -704,7 +722,7 @@ export interface components {
         Payment: "transfer" | "cod" | "channel";
         Error: {
             /** @enum {string} */
-            code: "invalid_input" | "invalid_signature" | "login_required" | "invalid_login" | "rate_limited" | "cross_site" | "not_found" | "invalid_state" | "insufficient_stock" | "outside_mandate" | "internal";
+            code: "invalid_input" | "invalid_signature" | "login_required" | "invalid_login" | "rate_limited" | "register_closed" | "cross_site" | "not_found" | "invalid_state" | "insufficient_stock" | "outside_mandate" | "internal";
             message: string;
             request_id: string;
         };
@@ -733,6 +751,14 @@ export interface components {
         Login: {
             email: string;
             password: string;
+        };
+        Register: {
+            store_name: string;
+            email: string;
+            password: string;
+        };
+        RegisterStatus: {
+            open: boolean;
         };
         Health: {
             ok: boolean;
@@ -1300,6 +1326,46 @@ export interface operations {
             200: components["responses"]["Session"];
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status pendaftaran */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterStatus"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Register"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Session"];
+            400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             429: components["responses"]["Error"];
             500: components["responses"]["Error"];

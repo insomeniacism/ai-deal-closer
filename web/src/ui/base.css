@@ -88,6 +88,14 @@
   .roll::after { content: attr(data-text) / ""; position: absolute; inset: 0; transform: translateY(100%); }
   .btns { display: flex; align-items: center; gap: 12px; }
 
+  /* ---------- Password ---------- */
+  .secret { position: relative; display: block; }
+  .secret input { padding-right: 46px !important; } /* menang atas gaya kolom di dashboard */
+  .secret button { position: absolute; right: 2px; top: 50%; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--muted); transform: translateY(-50%); }
+  .secret button:hover { color: var(--ink); }
+  .secret button:focus-visible { outline: 2px solid var(--navy); outline-offset: -4px; }
+  .secret input::-ms-reveal { display: none; }
+
   /* ---------- Select ---------- */
   .select { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 44px; padding: 0 12px 0 14px; border: 1px solid #cdd9d6; border-radius: 10px; background: #fff; color: var(--ink); font-size: 16px; line-height: 24px; text-align: left; transition: border-color .2s; }
   .select:hover { border-color: #8fa39e; }

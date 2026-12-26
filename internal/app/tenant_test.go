@@ -195,3 +195,29 @@ func TestPemilikDivalidasi(t *testing.T) {
 		}
 	}
 }
+
+func TestDaftarOwner(t *testing.T) {
+	t.Parallel()
+	body := func(store, email, password string) string {
+		return `{"store_name":"` + store + `","email":"` + email + `","password":"` + password + `"}`
+	}
+	closed := start(t)
+	closed.post("/api/register", body("Toko Ani", "ani@contoh.test", "kata-sandi-panjang"), 403)
+
+	c := startWith(t, Options{Register: true})
+	guest := c.store
+	c.post("/api/register", body("Toko Ani", "ani", "kata-sandi-panjang"), 400)
+	c.post("/api/register", body("Toko Ani", "ani@contoh.test", "pendek"), 400)
+	c.post("/api/register", body(" ", "ani@contoh.test", "kata-sandi-panjang"), 400)
+	c.post("/api/register", body("Toko Ani", "ani@contoh.test", "kata-sandi-panjang"), 200)
+	ani := c.get("/api/session").StoreID
+	if ani == guest || len(c.state().SKUs) != 0 {
+		t.Error("akun baru harus punya toko kosong sendiri")
+	}
+	c.post("/api/register", body("Toko Lain", "ANI@contoh.test", "kata-sandi-lain-lagi"), 400) // email sudah dipakai
+	c.post("/api/logout", "", 200)
+	c.post("/api/login", `{"email":"ani@contoh.test","password":"kata-sandi-panjang"}`, 200)
+	if c.get("/api/session").StoreID != ani {
+		t.Error("masuk lagi membuka toko lain")
+	}
+}

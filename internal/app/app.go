@@ -36,6 +36,7 @@ type Options struct {
 	Gateway       *doku.Client      // nil: pembayaran disimulasikan
 	Channels      channels.Accounts // DB dan Now diisi New
 	Now           func() time.Time  // boleh nil
+	Register      bool              // pendaftaran owner lewat web dibuka
 }
 
 type App struct {
@@ -75,7 +76,7 @@ func New(o Options) (*App, error) {
 		clientIP: httpapi.ClientIP(o.TrustProxy), invoices: httpapi.Limiter{Max: 600, Window: 10 * time.Minute}, buyers: httpapi.Limiter{Max: 60, Window: time.Hour},
 		actions: httpapi.Limiter{Max: 120, Window: time.Hour}}
 	a.accounts.DB, a.accounts.Now = o.DB, o.Now
-	a.login = identity.HTTP{Service: a.identity, Guests: o.Env.Simulated(), Secure: o.Env == config.Production,
+	a.login = identity.HTTP{Service: a.identity, Guests: o.Env.Simulated(), Secure: o.Env == config.Production, Register: o.Register,
 		ClientIP: a.clientIP,
 		Logins:   &httpapi.Limiter{Max: 20, Window: 15 * time.Minute},
 		Live:     a.accounts.Box != nil, Gateway: a.gateway != nil, PublicURL: a.publicURL,

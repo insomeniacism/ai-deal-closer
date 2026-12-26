@@ -34,6 +34,7 @@ type Config struct {
 	SecretKey       string // kunci enkripsi token kanal; kosong berarti kanal tidak bisa disambungkan
 	DokuID, DokuKey string // sandbox DOKU; kosong berarti pembayaran disimulasikan
 	TrustProxy      bool   // alamat klien dibaca dari X-Forwarded-For
+	Register        bool   // siapa pun boleh membuat akun owner lewat web
 }
 
 // Load gagal pada nilai yang tidak dikenal, supaya salah ketik APP_ENV tidak
@@ -70,6 +71,14 @@ func Load(getenv func(string) string) (Config, error) {
 		c.TrustProxy = true
 	default:
 		return c, fmt.Errorf("TRUST_PROXY %q harus true atau false", v)
+	}
+	switch v := getenv("REGISTER"); v {
+	case "":
+		c.Register = c.Env == Development // situs publik tertutup sampai sengaja dibuka
+	case "true", "false":
+		c.Register = v == "true"
+	default:
+		return c, fmt.Errorf("REGISTER %q harus true atau false", v)
 	}
 	n, err := strconv.Atoi(cmp.Or(getenv("LLM_MAX_CALLS_PER_HOUR"), "300"))
 	if err != nil || n < 0 {

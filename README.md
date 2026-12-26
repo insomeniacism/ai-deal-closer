@@ -115,6 +115,8 @@ Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PUBLIC_URL` (
 | `development` (bawaan), `demo` | Data demo, kanal simulator, dan pembayaran sandbox aktif |
 | `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: biaya per kanal dan adapternya baru dipasang di mode demo |
 
+Pendaftaran akun owner lewat web (`POST /api/register`) hanya terbuka di `development`. Di `demo` dan `production` formulirnya memberi tahu bahwa pendaftaran belum dibuka; atur dengan `REGISTER=true` atau `false`.
+
 Nilai lain membuat server menolak jalan. Isi `TRUST_PROXY=true` bila server di belakang reverse proxy, supaya batas percobaan login dihitung per alamat pengunjung.
 
 Membuka toko demo lewat API:

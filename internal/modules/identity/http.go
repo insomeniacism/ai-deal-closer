@@ -23,6 +23,7 @@ type HTTP struct {
 	ClientIP  func(*http.Request) string
 	Logins    *httpapi.Limiter
 	Starts    *httpapi.Limiter
+	Register  bool // pendaftaran akun owner lewat web dibuka
 }
 
 type sessionView struct {
@@ -36,12 +37,20 @@ type sessionView struct {
 	Gateway   string `json:"gateway"` // doku, atau kosong bila pembayarannya simulasi
 }
 
+type registerView struct {
+	Open bool `json:"open"`
+}
+
 func (h HTTP) Routes() []httpapi.Route {
 	out := []httpapi.Route{
 		{Method: "GET", Path: "/api/session", Access: httpapi.Owner, Handler: httpapi.Handle(func(r *http.Request) (any, error) {
 			return h.view(From(r.Context())), nil
 		})},
 		{Method: "POST", Path: "/api/login", Access: httpapi.Auth, Handler: h.login},
+		{Method: "GET", Path: "/api/register", Access: httpapi.Public, Handler: httpapi.Handle(func(*http.Request) (any, error) {
+			return registerView{h.Register}, nil
+		})},
+		{Method: "POST", Path: "/api/register", Access: httpapi.Auth, Handler: h.register},
 		{Method: "POST", Path: "/api/settings/store", Access: httpapi.Owner, Handler: httpapi.Handle(h.rename)},
 		{Method: "POST", Path: "/api/settings/password", Access: httpapi.Owner, Handler: httpapi.Handle(h.password)},
 		{Method: "POST", Path: "/api/logout", Access: httpapi.Auth, Handler: h.logout},
@@ -118,6 +127,34 @@ func (h HTTP) login(w http.ResponseWriter, r *http.Request) {
 		}
 		if !h.Logins.Allow("ip:"+h.ClientIP(r)) || !h.Logins.Allow("email:"+strings.ToLower(in.Email)) {
 			return nil, httpapi.ErrRateLimited
+		}
+		t, err := h.Service.Login(r.Context(), in.Email, in.Password)
+		if err != nil {
+			return nil, err
+		}
+		return h.replace(w, r, t)
+	})(w, r)
+}
+
+// register membuat akun owner beserta tokonya, lalu langsung masuk.
+func (h HTTP) register(w http.ResponseWriter, r *http.Request) {
+	httpapi.Handle(func(r *http.Request) (any, error) {
+		if !h.Register {
+			return nil, httpapi.ErrClosed
+		}
+		var in struct {
+			StoreName string `json:"store_name"`
+			Email     string `json:"email"`
+			Password  string `json:"password"`
+		}
+		if err := httpapi.ReadJSON(r, &in); err != nil {
+			return nil, err
+		}
+		if !h.Logins.Allow("register:" + h.ClientIP(r)) {
+			return nil, httpapi.ErrRateLimited
+		}
+		if _, err := h.Service.CreateOwner(r.Context(), in.Email, in.Password, in.StoreName); err != nil {
+			return nil, err
 		}
 		t, err := h.Service.Login(r.Context(), in.Email, in.Password)
 		if err != nil {

@@ -129,10 +129,14 @@ const productBody = `{"code":"KMJ-01","name":"Kemeja Flanel","physical_stock":3,
 func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	t.Parallel()
 	out := newOutside(t)
-	c := startWith(t, out.options())
+	opts := out.options()
+	opts.Register = true
+	c := startWith(t, opts)
 	c.get("/health")
 	c.post("/api/demo/reset", "", 200)
 	addOwner(t, c.srv)
+	c.get("/api/register")
+	c.post("/api/register", `{"store_name":"Toko Ani","email":"ani@contoh.test","password":"kata-sandi-panjang"}`, 200)
 	c.post("/api/login", loginBody, 200)
 	c.store = c.get("/api/session").StoreID
 	c.post("/api/demo/reset", "", 409) // toko owner tidak boleh tertimpa data contoh

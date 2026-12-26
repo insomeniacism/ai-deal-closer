@@ -10,7 +10,7 @@ const BEND = 7; // sejauh ini jalurnya berbelok ke tahap yang butuh owner
  * Jalur dari ikon Deal menembus tiap tahap. Jalurnya lurus selama agen bekerja
  * sendiri, dan berbelok ke "Menunggu Anda" begitu ada deal yang butuh owner.
  */
-export function Track({ deals, current }: { deals: Deal[]; current?: string }) {
+export function Track({ deals, current, narrow }: { deals: Deal[]; current?: string; narrow: boolean }) {
   const stops = stages.map((s) => {
     const n = deals.filter((d) => d.stage === s).length;
     return { s, n, x: s === "owner" && n > 0 ? X + BEND : X };
@@ -33,9 +33,9 @@ export function Track({ deals, current }: { deals: Deal[]; current?: string }) {
       <ul aria-label="Deal menurut tahap">
         {stops.map(({ s, n, x }) => (
           <li key={s} className={`is-${s}${n ? "" : " is-empty"}`}>
-            <a href={`#/deal/${s}`} aria-current={current === s ? "page" : undefined}>
+            <a href={`#/deal/${s}`} title={narrow ? `${stageName[s]}: ${n}` : undefined} aria-current={current === s ? "page" : undefined}>
               <span className="node" style={{ left: x }} aria-hidden="true" />
-              {stageName[s]}<span key={n} className="count">{n}</span>
+              <span className="track-name">{stageName[s]}</span><span key={n} className="count">{n}</span>
             </a>
           </li>
         ))}

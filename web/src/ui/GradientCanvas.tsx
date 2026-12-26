@@ -68,7 +68,7 @@ export function GradientCanvas({ seed = 0, liquid = false }: { seed?: number; li
         let raf = 0, last = 0, time = 0, flip = 0, visible = false, ratio = 1;
 
         const draw = (now: number) => {
-            const dt = last ? Math.min((now - last) / 1000, 0.05) : 1 / 60;
+            const dt = last ? Math.min(Math.max(now - last, 0) / 1000, 0.05) : 1 / 60;
             last = now;
             time += dt;
             for (const d of drops) d.age += dt;
@@ -117,7 +117,9 @@ export function GradientCanvas({ seed = 0, liquid = false }: { seed?: number; li
             ratio = Math.min(devicePixelRatio, 1.5);
             canvas.width = Math.max(1, Math.round(canvas.clientWidth * ratio));
             canvas.height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-            if (visible) start();
+            // Mengubah ukuran mengosongkan kanvas, jadi langsung digambar di frame yang sama supaya tidak berkedip.
+            cancelAnimationFrame(raf);
+            if (visible) draw(performance.now());
         });
         const io = new IntersectionObserver(([e]) => {
             visible = e.isIntersecting;

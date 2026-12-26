@@ -29,3 +29,20 @@ func TestLoad(t *testing.T) {
 		t.Fatalf("nilai bawaan %+v", c)
 	}
 }
+
+func TestPendaftaranHanyaTerbukaDiDevelopment(t *testing.T) {
+	for _, c := range []struct {
+		env, register string
+		want          bool
+	}{{"", "", true}, {"demo", "", false}, {"production", "", false}, {"demo", "true", true}, {"development", "false", false}} {
+		got, err := Load(func(k string) string {
+			return map[string]string{"APP_ENV": c.env, "REGISTER": c.register, "PAYMENT_WEBHOOK_SECRET": "x"}[k]
+		})
+		if err != nil || got.Register != c.want {
+			t.Errorf("%+v: %v %v", c, got.Register, err)
+		}
+	}
+	if _, err := Load(func(k string) string { return map[string]string{"REGISTER": "ya"}[k] }); err == nil {
+		t.Error("REGISTER salah ketik diterima")
+	}
+}

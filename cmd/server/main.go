@@ -56,7 +56,7 @@ func main() {
 		gateway = &doku.Client{ID: cfg.DokuID, Secret: cfg.DokuKey, Base: os.Getenv("DOKU_API_URL")}
 		log.Print("pembayaran: DOKU sandbox")
 	}
-	a, err := app.New(app.Options{DB: db, TrustProxy: cfg.TrustProxy, PublicURL: cfg.PublicURL, Gateway: gateway, Channels: live, Env: cfg.Env, WebhookSecret: []byte(cfg.WebhookSecret), Model: model})
+	a, err := app.New(app.Options{DB: db, TrustProxy: cfg.TrustProxy, Register: cfg.Register, PublicURL: cfg.PublicURL, Gateway: gateway, Channels: live, Env: cfg.Env, WebhookSecret: []byte(cfg.WebhookSecret), Model: model})
 	if err != nil {
 		log.Fatal(err)
 	}

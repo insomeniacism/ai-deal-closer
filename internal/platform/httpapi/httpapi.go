@@ -47,6 +47,7 @@ var (
 	ErrSignature = errors.New("tanda tangan webhook tidak valid")
 	ErrLogin     = errors.New("sesi habis, silakan masuk lagi")
 	ErrBadLogin  = errors.New("email atau password salah")
+	ErrClosed    = errors.New("pendaftaran belum dibuka")
 	// ErrRateLimited dipakai semua pembatas, termasuk kapasitas demo.
 	ErrRateLimited = errors.New("terlalu banyak permintaan, coba lagi nanti")
 	errCrossSite   = errors.New("permintaan dari situs lain ditolak")
@@ -114,6 +115,7 @@ var statuses = []struct {
 	{ErrLogin, http.StatusUnauthorized, "login_required"},
 	{ErrBadLogin, http.StatusUnauthorized, "invalid_login"},
 	{ErrRateLimited, http.StatusTooManyRequests, "rate_limited"},
+	{ErrClosed, http.StatusForbidden, "register_closed"},
 	{errCrossSite, http.StatusForbidden, "cross_site"},
 	{errNoRoute, http.StatusNotFound, "not_found"},
 	{domain.ErrInvalidInput, http.StatusBadRequest, "invalid_input"},

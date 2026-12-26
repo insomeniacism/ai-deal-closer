@@ -1,25 +1,19 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { Act } from "./App";
 import { post, type Session, type State } from "./api";
 import type { Rate } from "./deals";
 import { channelName, paymentName, rupiah } from "./format";
 import { Head } from "./Shell";
 import { ChannelIcon, Icon } from "./ui/Icon";
-import { ask } from "./ui/Confirm";
 import { MoneyInput } from "./ui/MoneyInput";
+import { PasswordInput } from "./ui/Password";
 import { Button } from "./ui/ui";
 
-export function Settings({ session, state, act, onSession, onLeave }: {
-  session: Session; state: State; act: Act; onSession: (s: Session) => void; onLeave: () => void;
+export function Settings({ session, state, at, act, onSession, onRefill, onLeave }: {
+  session: Session; state: State; at: string; act: Act; onSession: (s: Session) => void; onRefill: () => void; onLeave: () => void;
 }) {
-  async function refill() {
-    if (!(await ask({
-      title: "Kembalikan data contoh?",
-      text: "Semua chat, deal, produk, dan batas di toko demo ini diganti dengan data contoh awal.",
-      yes: "Kembalikan",
-    }))) return;
-    if (await act("/api/demo/reset")) location.hash = "#/";
-  }
+  // #/pengaturan/akun langsung menuju bagian akun.
+  useEffect(() => { if (at) document.getElementById(at)?.scrollIntoView({ block: "center" }); }, [at]);
   return (
     <main className="page">
       <Head title="Pengaturan" />
@@ -37,10 +31,10 @@ export function Settings({ session, state, act, onSession, onLeave }: {
         </Section>
         {session.guest ? (
           <Section title="Data contoh" text="Mulai lagi dari delapan deal contoh. Perubahan Anda di toko demo ini hilang.">
-            <Button tone="light" onClick={refill}>Kembalikan data contoh</Button>
+            <Button tone="light" onClick={onRefill}>Kembalikan data contoh</Button>
           </Section>
         ) : <Password email={session.email} />}
-        <Section title="Keluar" text={session.guest ? "Toko demo ini tidak bisa dibuka lagi setelah keluar." : `Anda masuk sebagai ${session.email}.`}>
+        <Section title="Keluar" text={session.guest ? "Toko demo ini tidak bisa dibuka lagi setelah keluar." : "Untuk masuk lagi, pakai email dan password yang sama."}>
           <Button tone="light" onClick={onLeave}>Keluar</Button>
         </Section>
       </div>
@@ -48,8 +42,8 @@ export function Settings({ session, state, act, onSession, onLeave }: {
   );
 }
 
-function Section({ title, text, children }: { title: string; text: string; children: ReactNode }) {
-  return <section aria-label={title}><div><h2>{title}</h2><p className="muted">{text}</p></div><div>{children}</div></section>;
+function Section({ id, title, text, children }: { id?: string; title: string; text: string; children: ReactNode }) {
+  return <section id={id} aria-label={title}><div><h2>{title}</h2><p className="muted">{text}</p></div><div>{children}</div></section>;
 }
 
 /** Kirim formulir, lalu tunjukkan hasilnya di sebelah tombolnya sendiri. */
@@ -175,12 +169,12 @@ function Password({ email }: { email: string }) {
     setNext("");
   };
   return (
-    <Section title="Password" text="Setelah diganti, perangkat lain yang masih masuk akan dikeluarkan.">
+    <Section id="akun" title="Akun dan password" text={`Anda masuk sebagai ${email}. Setelah password diganti, perangkat lain akan dikeluarkan.`}>
       <form onSubmit={save(change, "Password diganti")}>
         <input type="hidden" name="username" autoComplete="username" value={email} readOnly />
         <div className="fields">
-          <label className="field"><span>Password sekarang</span><input type="password" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
-          <label className="field"><span>Password baru</span><input type="password" required minLength={12} maxLength={200} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /><small>Minimal 12 karakter</small></label>
+          <div className="field"><label htmlFor="sandi-sekarang">Password sekarang</label><PasswordInput id="sandi-sekarang" placeholder="Password lama" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></div>
+          <div className="field"><label htmlFor="sandi-baru">Password baru</label><PasswordInput id="sandi-baru" placeholder="Minimal 12 karakter" required minLength={12} maxLength={200} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></div>
         </div>
         <p className="save"><Button type="submit" tone="navy" disabled={busy}>Ganti password</Button>{note}</p>
       </form>
