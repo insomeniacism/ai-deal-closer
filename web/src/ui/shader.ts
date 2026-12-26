@@ -12,6 +12,9 @@ uniform vec3 u_colors[3];
 uniform float u_seed, u_time, u_pixelRatio;
 uniform vec2 u_resolution;
 uniform sampler2D u_push;
+uniform float u_liquid;
+uniform int u_count;
+uniform vec4 u_drops[32]; // tiap klik: posisi, umur dalam detik, geseran fase
 
 const float TAU = 6.28318530;
 const float SPEED = 0.51, SCALE = 0.37, TURB = 0.49, WAVE = 5.0, DITHER = 0.06, EXPOSURE = 1.1, CONTRAST = 1.1;
@@ -65,9 +68,38 @@ vec3 gamut(vec3 c) {
   if (C > knee) C = knee + (top - knee) * tanh(min((C - knee) / (top - knee + 0.001), 10.0));
   return clamp(fromOklab(vec3(L, C * cos(h), C * sin(h))), 0.0, 1.0);
 }
+// Riak klik dan arus kursor: xy menggeser pola, z terang-gelap permukaannya.
+vec3 surface() {
+  vec2 fix = vec2(u_resolution.x / u_resolution.y, 1.0), light = vec2(-0.6, 0.8), shift = vec2(0.0);
+  vec2 px = vec2(2.0) / vec2(textureSize(u_push, 0));
+  vec2 slope = vec2(
+    length(texture(u_push, v_uv + vec2(px.x, 0.0)).xy) - length(texture(u_push, v_uv - vec2(px.x, 0.0)).xy),
+    length(texture(u_push, v_uv + vec2(0.0, px.y)).xy) - length(texture(u_push, v_uv - vec2(0.0, px.y)).xy));
+  float shade = -dot(slope, light) * 1.6;
+  vec3 waves = vec3(0.0);
+  float total = 0.0;
+  for (int i = 0; i < u_count; i++) {
+    vec4 drop = u_drops[i];
+    vec2 to = (v_uv - drop.xy) * fix;
+    float dist = length(to), off = dist - drop.z * 0.42, width = 0.07 + drop.z * 0.05;
+    if (abs(off) > width * 2.6) continue;
+    float power = exp(-off * off / (width * width)) * exp(-drop.z * 1.15) * smoothstep(0.0, 0.12, drop.z) * (1.0 - smoothstep(2.0, 2.8, drop.z));
+    float wave = sin((off - drop.w) * 34.0) * power * smoothstep(0.0, 0.05, dist);
+    vec2 dir = to / max(dist, 1e-3);
+    waves += vec3(dir * 0.12, dot(dir, light) * 0.2) * wave;
+    total += power;
+  }
+  // Makin banyak riak bertumpuk makin diredam, jadi klik beruntun mengalir dan tidak berkedip.
+  waves /= 1.0 + 2.2 * max(total - 0.6, 0.0);
+  shift = waves.xy;
+  shade += waves.z;
+  return vec3(shift, 0.16 * tanh(shade / 0.16));
+}
 void main() {
   vec2 frag = v_uv * u_resolution;
   vec2 p = (frag * 2.0 - u_resolution) / u_resolution.y;
+  vec3 wet = u_liquid > 0.0 ? surface() : vec3(0.0);
+  p -= wet.xy;
   float t = u_time * 0.3 * SPEED;
   vec3 o1 = seedRandom(u_seed), o2 = seedRandom(u_seed + 100.0);
   float ang = u_seed * 2.3999632;
@@ -91,7 +123,7 @@ void main() {
   float v = clamp((total / weight - 0.3) / 0.4, 0.0, 1.0);
   vec3 col = palette(clamp(v + (grain - 0.5) * DITHER, 0.0, 1.0)) * EXPOSURE;
   vec3 lab = toOklab(col);
-  lab.x = clamp((lab.x - 0.5) * CONTRAST + 0.5, 0.0, 1.0);
+  lab.x = clamp((lab.x - 0.5) * CONTRAST + 0.5 + wet.z, 0.0, 1.0);
   fragColor = vec4(toSrgb(gamut(fromOklab(lab))), 1.0);
 }`;
 
@@ -103,17 +135,21 @@ out vec4 fragColor;
 uniform sampler2D u_push;
 uniform vec2 u_resolution;
 uniform vec4 u_mouse;
-uniform float u_dt, u_hover;
+uniform float u_dt, u_hover, u_liquid, u_tap;
 void main() {
   vec2 fix = vec2(u_resolution.x / u_resolution.y, 1.0), px = 1.0 / u_resolution;
   vec4 prev = texture(u_push, v_uv);
+  // Mode cair: arus ikut membawa dirinya sendiri, jadi jejaknya mengalir dan tidak hanya memudar.
+  prev.xy = mix(prev.xy, texture(u_push, v_uv - prev.xy / fix * u_dt * 1.6).xy, u_liquid);
   vec2 near = (texture(u_push, v_uv - vec2(px.x, 0.0)).xy + texture(u_push, v_uv + vec2(px.x, 0.0)).xy + texture(u_push, v_uv - vec2(0.0, px.y)).xy + texture(u_push, v_uv + vec2(0.0, px.y)).xy) * 0.25;
   float r = clamp(u_dt * 60.0, 0.0, 3.0);
-  vec2 field = mix(prev.xy, near, 0.12) * pow(mix(0.86, 0.985, 0.79), r);
+  vec2 field = mix(prev.xy, near, 0.12) * pow(mix(0.95875, 0.977, u_liquid), r);
   vec2 vel = mix(prev.zw, u_mouse.zw * fix * u_hover, 1.0 - pow(0.75, r));
   float speed = length(vel), moving = 1.0 - exp(-speed / max(u_dt, 1e-4) * 0.5);
   vec2 dir = speed > 1e-5 ? vel / speed : vec2(1.0, 0.0), to = (v_uv - u_mouse.xy) * fix;
-  float along = dot(to, dir) / (0.07 * (1.0 + 0.5 * moving)), across = dot(to, vec2(-dir.y, dir.x)) / 0.07;
-  field += vel * exp(-(along * along + across * across)) * 0.05 * u_hover;
+  float size = mix(0.07, 0.13, u_liquid);
+  float along = dot(to, dir) / (size * (1.0 + 0.5 * moving)), across = dot(to, vec2(-dir.y, dir.x)) / size;
+  field += vel * exp(-(along * along + across * across)) * mix(0.05, 1.1, u_liquid) * u_hover;
+  field += to * exp(-dot(to, to) / 0.02) * u_tap * (1.0 - smoothstep(0.02, 0.08, length(field)));
   fragColor = vec4(clamp(field, -1.0, 1.0), vel);
 }`;

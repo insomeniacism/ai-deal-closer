@@ -6,6 +6,7 @@ import { ChannelIcon, Icon } from "../ui/Icon";
 import type { LandingProps } from "./Landing";
 import { Brand, Button, Mark } from "../ui/ui";
 import { ArrowLink, CheckList, Fold, Heading, IconDisc, Points, Reveal, Shimmer, Stat } from "./ui";
+import { Select } from "../ui/Select";
 
 const Img = ({ image, className }: { image: Shot; className?: string }) => (
   <img src={image.src} width={image.width} height={image.height} alt={image.alt} className={className} loading="lazy" decoding="async" />
@@ -15,7 +16,7 @@ export function Hero({ busy, onDemo }: LandingProps) {
   return (
     <section className="hero">
       <div className="wrap hero-box rails">
-        <GradientCanvas seed={0} />
+        <GradientCanvas seed={0} liquid />
         <div className="hero-content">
           <a href={hero.badge.href} className="badge t-sm rise">
             <Shimmer>{hero.badge.tag}</Shimmer>{hero.badge.text}<Icon name="chevronRight" size={14} stroke={3} />
@@ -141,16 +142,24 @@ export function Connect() {
 export function Roles() {
   const ref = useRef<HTMLDivElement>(null);
   const seen = useInView(ref);
-  const [active, setActive] = useCycle(roles.items.length, 6000, seen, roles.initial);
+  const [held, setHeld] = useState(false); // kursor di atas panel: jangan berganti sendiri
+  const [active, setActive] = useCycle(roles.items.length, 6000, seen && !held, roles.initial);
+  const wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  // Jeda singkat supaya panel tidak ikut terbuka saat kursor hanya lewat.
+  const enter = (i: number) => { clearTimeout(wait.current); wait.current = window.setTimeout(() => setActive(i), 90); };
   return (
     <section className="wrap sec inset">
       <div className="platform">
         <Heading className="center" eyebrow={roles.eyebrow} title={roles.title} text={roles.text} />
-        <div className="slides" ref={ref}>
+        <div className="slides" ref={ref}
+          onPointerEnter={(e) => e.pointerType === "mouse" && setHeld(true)}
+          onPointerLeave={() => { clearTimeout(wait.current); setHeld(false); }}>
           {roles.items.map((p, i) => (
-            <article key={p.title} className={`slide ${i === active ? "is-on" : ""}`} onClick={() => setActive(i)}>
+            <article key={p.title} className={`slide ${i === active ? "is-on" : ""}`} onClick={() => setActive(i)}
+              onPointerEnter={(e) => e.pointerType === "mouse" && enter(i)}>
               <div className="slide-img"><div><GradientCanvas seed={i * 40} /><Img image={p.image} /></div></div>
-              <div className="slide-line">{i === active && <span className={`progress ${seen ? "" : "is-paused"}`} />}</div>
+              <div className="slide-line">{i === active && <span className={`progress ${held ? "is-held" : seen ? "" : "is-paused"}`} />}</div>
               <h3 className="t-md"><button type="button" aria-pressed={i === active}>{p.title}</button></h3>
               <div className="slide-text"><p className="t-sm">{p.text}</p></div>
             </article>
@@ -275,8 +284,7 @@ export function Faq() {
         <div className="faq-head"><h2 className="t-lg">{faq.title}</h2><p className="t-sm muted">{faq.text}</p></div>
         <div className="faq-tabs">{faq.categories.map((c, i) => <button key={c.name} type="button" aria-pressed={i === cat} className="t-md" onClick={() => pick(i)}><span>{c.name}</span></button>)}</div>
         <div className="faq-select t-md">
-          <select aria-label="Kategori pertanyaan" value={cat} onChange={(e) => pick(Number(e.target.value))}>{faq.categories.map((c, i) => <option key={c.name} value={i}>{c.name}</option>)}</select>
-          <Icon name="chevronDown" size={16} />
+          <Select label="Kategori pertanyaan" value={cat} onChange={pick} options={faq.categories.map((c, value) => ({ value, label: c.name }))} />
         </div>
       </div>
       <div className="faq-list" key={cat}>

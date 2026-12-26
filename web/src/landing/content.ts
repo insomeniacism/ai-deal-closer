@@ -93,7 +93,7 @@ export const features: { eyebrow: string; title: string; text: string; items: { 
   text: "Tiap jawaban agen punya hitungan, batas, dan catatan yang bisa Anda buka kapan saja.",
   items: [
     { icon: "coins", title: "Untung dihitung dulu", text: "Harga tinggi belum tentu untung. Tawaran COD Rp510.000 ini hanya menyisakan Rp61.000 untuk toko, jadi agen mengajak buyer pindah ke transfer.", image: shot("cod", 928, 866, "Hitungan tawaran COD Rp510.000 yang hanya menyisakan Rp61.000 untuk toko") },
-    { icon: "approval", title: "Anda memutuskan yang di luar batas", text: "Agen menunjukkan selisihnya beserta saran soal harga dan stok. Anda bisa menyetujui, menawarkan harga lain, menolak, atau membalas buyer sendiri.", image: shot("approval", 928, 678, "Kartu persetujuan dengan saran dari analis harga dan analis stok") },
+    { icon: "approval", title: "Anda memutuskan yang di luar batas", text: "Agen menunjukkan selisihnya beserta saran soal harga dan stok. Anda bisa menyetujui, menawarkan harga lain, menolak, atau membalas buyer sendiri.", image: shot("approval", 928, 634, "Kartu persetujuan dengan saran dari analis harga dan analis stok") },
     { icon: "package", title: "Batas berbeda untuk tiap produk", text: "Isi modal dan harga terendahnya, lalu lihat sisa bersihnya untuk transfer, COD, dan tiap kanal.", image: shot("rak", 1200, 1542, "Ruang tawar agen, biaya tiap cara jual, dan stok yang bebas dijual") },
     { icon: "trace", title: "Semua langkah tercatat", text: "Lihat apa yang dihitung, siapa yang memutuskan, dan jam berapa. Berguna saat Anda ingin tahu kenapa agen memberi harga itu.", image: shot("jejak", 928, 1034, "Daftar langkah agen untuk satu deal, dari terbaru ke terlama") },
   ],
@@ -128,8 +128,8 @@ export const roles: { eyebrow: string; title: string; text: string; initial: num
   initial: 1,
   items: [
     { title: "Agen sales", image: shot("chat", 1240, 1280, "Chat: tawaran Rp430.000 dibalas Rp475.000, lalu invoice terkirim"), text: "Bicara dengan buyer sampai pembayaran. Ia tidak diberi tahu modal atau batas Anda, jadi tidak bisa membocorkannya." },
-    { title: "Mesin hitung", image: shot("deal", 928, 568, "Riwayat satu deal dari chat pertama sampai pembayaran"), text: "Menghitung sisa bersih, menentukan harga balasan, dan menahan stok. Tawaran yang sama selalu dihitung dengan cara yang sama." },
-    { title: "Anda", image: shot("approval", 928, 678, "Kartu persetujuan owner"), text: "Memutuskan tawaran di luar batas. Ada saran soal harga dan stok, tetapi hanya Anda yang bisa menekan tombol setuju." },
+    { title: "Mesin hitung", image: shot("deal", 928, 524, "Riwayat satu deal dari chat pertama sampai pembayaran"), text: "Menghitung sisa bersih, menentukan harga balasan, dan menahan stok. Tawaran yang sama selalu dihitung dengan cara yang sama." },
+    { title: "Anda", image: shot("approval", 928, 634, "Kartu persetujuan owner"), text: "Memutuskan tawaran di luar batas. Ada saran soal harga dan stok, tetapi hanya Anda yang bisa menekan tombol setuju." },
   ],
 };
 

@@ -13,8 +13,8 @@ export function Avatar({ name, channel }: { name: string; channel: string }) {
   return <span className={`avatar tone-${tone}`} aria-hidden="true">{initials}<span><ChannelIcon channel={channel === "tokopedia" ? "tiktok" : channel} size={11} /></span></span>;
 }
 
-const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
-const sameDay = (a?: number, b?: number) => !!a && !!b && new Date(a).toDateString() === new Date(b).toDateString();
+export const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
+export const sameDay = (a?: number, b?: number) => !!a && !!b && new Date(a).toDateString() === new Date(b).toDateString();
 
 /** Isi satu chat dari sisi toko, dengan kolom balas. */
 export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated: boolean }) {

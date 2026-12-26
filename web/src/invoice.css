@@ -1,6 +1,6 @@
 /* Halaman invoice untuk buyer: satu lembar kertas, terbaca di HP mana pun. */
 .invoice {
-  & { min-height: 100vh; padding: 48px 16px; background: var(--paper); font-size: 16px; line-height: 24px; letter-spacing: -.01em; }
+  & { min-height: 100vh; padding: 48px 16px; background: var(--paper); font-size: 16px; line-height: 24px; letter-spacing: 0; }
   > p { text-align: center; }
   article { max-width: 480px; margin-inline: auto; padding: 32px; border: 1px solid #dde6e4; border-radius: 16px; background: var(--bg); }
   article > p { text-wrap: pretty; }

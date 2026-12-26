@@ -13,6 +13,8 @@ import { Channels } from "./Channels";
 import { Product } from "./Product";
 import { Settings } from "./Settings";
 import { Shell, type Page } from "./Shell";
+import { ask, Confirm } from "./ui/Confirm";
+import { Loading } from "./ui/Loading";
 import "./dashboard.css";
 
 export type Act = (path: string, body?: unknown) => Promise<State | null>; // state terbaru, atau null bila gagal
@@ -49,7 +51,11 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
   }, [refresh]);
 
   async function leave() {
-    if (session.guest && !confirm("Toko demo ini tidak bisa dibuka lagi setelah keluar. Lanjutkan?")) return;
+    if (session.guest && !(await ask({
+      title: "Keluar dari toko demo?",
+      text: "Toko ini tidak bisa dibuka lagi setelah Anda keluar, termasuk chat dan deal yang sudah Anda coba.",
+      yes: "Keluar",
+    }))) return;
     try {
       await post("/api/logout");
       history.replaceState(null, "", "/");
@@ -59,13 +65,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
     }
   }
 
-  if (!state) {
-    return (
-      <p className="p-8" role="status">
-        {online ? "Memuat data toko…" : "Server tidak terjangkau. Halaman ini mencoba lagi otomatis."}
-      </p>
-    );
-  }
+  if (!state) return <Loading text={session.guest ? "Menyiapkan toko demo…" : "Memuat toko…"} offline={!online} />;
 
   const deals = dealsOf(state);
   const stage = page === "deal" && Object.hasOwn(stageName, id) ? (id as Stage) : undefined;
@@ -86,7 +86,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
       case "kanal": return <Channels session={session} state={state} act={act} />;
       case "chat": return <Chats id={Number(id)} deals={deals} act={act} simulated={session.simulated} />;
       case "beli":
-        if (state.skus.length > 0 && session.simulated) return <Buyer key={id} id={Number(id)} gateway={session.gateway} store={session.store_name} state={state} deals={deals} act={act} refresh={refresh} />;
+        if (state.skus.length > 0 && session.simulated) return <Buyer id={Number(id)} gateway={session.gateway} store={session.store_name} state={state} deals={deals} act={act} refresh={refresh} />;
         break;
       case "deal": {
         if (!id || stage) return <Deals deals={deals} stage={stage} />;
@@ -107,6 +107,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
         {error && <Notice onClose={() => setError("")}>{error}</Notice>}
       </div>
       {screen()}
+      <Confirm />
     </Shell>
   );
 }

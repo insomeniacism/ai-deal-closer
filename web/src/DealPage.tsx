@@ -6,8 +6,10 @@ import { ago, channelName, costParts, invoiceName, modelName, parse, paymentName
 import { Talk } from "./Talk";
 import { Traces } from "./Traces";
 import { ChannelIcon } from "./ui/Icon";
+import { ask } from "./ui/Confirm";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
+import { Select } from "./ui/Select";
 
 type Props = { deal: Deal; state: State; act: Act };
 
@@ -55,7 +57,7 @@ function title({ demand: d, buyer, stage, order }: Deal) {
 
 const advice: Record<string, string> = { approve: "menyarankan setuju", reject: "menyarankan tolak", counter: "menyarankan tawar balik" };
 
-function Decide({ a, deal, state, act }: Props & { a: Approval }) {
+export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
   const sku = deal.sku!; // approval selalu menyangkut satu produk
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
@@ -111,10 +113,8 @@ function Close({ deal, state, act }: Props) {
       <p>Isi syaratnya. Stok langsung ditahan dan tautan bayar terkirim ke chat.</p>
       {selling.length > 1 && (
         <label className="pick-product">Produk
-          <select value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
-            {!deal.sku && <option value={0}>Pilih produk</option>}
-            {selling.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          <Select value={choice} onChange={setChoice}
+            options={[...(deal.sku ? [] : [{ value: 0, label: "Pilih produk" }]), ...selling.map((s) => ({ value: s.id, label: s.name, note: rupiah(s.list_price) }))]} />
         </label>
       )}
       {sku && <TermsForm
@@ -142,9 +142,7 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
       <label>Harga per unit<MoneyInput value={price} onChange={setPrice} /></label>
       {withQty && <label className="is-qty">Jumlah<input type="number" min={1} max={1000} required value={qty} onChange={(e) => setQty(Number(e.target.value))} /></label>}
       <label>Cara bayar
-        <select value={payment} onChange={(e) => setPayment(e.target.value as Payment)}>
-          {ways.map((c) => <option key={c.payment} value={c.payment}>{paymentName[c.payment]}</option>)}
-        </select>
+        <Select value={payment} onChange={setPayment} options={ways.map((c) => ({ value: c.payment, label: paymentName[c.payment] }))} />
       </label>
       <p aria-live="polite">Toko menyimpan {rupiah(left)} per unit{left < sku.min_contribution && `, kurang ${rupiah(sku.min_contribution - left)} dari batas`}</p>
       <div className="decide-btns">
@@ -179,7 +177,9 @@ function Bill({ deal, state, act }: Props) {
       {status === "pending" && (
         <div className="btns">
           {cod && <Button tone="navy" disabled={busy} onClick={() => run("received")}>Uang COD sudah diterima</Button>}
-          <Button tone="light" disabled={busy} onClick={() => { if (confirm(`Batalkan pesanan ${deal.buyer} dan lepas stoknya? Buyer akan dikabari.`)) void run("cancel"); }}>Batalkan pesanan</Button>
+          <Button tone="light" disabled={busy} onClick={async () => {
+            if (await ask({ title: `Batalkan pesanan ${deal.buyer}?`, text: "Stoknya dilepas dan buyer akan dikabari.", yes: "Batalkan pesanan" })) void run("cancel");
+          }}>Batalkan pesanan</Button>
         </div>
       )}
     </section>
@@ -191,7 +191,7 @@ export function InvoiceStage({ status }: { status: ReturnType<typeof invoiceStat
   return <span className={`stage is-${tone}`}>{invoiceName[status]}</span>;
 }
 
-function Sums({ deal }: { deal: Deal }) {
+export function Sums({ deal }: { deal: Deal }) {
   const sku = deal.sku!;
   const d = deal.demand!;
   const gap = sku.min_contribution - d.contribution;
@@ -212,7 +212,7 @@ function Sums({ deal }: { deal: Deal }) {
 
 type Event = { at: number; text: string; note?: string };
 
-function Story({ deal, state }: { deal: Deal; state: State }) {
+export function Story({ deal, state }: { deal: Deal; state: State }) {
   const { demand: d, chat, order } = deal;
   const events: Event[] = [];
   if (chat) events.push({ at: chat.created_at, text: `${deal.buyer} memulai chat` });

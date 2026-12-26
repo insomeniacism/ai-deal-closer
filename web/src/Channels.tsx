@@ -5,6 +5,7 @@ import { ago, channelName } from "./format";
 import { Head } from "./Shell";
 import { ChannelIcon } from "./ui/Icon";
 import { Button } from "./ui/ui";
+import { ask } from "./ui/Confirm";
 
 type Props = { account?: ChannelAccount; session: Session; act: Act };
 
@@ -92,7 +93,9 @@ function Channel({ channel, account, text, act, children }: { channel: "telegram
           </header>
         )}
         {children}
-        {account && <button className="link" onClick={() => { if (confirm(`Putuskan ${name}? Tokennya dihapus dan agen berhenti menjawab di sana. Chat yang sudah ada tetap tersimpan.`)) void act(`/api/channels/${channel}/disconnect`); }}>Putuskan {name}</button>}
+        {account && <button className="link" onClick={async () => {
+          if (await ask({ title: `Putuskan ${name}?`, text: "Tokennya dihapus dan agen berhenti menjawab di sana. Chat yang sudah ada tetap tersimpan.", yes: "Putuskan" })) void act(`/api/channels/${channel}/disconnect`);
+        }}>Putuskan {name}</button>}
       </div>
     </section>
   );

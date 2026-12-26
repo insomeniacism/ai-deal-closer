@@ -6,6 +6,7 @@ import { kinds } from "./kinds";
 import { Head } from "./Shell";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/ui";
+import { Select } from "./ui/Select";
 
 const MAX_ROWS = 1000;
 type Line = Draft & { action: "create" | "update" | "error"; message: string };
@@ -132,18 +133,15 @@ function Check({ name, table, state, refresh, onBack }: { name: string; table: T
           {fields.map((f) => (
             <li key={f.key}>
               <label htmlFor={`kolom-${f.key}`}>{f.label}{f.need && <small className="muted"> wajib</small>}</label>
-              <select
-                id={`kolom-${f.key}`} value={map[f.key] ?? ""}
-                onChange={(e) => {
-                  const at = e.target.value === "" ? undefined : Number(e.target.value);
+              <Select
+                id={`kolom-${f.key}`} value={map[f.key] ?? -1}
+                options={[{ value: -1, label: "Tidak ada" }, ...table.head.map((label, value) => ({ value, label })).filter((o) => o.label)]}
+                onChange={(at) => {
                   // Satu kolom hanya untuk satu isian.
                   const next = Object.fromEntries(Object.entries(map).filter(([k, v]) => k !== f.key && v !== at)) as Mapping;
-                  setMap(at === undefined ? next : { ...next, [f.key as FieldKey]: at });
+                  setMap(at < 0 ? next : { ...next, [f.key as FieldKey]: at });
                 }}
-              >
-                <option value="">Tidak ada</option>
-                {table.head.map((h, i) => h && <option key={i} value={i}>{h}</option>)}
-              </select>
+              />
             </li>
           ))}
         </ul>

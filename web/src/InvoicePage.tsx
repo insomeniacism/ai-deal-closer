@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { post, type Invoice } from "./api";
 import { invoiceName, rupiah } from "./format";
 import { Button } from "./ui/ui";
+import { Loading } from "./ui/Loading";
 import "./invoice.css";
 
 const date = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short" });
@@ -39,7 +40,7 @@ export function InvoicePage({ token }: { token: string }) {
     setBusy(false);
   }
 
-  if (v === undefined) return <main className="ui invoice"><p role="status">Memuat invoice…</p></main>;
+  if (v === undefined) return <Loading text="Memuat invoice…" />;
   if (v === null) return <main className="ui invoice"><article><h1 className="t-xl">Invoice tidak ditemukan</h1><p>Buka lagi tautannya dari chat dengan toko, dan pastikan tersalin utuh.</p></article></main>;
 
   const booking = v.amount < v.total;

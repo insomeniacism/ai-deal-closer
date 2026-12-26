@@ -42,15 +42,15 @@
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   /* ---------- Tipografi ---------- */
-  .t-xl, .t-lg, .t-quote { font-family: var(--font-display); font-weight: 400; letter-spacing: -.02em; }
+  .t-xl, .t-lg, .t-quote { font-family: var(--font-display); font-weight: 500; letter-spacing: -.025em; }
   .t-xl { font-size: var(--xl); line-height: 1.1; white-space: pre-line; }
   .t-lg { font-size: var(--lg); line-height: 1.2; }
   .t-quote { font-size: var(--quote); line-height: 1.3; }
-  .t-md { font-size: var(--md); line-height: 1.4; letter-spacing: -.04em; font-weight: 500; }
-  .t-sm { font-size: 14px; line-height: 21px; letter-spacing: -.04em; font-weight: 500; }
-  .t-xsm { font-size: 13px; line-height: 19.5px; letter-spacing: -.035em; font-weight: 600; }
-  .t-xs { font-size: 12px; line-height: 18px; letter-spacing: -.03em; font-weight: 600; }
-  .eyebrow { font-family: var(--font-mono); font-weight: 500; font-size: 12px; line-height: 18px; letter-spacing: .03em; text-transform: uppercase; }
+  .t-md { font-size: var(--md); line-height: 1.4; letter-spacing: -.015em; font-weight: 500; }
+  .t-sm { font-size: 14px; line-height: 21px; letter-spacing: -.015em; font-weight: 500; }
+  .t-xsm { font-size: 13px; line-height: 19.5px; letter-spacing: -.01em; font-weight: 600; }
+  .t-xs { font-size: 12px; line-height: 18px; letter-spacing: -.005em; font-weight: 600; }
+  .eyebrow { font-weight: 600; font-size: 14px; line-height: 20px; }
   .muted { color: var(--muted); }
 
   /* ---------- Kerangka: garis samping, garis atas, titik sudut ---------- */
@@ -77,14 +77,65 @@
   .gradient { position: absolute; inset: 0; background: var(--navy); overflow: hidden; }
   .gradient canvas { width: 100%; height: 100%; mask-image: linear-gradient(0deg, transparent, #000); }
 
-  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 37px; padding: 8px 16px; border-radius: 30px; font-size: 14px; line-height: 21px; letter-spacing: -.04em; font-weight: 500; white-space: nowrap; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 20%, transparent), inset 0 0 0 1px var(--line); background: var(--c); }
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 37px; padding: 8px 16px; border-radius: 30px; font-size: 14px; line-height: 21px; letter-spacing: -.015em; font-weight: 500; white-space: nowrap; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 20%, transparent), inset 0 0 0 1px var(--line); background: var(--c); }
   .btn-mint { --c: var(--mint); }
   .btn-light { --c: var(--bg); }
   .btn-navy { --c: var(--navy); color: #fff; }
-  .btn-dark { --c: var(--ink); color: #fff; height: 31.5px; padding: 6px 12px; border-radius: 8px; font-size: 13px; line-height: 19.5px; letter-spacing: -.035em; font-weight: 600; }
+  .btn-dark { --c: var(--ink); color: #fff; height: 31.5px; padding: 6px 12px; border-radius: 8px; font-size: 13px; line-height: 19.5px; letter-spacing: -.01em; font-weight: 600; }
   .btn-play { padding-left: 8px; }
   .roll { position: relative; display: block; overflow: hidden; }
   .roll > span, .roll::after { display: block; transition: transform .4s var(--spring); }
   .roll::after { content: attr(data-text) / ""; position: absolute; inset: 0; transform: translateY(100%); }
   .btns { display: flex; align-items: center; gap: 12px; }
+
+  /* ---------- Select ---------- */
+  .select { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 44px; padding: 0 12px 0 14px; border: 1px solid #cdd9d6; border-radius: 10px; background: #fff; color: var(--ink); font-size: 16px; line-height: 24px; text-align: left; transition: border-color .2s; }
+  .select:hover { border-color: #8fa39e; }
+  .select:focus-visible, .select[aria-expanded=true] { outline: 2px solid var(--navy); outline-offset: -1px; border-color: transparent; }
+  .select > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .select > svg { flex: none; color: var(--muted); transition: rotate .25s var(--spring); }
+  .select[aria-expanded=true] > svg { rotate: 180deg; }
+  .select-list {
+    position: fixed; inset: auto; margin: 0; padding: 6px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid #d3dfdc; border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 0 20px 40px -16px #021b4240;
+    font-size: 15px; font-weight: 500; line-height: 22px; text-align: left; transition: opacity .15s, transform .2s var(--spring);
+  }
+  @starting-style { .select-list { opacity: 0; transform: translateY(-4px); } }
+  .select-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+  .select-list li.is-on { background: #e6f2ee; }
+  .select-list li[aria-selected=true] { font-weight: 600; }
+  .select-list small { display: block; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .select-list svg { flex: none; color: #11694d; }
+  @media (pointer: coarse) { .select-list li { min-height: 46px; } }
+
+  .is-grip > path, .is-grip mask path:last-child { stroke-dasharray: 1 1.2; animation: grip .85s cubic-bezier(.6, 0, .25, 1) both; }
+  .is-grip > path:last-of-type, .is-grip mask path:last-child { animation: grip-late .85s .2s cubic-bezier(.6, 0, .25, 1) both; }
+
+  /* ---------- Layar tunggu ---------- */
+  &.loading {
+    --mark: #14b38c;
+    display: grid; place-content: center; justify-items: center; gap: 24px; min-height: 100dvh; padding: 24px; color: var(--navy);
+    /* Muncul setelah jeda singkat, supaya tidak berkelebat saat datanya cepat datang. */
+    animation: loading-in .4s calc(.2s + var(--passed)) backwards;
+    p { max-width: 300px; font-size: 15px; line-height: 22px; letter-spacing: 0; text-align: center; color: var(--muted); }
+    /* Dua lengkung tergambar bergantian sampai bertemu, lalu lepas ke arah yang sama. */
+    svg > path, mask path:last-child { stroke-dasharray: 1 1.2; animation: clasp 2.2s calc(.2s + var(--passed)) infinite backwards; }
+    svg > path:last-of-type, mask path:last-child { animation-name: clasp-late; }
+    &.is-offline path { animation: none; }
+    &.is-offline svg { opacity: .4; }
+  }
+}
+/* Satu putaran penuh pola garis (1 + 1.2), jadi awal dan akhirnya sama-sama logo utuh. */
+@keyframes grip { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -2.2; } }
+@keyframes grip-late { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -2.2; } }
+@keyframes loading-in { from { opacity: 0; } }
+@keyframes clasp {
+  0% { stroke-dashoffset: 1.1; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  34%, 66% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  92%, 100% { stroke-dashoffset: -1.1; }
+}
+@keyframes clasp-late {
+  0%, 14% { stroke-dashoffset: 1.1; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  48%, 74% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  100% { stroke-dashoffset: -1.1; }
 }

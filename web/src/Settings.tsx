@@ -5,6 +5,7 @@ import type { Rate } from "./deals";
 import { channelName, paymentName, rupiah } from "./format";
 import { Head } from "./Shell";
 import { ChannelIcon, Icon } from "./ui/Icon";
+import { ask } from "./ui/Confirm";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
 
@@ -12,7 +13,11 @@ export function Settings({ session, state, act, onSession, onLeave }: {
   session: Session; state: State; act: Act; onSession: (s: Session) => void; onLeave: () => void;
 }) {
   async function refill() {
-    if (!confirm("Semua chat, deal, produk, dan batas di toko demo ini diganti data contoh awal. Lanjutkan?")) return;
+    if (!(await ask({
+      title: "Kembalikan data contoh?",
+      text: "Semua chat, deal, produk, dan batas di toko demo ini diganti dengan data contoh awal.",
+      yes: "Kembalikan",
+    }))) return;
     if (await act("/api/demo/reset")) location.hash = "#/";
   }
   return (

@@ -1,19 +1,18 @@
 @import "tailwindcss";
 /* Font dipasang lokal: CSP server menolak font dari luar. */
-@import "@fontsource/hedvig-letters-serif/latin-400.css";
-@import "@fontsource-variable/inter/wght.css";
-@import "@fontsource/roboto-mono/latin-500.css";
+@import "@fontsource-variable/funnel-display/wght.css";
+@import "@fontsource-variable/funnel-sans/wght.css";
 
 /*
   Bahasa desain mengikuti referensi Sola (sola.framer.media): kertas hampir
-  putih, tinta gelap, satu aksen mint, headline serif, label mono uppercase,
+  putih, tinta gelap, satu aksen mint, judul Funnel Display, teks Funnel Sans,
   kartu hairline tanpa shadow, tombol pill. Dasarnya di ui/base.css, dipakai
   bersama oleh landing/landing.css dan dashboard.css.
 */
 @theme {
-  --font-sans: "Inter Variable", system-ui, sans-serif;
-  --font-display: "Hedvig Letters Serif", Georgia, serif;
-  --font-mono: "Roboto Mono", ui-monospace, monospace;
+  --font-sans: "Funnel Sans Variable", system-ui, sans-serif;
+  --font-display: "Funnel Display Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace; /* hanya untuk data mentah */
   --color-page: #fcfefd;
   --color-panel: #f3f7f6;
   --color-ink: #101d30;

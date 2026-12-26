@@ -71,7 +71,7 @@ function LoginDialog({ busy, error, onClose, onSubmit, onDemo }: {
     >
       <form className="p-7" onSubmit={submit}>
         <div className="flex items-start justify-between gap-4">
-          <h2 id="login-title" className="font-display text-[32px] leading-tight font-normal">Masuk sebagai owner</h2>
+          <h2 id="login-title" className="font-display text-[32px] leading-tight font-medium">Masuk sebagai owner</h2>
           <button type="button" onClick={() => ref.current?.close()} aria-label="Tutup" className="grid size-10 flex-none place-items-center rounded-full bg-panel text-lg">×</button>
         </div>
         <label className="mt-6 block font-medium">Email<input className={field} name="email" type="email" autoComplete="username" required autoFocus /></label>

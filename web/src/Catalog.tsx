@@ -5,6 +5,7 @@ import { isEmpty, kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/ui";
+import { Select } from "./ui/Select";
 
 const views = { sell: "Dijual", empty: "Habis", archived: "Arsip" };
 type View = keyof typeof views;
@@ -55,10 +56,8 @@ export function Catalog({ state }: { state: State }) {
           <input type="search" placeholder="Cari nama atau kode" value={f.query} onChange={(e) => set({ query: e.target.value })} />
         </label>
         {categories.length > 1 && (
-          <select aria-label="Kategori" value={f.category} onChange={(e) => set({ category: e.target.value })}>
-            <option value="">Semua kategori</option>
-            {categories.map((c) => <option key={c}>{c}</option>)}
-          </select>
+          <Select label="Kategori" value={f.category} onChange={(category) => set({ category })}
+            options={[{ value: "", label: "Semua kategori" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         )}
       </div>
       <section className="panel" aria-label={views[f.view]}>

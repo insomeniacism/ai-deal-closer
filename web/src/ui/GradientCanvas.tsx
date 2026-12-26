@@ -15,11 +15,19 @@ function program(gl: WebGL2RenderingContext, fragment: string) {
     gl.bindAttribLocation(p, 0, "a_position");
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
-    return { p, u: (name: string) => gl.getUniformLocation(p, name) };
+    const at = new Map<string, WebGLUniformLocation | null>();
+    return {
+        p,
+        u: (name: string) => {
+            if (!at.has(name)) at.set(name, gl.getUniformLocation(p, name));
+            return at.get(name)!;
+        },
+    };
 }
 
-/** Gradien WebGL yang mengisi induknya. Berhenti saat di luar layar; tanpa WebGL2 latar navy tetap tampil. */
-export function GradientCanvas({ seed = 0 }: { seed?: number }) {
+/** Gradien WebGL yang mengisi induknya. Berhenti saat di luar layar; tanpa WebGL2 latar navy tetap tampil.
+ *  Dengan `liquid`, permukaannya mengalir mengikuti kursor dan beriak saat diklik. */
+export function GradientCanvas({ seed = 0, liquid = false }: { seed?: number; liquid?: boolean }) {
     const ref = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {
@@ -52,13 +60,23 @@ export function GradientCanvas({ seed = 0 }: { seed?: number }) {
         });
 
         const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        const mouse = { x: 0, y: 0, vx: 0, vy: 0, on: 0 };
+        const mouse = { x: 0, y: 0, vx: 0, vy: 0, on: 0, tap: 0 };
+        // Riak yang masih hidup, terlama di depan. Tidak ada yang dihapus sebelum selesai.
+        const LIFE = 2.8, MAX = 32, SPEED = 0.42;
+        let drops: { x: number; y: number; age: number; phase: number }[] = [];
+        const packed = new Float32Array(MAX * 4);
         let raf = 0, last = 0, time = 0, flip = 0, visible = false, ratio = 1;
 
         const draw = (now: number) => {
             const dt = last ? Math.min((now - last) / 1000, 0.05) : 1 / 60;
             last = now;
             time += dt;
+            for (const d of drops) d.age += dt;
+            drops = drops.filter((d) => d.age < LIFE);
+            drops.forEach((d, i) => packed.set([d.x, d.y, d.age, d.phase], i * 4));
+            // Dorongan klik dilepas bertahap supaya tidak menyentak.
+            const tap = mouse.tap * (1 - Math.exp(-dt * 10));
+            mouse.tap -= tap;
             if (trail && !still) {
                 gl.useProgram(trail.p);
                 gl.bindFramebuffer(gl.FRAMEBUFFER, targets[1 - flip].fb);
@@ -68,6 +86,8 @@ export function GradientCanvas({ seed = 0 }: { seed?: number }) {
                 gl.uniform4f(trail.u("u_mouse"), mouse.x, mouse.y, mouse.vx, mouse.vy);
                 gl.uniform1f(trail.u("u_dt"), dt);
                 gl.uniform1f(trail.u("u_hover"), mouse.on);
+                gl.uniform1f(trail.u("u_liquid"), +liquid);
+                gl.uniform1f(trail.u("u_tap"), tap);
                 gl.drawArrays(gl.TRIANGLES, 0, 3);
                 flip = 1 - flip;
                 mouse.vx = mouse.vy = 0;
@@ -77,6 +97,9 @@ export function GradientCanvas({ seed = 0 }: { seed?: number }) {
             gl.bindTexture(gl.TEXTURE_2D, targets[flip].tex);
             gl.viewport(0, 0, canvas.width, canvas.height);
             gl.uniform3fv(main.u("u_colors"), COLORS);
+            gl.uniform1f(main.u("u_liquid"), +liquid);
+            gl.uniform1i(main.u("u_count"), drops.length);
+            gl.uniform4fv(main.u("u_drops"), packed);
             gl.uniform1f(main.u("u_seed"), seed);
             gl.uniform1f(main.u("u_time"), time);
             gl.uniform1f(main.u("u_pixelRatio"), ratio);
@@ -107,19 +130,30 @@ export function GradientCanvas({ seed = 0 }: { seed?: number }) {
             if (mouse.on) { mouse.vx += x - mouse.x; mouse.vy += y - mouse.y; }
             mouse.x = x; mouse.y = y; mouse.on = 1;
         };
+        const down = (e: PointerEvent) => {
+            if (still || e.button !== 0) return;
+            move(e);
+            mouse.tap = Math.min(mouse.tap + 0.9, 1.2);
+            if (drops.length === MAX) return;
+            // Klik beruntun ikut irama riak sebelumnya, jadi saling menguatkan dan tidak saling meniadakan.
+            const last = drops.at(-1);
+            drops.push({ x: mouse.x, y: mouse.y, age: 0, phase: last && last.age < 0.7 ? last.phase + last.age * SPEED : 0 });
+        };
         const leave = () => { mouse.on = 0; };
         ro.observe(canvas);
         io.observe(canvas);
         host.parentElement?.addEventListener("pointermove", move);
         host.parentElement?.addEventListener("pointerleave", leave);
+        if (liquid) host.parentElement?.addEventListener("pointerdown", down);
         return () => {
             cancelAnimationFrame(raf);
             ro.disconnect();
             io.disconnect();
             host.parentElement?.removeEventListener("pointermove", move);
             host.parentElement?.removeEventListener("pointerleave", leave);
+            host.parentElement?.removeEventListener("pointerdown", down);
         };
-    }, [seed]);
+    }, [seed, liquid]);
 
     return <div className="gradient" aria-hidden="true"><canvas ref={ref} /></div>;
 }

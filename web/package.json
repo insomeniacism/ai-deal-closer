@@ -9,10 +9,8 @@
     "types": "npx -y -p openapi-typescript@7.13.0 -p typescript@5.9.3 openapi-typescript ../openapi/openapi.yaml -o src/schema.ts"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.1",
-    "@fontsource-variable/inter": "^6.0.0",
-    "@fontsource/hedvig-letters-serif": "^6.0.0",
-    "@fontsource/roboto-mono": "^6.0.0",
+    "@fontsource-variable/funnel-display": "^6.0.0",
+    "@fontsource-variable/funnel-sans": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

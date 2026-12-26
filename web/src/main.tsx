@@ -4,6 +4,7 @@ import { currentSession, type Session } from "./api";
 import { App } from "./App";
 import { InvoicePage } from "./InvoicePage";
 import { Login } from "./Login";
+import { Loading } from "./ui/Loading";
 import "./style.css";
 
 function Root() {
@@ -24,13 +25,7 @@ function Root() {
     return () => clearTimeout(timer);
   }, [session]);
 
-  if (session === undefined) {
-    return (
-      <p className="p-8" role="status">
-        {offline ? "Server tidak terjangkau. Halaman ini mencoba lagi otomatis." : "Memuat…"}
-      </p>
-    );
-  }
+  if (session === undefined) return <Loading text="Memuat…" offline={offline} />;
   return session ? <App key={session.store_id} session={session} onSession={setSession} onExit={exit} /> : <Login onEnter={setSession} />;
 }
 
