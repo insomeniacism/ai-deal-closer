@@ -163,7 +163,7 @@ export function Roles() {
 
 export function Changes({ busy, onDemo }: LandingProps) {
   return (
-    <section className="wrap sec changelog" id="skenario">
+    <section className="wrap sec changelog" id="demo">
       <Heading eyebrow={timeline.eyebrow} title={timeline.title} />
       <Img image={timeline.image} className="board-shot" />
       <ol>
@@ -201,21 +201,10 @@ export function Position({ busy, onDemo }: LandingProps) {
   );
 }
 
-export function More({ busy, onDemo, onLogin }: LandingProps) {
-  return (
-    <section className="wrap sec inset">
-      <div className="compare">
-        <h2 className="t-lg">{position.more.title}</h2>
-        <div className="btns"><Button tone="light" onClick={onDemo} disabled={busy}>{busy ? action.busy : action.demo}</Button><button type="button" className="arrow-link t-sm" onClick={onLogin}>{action.owner}<Icon name="arrowUpRight" size={14} stroke={3} /></button></div>
-      </div>
-    </section>
-  );
-}
-
 export function Scenario({ busy, onDemo }: LandingProps) {
   const { board } = scenario;
   return (
-    <section className="wrap sec case">
+    <section className="wrap sec case" id="contoh">
       <div className="case-main">
         <div className="case-head"><p className="eyebrow">{scenario.eyebrow}</p><h2 className="t-lg">{scenario.title}</h2></div>
         <dl className="t-xsm">{scenario.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="muted">{v}</dd></div>)}</dl>

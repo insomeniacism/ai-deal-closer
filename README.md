@@ -1,6 +1,6 @@
 # Dealora
 
-Agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan — karya untuk **Tech League 2026 (GDGoC IPB)**.
+Agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan. Karya untuk **Tech League 2026 (GDGoC IPB)**.
 
 > Owner memberi mandat, lalu agent menilai tawaran buyer, bernegosiasi harga dan syarat, meminta approval untuk pengecualian, mengunci kesepakatan, dan membawa buyer sampai pembayaran.
 

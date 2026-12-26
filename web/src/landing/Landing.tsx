@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { action, nav } from "./content";
-import { Cases, Changes, Closing, Connect, Faq, Features, Hero, Channels, More, Position, Roles, Scenario, Security, Statement, Stats, Steps } from "./sections";
+import { Cases, Changes, Closing, Connect, Faq, Features, Hero, Channels, Position, Roles, Scenario, Security, Statement, Stats, Steps } from "./sections";
 import { Brand, Button } from "../ui/ui";
 import "./landing.css";
 
@@ -13,18 +13,17 @@ export function Landing(props: LandingProps) {
       <main>
         <Hero {...props} />
         <Channels />
-        <Steps />
         <Statement />
+        <Steps />
         <Stats />
         <Features />
-        <Connect />
-        <Roles />
-        <Changes {...props} />
-        <Security />
-        <Position {...props} />
-        <More {...props} />
         <Scenario {...props} />
+        <Roles />
+        <Security />
         <Cases />
+        <Connect />
+        <Position {...props} />
+        <Changes {...props} />
         <Faq />
         <Closing {...props} />
       </main>

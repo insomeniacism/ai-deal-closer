@@ -1,10 +1,10 @@
-# PRD — Dealora (Tech League 2026)
+# PRD: Dealora (Tech League 2026)
 
 | Informasi | Detail |
 |---|---|
 | **Produk** | Dealora (agen penutup transaksi yang dinegosiasikan) |
-| **Kompetisi** | Tech League 2026 — GDGoC IPB |
-| **Status** | Draft v1.0 — siap dikunci bersama tim |
+| **Kompetisi** | Tech League 2026, GDGoC IPB |
+| **Status** | Draft v1.0, siap dikunci bersama tim |
 | **Tanggal** | 22 Desember 2026 |
 | **Tenggat Karya** | 6 Januari 2027 pukul 23.59 WIB (target submit: 5 Januari 2027) |
 | **Stack** | Go + SQLite (WAL) + SSE + React/Vite (`//go:embed`) |
@@ -37,7 +37,7 @@ CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat.
 
 ---
 
-## 2. Konteks Lomba (Tech League 2026 — GDGoC IPB)
+## 2. Konteks Lomba (Tech League 2026, GDGoC IPB)
 
 ### Tenggat Penting
 
@@ -64,10 +64,10 @@ CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat.
 
 Seller yang berjualan di banyak kanal (Shopee, Tokopedia/TikTok Shop, Shopify, WhatsApp/toko web) dengan **satu gudang fisik** menghadapi empat kebocoran harian:
 
-1. **Oversell & janji bertabrakan** — unit yang sama dijanjikan ke buyer chat dan checkout marketplace.
-2. **Diskon & biaya kanal menggerus margin** — harga jual tertinggi belum tentu menghasilkan kontribusi bersih tertinggi setelah fee kanal, promo, ongkir, dan risiko COD.
-3. **Respons lambat** — buyer hilang saat admin masih mengecek stok, ongkir, dan batas diskon manual.
-4. **Pengecualian menumpuk di owner** — tidak ada pemisahan tegas antara negosiasi rutin dalam mandat dan pengecualian yang wajib disetujui manusia.
+1. **Oversell & janji bertabrakan**: unit yang sama dijanjikan ke buyer chat dan checkout marketplace.
+2. **Diskon & biaya kanal menggerus margin**: harga jual tertinggi belum tentu menghasilkan kontribusi bersih tertinggi setelah fee kanal, promo, ongkir, dan risiko COD.
+3. **Respons lambat**: buyer hilang saat admin masih mengecek stok, ongkir, dan batas diskon manual.
+4. **Pengecualian menumpuk di owner**: tidak ada pemisahan tegas antara negosiasi rutin dalam mandat dan pengecualian yang wajib disetujui manusia.
 
 ### Aktor
 
@@ -82,9 +82,9 @@ Seller yang berjualan di banyak kanal (Shopee, Tokopedia/TikTok Shop, Shopify, W
 
 Stok terbatas adalah kasus ekstrem untuk memperlihatkan mekanisme secara tajam, **bukan satu-satunya kegunaan produk**:
 
-1. **Stok Melimpah (Mode Margin & Konversi)** — menjaga margin harian: menolak diskon yang merusak margin, memberi counteroffer dalam mandat, menawarkan bundle/varian, dan mendorong DP/transfer untuk COD berisiko.
-2. **Stok Mulai Ketat (Mode Prioritas Kanal)** — membatasi diskon/promo pada kanal ber-fee tinggi, menyesuaikan prioritas/kuota kanal, dan memicu sinyal restock sebelum varian laris habis.
-3. **Stok Terbatas (Mode Alokasi)** — mengalokasikan unit terakhir berdasarkan kontribusi bersih dan risiko, menempatkan buyer lain ke waitlist/counteroffer, dan mencegah janji ganda melalui *promise ledger*.
+1. **Stok Melimpah (Mode Margin & Konversi)**: menjaga margin harian: menolak diskon yang merusak margin, memberi counteroffer dalam mandat, menawarkan bundle/varian, dan mendorong DP/transfer untuk COD berisiko.
+2. **Stok Mulai Ketat (Mode Prioritas Kanal)**: membatasi diskon/promo pada kanal ber-fee tinggi, menyesuaikan prioritas/kuota kanal, dan memicu sinyal restock sebelum varian laris habis.
+3. **Stok Terbatas (Mode Alokasi)**: mengalokasikan unit terakhir berdasarkan kontribusi bersih dan risiko, menempatkan buyer lain ke waitlist/counteroffer, dan mencegah janji ganda melalui *promise ledger*.
 
 ---
 
@@ -132,7 +132,7 @@ Jika buyer COD menerima tawaran pindah ke **transfer penuh** (fee COD dan *expec
 kontribusi_baru = Rp510.000 - Rp350.000 - Rp8.000 - Rp25.000 - Rp5.000 = Rp122.000
 ```
 
-Permintaan tersebut menjadi paling sehat, tetapi **agen tetap tidak melanggar reservasi aktif di Promise Ledger** — perubahan peringkat hanya berlaku untuk unit yang belum terkunci atau jika reservasi aktif kedaluwarsa/dilepas.
+Permintaan tersebut menjadi paling sehat, tetapi **agen tetap tidak melanggar reservasi aktif di Promise Ledger**. Perubahan peringkat hanya berlaku untuk unit yang belum terkunci atau jika reservasi aktif kedaluwarsa/dilepas.
 
 ### Alur Demo (90 Detik – 3 Menit)
 
@@ -153,7 +153,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 
 1. **Katalog Internal & Mandat Owner (1 Gudang):** SKU internal, pemetaan SKU lintas kanal, HPP, harga normal/minimum, kontribusi bersih minimum, *safety stock*, durasi reservasi, dan aturan approval.
 2. **Stock Ledger & Promise Ledger Transaksional:** anti-oversell menggunakan transaksi `BEGIN IMMEDIATE` di SQLite WAL, mencatat setiap janji harga/stok/status beserta waktu kedaluwarsa dan pelepasan otomatis.
-3. **4 Kanal Simulator (`ChannelAdapter`):** WhatsApp/Toko Sendiri, Shopify, Shopee, dan Tokopedia/TikTok Shop — dilabeli jujur sebagai simulator/sandbox, memakai kontrak adapter yang sama dengan integrasi produksi.
+3. **4 Kanal Simulator (`ChannelAdapter`):** WhatsApp/Toko Sendiri, Shopify, Shopee, dan Tokopedia/TikTok Shop, dilabeli jujur sebagai simulator/sandbox, memakai kontrak adapter yang sama dengan integrasi produksi.
 4. **Dealora Engine:** 8 core tools (+ usulan restock), kalkulasi kontribusi bersih deterministik, negosiasi/counteroffer dalam mandat server-side, dan *pause/resume* saat menunggu approval owner.
 5. **Human-in-the-Loop Approval Gate:** kartu approval lengkap (konteks buyer, kanal, stok, selisih margin, alasan agen, dampak approve/reject) di dashboard web.
 6. **Order & Payment Sandbox + Webhook:** pembuatan tautan pembayaran sandbox; webhook pembayaran memicu pengurangan stok fisik, penutupan reservasi, dan sinkronisasi stok ke semua kanal.
@@ -215,7 +215,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 +-------------------------------+-----------------------------------+
                                 | HTTP REST + SSE
 +-------------------------------v-----------------------------------+
-|  Go Server (cmd/server + internal/app) — Single Binary            |
+|  Go Server (cmd/server + internal/app), Single Binary             |
 |  +-----------------------+  +----------------------------------+  |
 |  | internal/agent        |  | internal/{domain,modules/deals}  |  |
 |  | - Agent Loop          |  | - Kalkulasi Kontribusi Bersih    |  |
@@ -294,7 +294,7 @@ Setiap kanal (simulator maupun integrasi resmi di masa depan) mengimplementasika
 | **26 Des** | Bekukan MVP, kontrak API/tool, dan skema SQLite. |
 | **27–29 Des** | **Vertical slice end-to-end jalan:** demand → evaluasi margin → tool call → approval → reservasi/payment → sync stok → audit trace. |
 | **30 Des–2 Jan** | Polish UI Command Center, toko demo berisi data contoh, uji race condition & error recovery, deploy publik. Bekukan fitur inti 2 Jan. |
-| **3 Jan** | **Daftar & bayar** Tech League 2026 (Rp79.000/tim) — jangan tunggu batas akhir 4 Jan. |
+| **3 Jan** | **Daftar & bayar** Tech League 2026 (Rp79.000/tim), jangan tunggu batas akhir 4 Jan. |
 | **2–5 Jan** | Finalisasi proposal, poster, video demo, dan surat orisinalitas. |
 | **5 Jan** | **Submit dengan buffer** & verifikasi semua tautan di mode incognito (batas akhir: 6 Jan 23.59 WIB). |
 

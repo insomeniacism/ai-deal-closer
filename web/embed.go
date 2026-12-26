@@ -16,6 +16,7 @@ func Page(w http.ResponseWriter, r *http.Request) {
 	r2 := r.Clone(r.Context())
 	r2.URL.Path = "/"
 	w.Header().Set("Referrer-Policy", "no-referrer") // alamatnya memuat token
+	w.Header().Set("X-Robots-Tag", "noindex")        // invoice buyer tidak untuk mesin pencari
 	Handler().ServeHTTP(w, r2)
 }
 
