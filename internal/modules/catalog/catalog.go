@@ -121,7 +121,20 @@ func Add(ctx context.Context, q database.Querier, store domain.StoreID, code str
 	return id, nil
 }
 
+// Update mengganti data SKU dan mandatnya. Pemanggil memastikan stok fisik
+// tidak kurang dari janji aktif, di transaksi yang sama.
+func Update(ctx context.Context, q database.Querier, store domain.StoreID, code string, s SKU) error {
+	if _, err := q.ExecContext(ctx, `UPDATE skus SET code = ?, name = ?, physical_stock = ?, safety_stock = ?, cogs = ? WHERE id = ? AND store_id = ?`,
+		code, s.Name, s.Physical, s.Safety, s.COGS, s.ID, store); err != nil {
+		return err
+	}
+	m := s.Mandate
+	_, err := q.ExecContext(ctx, `UPDATE mandates SET list_price = ?, min_price = ?, min_contribution = ?, reservation_ttl_ms = ?, cod_needs_approval = ?
+		WHERE sku_id = ? AND store_id = ?`, m.ListPrice, m.MinPrice, m.MinContribution, m.ReservationTTL.Milliseconds(), m.CODNeedsApproval, s.ID, store)
+	return err
+}
+
 // Clear mengosongkan data satu toko.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
-	return database.DeleteStore(ctx, q, store, "channel_mappings", "mandates", "skus")
+	return database.DeleteStore(ctx, q, store, "channel_mappings", "mandates", "skus", "mandate_defaults")
 }

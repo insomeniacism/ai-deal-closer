@@ -15,6 +15,7 @@ export type Message = Schemas["Message"];
 export type Task = Schemas["Task"];
 export type Run = Schemas["Run"];
 export type Trace = Schemas["Trace"];
+export type ChannelCost = Schemas["ChannelCost"];
 export type State = Schemas["State"];
 export type Session = Schemas["Session"];
 
@@ -26,7 +27,10 @@ export async function post<T = State>(path: string, body?: unknown): Promise<T> 
     throw new Error("Server tidak terjangkau. Periksa koneksi, lalu coba lagi.");
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new Error(data?.message ?? `Server menjawab ${res.status}. Coba lagi.`);
+  if (!res.ok || !data) {
+    const message: string = data?.message ?? `Server menjawab ${res.status}. Coba lagi.`;
+    throw new Error(message.replace(/^input tidak valid: ./, (m) => m.at(-1)!.toUpperCase()));
+  }
   return data;
 }
 

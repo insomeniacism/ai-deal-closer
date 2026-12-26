@@ -2,7 +2,7 @@
 
 | Informasi | Detail |
 |---|---|
-| **Produk** | AI Deal Closer (mesin keputusan alokasi deal multi-kanal) |
+| **Produk** | AI Deal Closer (agen penutup transaksi yang dinegosiasikan) |
 | **Kompetisi** | Tech League 2026 — GDGoC IPB |
 | **Status** | Draft v1.0 — siap dikunci bersama tim |
 | **Tanggal** | 22 Desember 2026 |
@@ -15,11 +15,11 @@
 
 ### Pitch 1 Kalimat
 
-> Kompetitor membantu seller mengelola chat, stok, dan pesanan. Kami membantu seller memutuskan stok sebaiknya dijanjikan kepada siapa, lewat kanal apa, pada harga dan syarat apa, agar deal-nya paling sehat.
+> AI Deal Closer adalah agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan: owner memberi mandat, lalu agent menilai tawaran buyer, bernegosiasi harga dan syarat, meminta approval untuk pengecualian, mengunci kesepakatan, dan membawa buyer sampai pembayaran.
 
 ### Pitch 30 Detik
 
-CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat. Desty/OMS menyinkronkan stok dan memproses pesanan. **AI Deal Closer** berada di tengahnya sebagai lapisan keputusan alokasi deal. Saat permintaan datang dari banyak kanal dengan satu gudang fisik, agen menghitung kontribusi bersih setelah fee kanal, ongkir, promo, biaya pembayaran, dan risiko gagal bayar/COD; bernegosiasi dalam mandat owner; mereservasi stok tanpa janji bertabrakan (*promise ledger*); meminta approval owner untuk pengecualian; lalu menutup pembayaran dan mengubah permintaan yang tidak terpenuhi menjadi rekomendasi restock.
+CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat. Desty/OMS menyinkronkan stok dan memproses pesanan. **AI Deal Closer** menutup bagian yang masih dikerjakan tangan: tawar-menawarnya. Saat buyer menawar, agen menghitung kontribusi bersih setelah fee kanal, ongkir, promo, biaya pembayaran, dan risiko gagal bayar/COD; bernegosiasi dalam mandat owner; mereservasi stok tanpa janji bertabrakan (*promise ledger*); meminta approval owner untuk pengecualian; lalu menutup pembayaran dan mengubah permintaan yang tidak terpenuhi menjadi rekomendasi restock.
 
 ### Posisi vs Kompetitor
 
@@ -28,11 +28,11 @@ CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat.
 | **CRM** | Mencatat hubungan dan percakapan | CRM umum |
 | **Chat Commerce** | Membantu transaksi lewat chat | Mekari Qontak, Admin Canggih, Cierra |
 | **OMS / Sinkronisasi** | Mengelola stok dan pesanan lintas kanal | Mekari Desty, Jubelio, BigSeller, Ginee |
-| **AI Deal Closer (Kita)** | **Memutuskan deal mana yang layak mendapat stok & pada syarat apa** | Lapisan tipis yang berdampingan dengan sistem yang sudah ada |
+| **AI Deal Closer (Kita)** | **Menutup deal yang harganya masih ditawar, di dalam mandat owner** | Lapisan tipis yang berdampingan dengan sistem yang sudah ada |
 
 ### Batas Klaim yang Jujur
 
-- **Jawab jika ditanya "Bukankah Mekari bisa membuat ini?"**: Bisa. Kami tidak mengklaim teknologi yang tidak bisa disalin. Beda kami ada pada fokus dan mekanisme keputusannya: lapisan alokasi deal yang sempit dan berdampingan dengan sistem yang sudah dipakai seller, bukan menggantikannya.
+- **Jawab jika ditanya "Bukankah Mekari bisa membuat ini?"**: Bisa. Kami tidak mengklaim teknologi yang tidak bisa disalin. Beda kami ada pada fokus dan mekanisme keputusannya: agen penutup deal yang sempit dan berdampingan dengan sistem yang sudah dipakai seller, bukan menggantikannya.
 - **Jangan diklaim**: "satu-satunya AI sales agent", "pertama yang sinkronisasi stok", "lebih lengkap dari Mekari", atau "agen mengganti semua admin".
 
 ---
@@ -50,10 +50,10 @@ CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat.
 | Kriteria | Bobot | Bagaimana AI Deal Closer Menjawab |
 |---|---:|---|
 | **Implementasi Agen & Kolaborasi Manusia** | 25% | Agen melakukan multi-step decision: evaluasi margin, negosiasi/counteroffer, reservasi stok, pause/resume pada **approval gate** owner, dan audit trace tiap tool call. |
-| **Fungsionalitas & Kualitas Teknis** | 20% | Vertical slice end-to-end jalan + anti-oversell transaksional (`BEGIN IMMEDIATE`) + mode preset demo deterministik + automated tests. |
+| **Fungsionalitas & Kualitas Teknis** | 20% | Vertical slice end-to-end jalan + anti-oversell transaksional (`BEGIN IMMEDIATE`) + toko demo berisi data contoh + automated tests. |
 | **Identifikasi Masalah & Nilai Solusi** | 20% | Masalah nyata seller multi-kanal 1 gudang: omzet besar belum tentu profit sehat, COD berisiko, dan oversell lintas kanal. Diperkuat wawancara 2–3 seller. |
 | **Arsitektur & Rekayasa Teknis** | 15% | Single binary Go (`//go:embed` React/Vite), SQLite WAL, SSE live trace, kontrak `ChannelAdapter` bersih, dan penegakan mandat server-side. |
-| **UI/UX & Poster** | 10% | Dashboard Command Center real-time dengan tombol **Uji Sekali Klik** untuk juri, live trace, dan kartu approval yang jelas. |
+| **UI/UX & Poster** | 10% | Dashboard yang mengikuti tahap deal (negosiasi, menunggu owner, menunggu bayar, terbayar), halaman deal dengan chat dan hitungannya, serta toko demo yang terbuka tanpa akun. |
 | **Dampak & Keberlanjutan** | 10% | Dampak terukur di kontribusi bersih per unit dan pencegahan oversell; model bisnis berbasis nilai (hipotesis fee per deal tertutup / % kontribusi bersih). |
 
 ---
@@ -88,7 +88,7 @@ Stok terbatas adalah kasus ekstrem untuk memperlihatkan mekanisme secara tajam, 
 
 ---
 
-## 4. Mesin Keputusan & Skenario Demo Emas (90 Detik)
+## 4. Mesin Keputusan & Alur Demo
 
 > **Catatan:** Semua angka biaya di bawah adalah **asumsi ilustratif untuk demo**, bukan tarif resmi marketplace, payment gateway, atau ekspedisi. Pada produk nyata, komponen biaya berasal dari konfigurasi seller dan kanal masing-masing.
 
@@ -99,7 +99,9 @@ kontribusi_bersih = harga - HPP - fee_kanal - fee_pembayaran
                     - subsidi_ongkir - promo - packing - expected_loss
 ```
 
-### Skenario Simulasi Utama
+### Contoh Hitungan: Stok Terbatas
+
+Contoh ini memperlihatkan mesin hitung saat empat buyer berebut dua unit. Kasus ini diuji otomatis, tetapi bukan alur demo.
 
 - **Produk:** Sepatu Hitam Ukuran 42
 - **Stok fisik tersisa:** 2 unit
@@ -134,14 +136,12 @@ Permintaan tersebut menjadi paling sehat, tetapi **agen tetap tidak melanggar re
 
 ### Alur Demo (90 Detik – 3 Menit)
 
-Disediakan tombol preset **"Jalankan Skenario Demo"** (1 klik) di dashboard agar juri langsung memahami alur dalam 30 detik:
+Demo adalah aplikasi yang sama dengan yang dipakai owner. Bedanya hanya tokonya sudah berisi delapan deal contoh di berbagai tahap (stok awal 14, stok ditahan 2 jam):
 
-- *(Opsional pembuka singkat untuk versi 3 menit)*: stok 50 (mode margin: tolak diskon berlebih, tawarkan bundle) → stok 8 (mode ketat: batasi promo kanal ber-fee tinggi, sinyal restock).
-- **0–15 detik:** Stok tinggal 2, empat permintaan masuk dari kanal berbeda.
-- **15–35 detik:** Agen menghitung kontribusi bersih; terlihat jelas harga tertinggi bukan deal tersehat.
-- **35–55 detik:** 2 unit dialokasikan ke WA & Shopify, Shopee masuk waitlist, COD diminta DP/transfer atau approval owner.
-- **55–75 detik:** Buyer COD setuju pindah transfer → agen menghitung ulang jadi Rp122rb tanpa melanggar reservasi aktif.
-- **75–90 detik:** Webhook pembayaran sandbox masuk → stok semua kanal sinkron ke 0, *unmet demand* berubah menjadi usulan restock ringkas, dan *promise ledger* membuktikan nol janji bertabrakan.
+1. **Lihat deal yang berjalan.** Layar utama membuka tawaran yang menunggu owner: Budi minta Rp445.000, sisa bersihnya Rp67.000, kurang Rp3.000 dari batas.
+2. **Putuskan.** Owner membaca chat, hitungan, dan pendapat dua analis, lalu menyetujui, menawarkan Rp448.000, menolak, atau mengambil alih chat.
+3. **Tawar sebagai buyer.** Di layar HP buyer, tawar serendah mungkin dan lihat agen menawar balik di dalam batas.
+4. **Bayar.** Pembayaran simulasi masuk, deal pindah ke Terbayar, dan stok semua kanal disamakan.
 
 ---
 
@@ -158,7 +158,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 5. **Human-in-the-Loop Approval Gate:** kartu approval lengkap (konteks buyer, kanal, stok, selisih margin, alasan agen, dampak approve/reject) di dashboard web.
 6. **Order & Payment Sandbox + Webhook:** pembuatan tautan pembayaran sandbox; webhook pembayaran memicu pengurangan stok fisik, penutupan reservasi, dan sinkronisasi stok ke semua kanal.
 7. **Kartu Ringkas *Unmet Demand → Usulan Restock*:** merangkum permintaan waitlist/gagal menjadi rekomendasi jumlah restock (tanpa alur PO supplier penuh).
-8. **Command Center UI (React + Vite) + SSE:** tombol preset demo 1 klik, split view (simulator buyer vs otak agen), *live agent trace* (tool calls, breakdown biaya, audit log), Promise Ledger, dan antrean Approval.
+8. **Command Center UI (React + Vite) + SSE:** daftar deal per tahap, halaman deal (chat, ambil alih, keputusan, hitungan, riwayat, langkah agen), produk dan batas agen, serta simulasi HP buyer.
 
 ### Opsional (Hanya Jika Core Selesai Sebelum 2 Januari 2027)
 
@@ -210,8 +210,8 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 +-------------------------------------------------------------------+
 |  Browser (Juri / Owner / Admin)                                   |
 |  React + Vite + TypeScript + Tailwind SPA (embedded //go:embed)   |
-|  - 1-Click Demo Preset   - Simulator 4 Kanal                      |
-|  - Live Agent Trace SSE  - Promise Ledger & Approval Queue        |
+|  - Deal per tahap        - Produk & batas agen                    |
+|  - Chat, approval, SSE   - Simulasi HP buyer                      |
 +-------------------------------+-----------------------------------+
                                 | HTTP REST + SSE
 +-------------------------------v-----------------------------------+
@@ -263,7 +263,8 @@ Setiap kanal (simulator maupun integrasi resmi di masa depan) mengimplementasika
 
 ### Kriteria Penerimaan (Acceptance Criteria)
 
-- Tombol preset demo menjalankan skenario 2 unit vs 4 permintaan secara deterministik dan menampilkan perbandingan **Rp180.000 vs Rp135.000**.
+- Toko demo terbuka dengan deal contoh di setiap tahap, dan semua aksi owner serta buyer berjalan di atasnya seperti di toko asli.
+- Skenario 2 unit vs 4 permintaan memilih alokasi dengan kontribusi **Rp180.000**, bukan Rp135.000 (diuji otomatis).
 - Total reservasi aktif di `promises` **tidak pernah melebihi** stok tersedia (`stok_fisik - safety_stock`).
 - Permintaan di bawah mandat **selalu** memicu `request_approval` atau counteroffer (ditegakkan server-side meskipun LLM mencoba meloloskannya).
 - Webhook pembayaran sandbox mengurangi stok fisik, menutup reservasi, dan menyinkronkan stok ke keempat kanal ke nilai yang sama.
@@ -292,7 +293,7 @@ Setiap kanal (simulator maupun integrasi resmi di masa depan) mengimplementasika
 | **24–26 Des** | Wawancara cepat 2–3 seller/admin; simpan kutipan asli untuk proposal (jangan mengarang angka dampak). |
 | **26 Des** | Bekukan MVP, kontrak API/tool, dan skema SQLite. |
 | **27–29 Des** | **Vertical slice end-to-end jalan:** demand → evaluasi margin → tool call → approval → reservasi/payment → sync stok → audit trace. |
-| **30 Des–2 Jan** | Polish UI Command Center, 1-click Demo Preset, uji race condition & error recovery, deploy publik. Bekukan fitur inti 2 Jan. |
+| **30 Des–2 Jan** | Polish UI Command Center, toko demo berisi data contoh, uji race condition & error recovery, deploy publik. Bekukan fitur inti 2 Jan. |
 | **3 Jan** | **Daftar & bayar** Tech League 2026 (Rp79.000/tim) — jangan tunggu batas akhir 4 Jan. |
 | **2–5 Jan** | Finalisasi proposal, poster, video demo, dan surat orisinalitas. |
 | **5 Jan** | **Submit dengan buffer** & verifikasi semua tautan di mode incognito (batas akhir: 6 Jan 23.59 WIB). |

@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/platform/database"
@@ -60,23 +61,80 @@ func CreateStore(ctx context.Context, q database.Querier, name string, guest boo
 
 // CreateOwner mendaftarkan pemilik beserta tokonya. Tidak ada pendaftaran
 // lewat web; dipanggil dari cmd/owner.
-func (s *Service) CreateOwner(ctx context.Context, email, password, storeName string) error {
+func (s *Service) CreateOwner(ctx context.Context, email, password, storeName string) (store domain.StoreID, err error) {
 	a, err := mail.ParseAddress(email)
 	if err != nil || a.Address != email {
-		return fmt.Errorf("%w: email", domain.ErrInvalidInput)
+		return 0, fmt.Errorf("%w: email", domain.ErrInvalidInput)
 	}
+	if err := validPassword(password); err != nil {
+		return 0, err
+	}
+	if storeName, err = validStoreName(storeName); err != nil {
+		return 0, err
+	}
+	hash := hashPassword(password)
+	err = database.Tx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		store, _, err = s.addMember(ctx, tx, email, hash, storeName, false)
+		return err
+	})
+	return store, err
+}
+
+func validPassword(password string) error {
 	if len(password) < minPassword || len(password) > maxPassword {
 		return fmt.Errorf("%w: password harus %d-%d karakter", domain.ErrInvalidInput, minPassword, maxPassword)
 	}
-	if strings.TrimSpace(storeName) == "" {
-		return fmt.Errorf("%w: nama toko wajib diisi", domain.ErrInvalidInput)
+	return nil
+}
+
+func validStoreName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 60 {
+		return "", fmt.Errorf("%w: nama toko wajib diisi, maksimal 60 karakter", domain.ErrInvalidInput)
 	}
-	hash := hashPassword(password)
+	return name, nil
+}
+
+// RenameStore mengganti nama toko dan mengembalikan nama yang tersimpan.
+func (s *Service) RenameStore(ctx context.Context, store domain.StoreID, name string) (string, error) {
+	name, err := validStoreName(name)
+	if err != nil {
+		return "", err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE stores SET name = ? WHERE id = ?`, name, store)
+	return name, err
+}
+
+// ChangePassword mengganti password dan mengakhiri semua sesi lain pemiliknya.
+func (s *Service) ChangePassword(ctx context.Context, user int64, token, current, next string) error {
+	if len(current) > maxPassword {
+		return errWrongPassword
+	}
+	if err := validPassword(next); err != nil {
+		return err
+	}
+	var old string
+	err := database.One(ctx, s.db, []any{&old}, `SELECT password_hash FROM users WHERE id = ? AND password_hash IS NOT NULL`, user)
+	if errors.Is(err, domain.ErrNotFound) {
+		return fmt.Errorf("%w: toko demo tidak punya password", domain.ErrInvalidState)
+	}
+	if err != nil {
+		return err
+	}
+	if !checkPassword(old, current) {
+		return errWrongPassword
+	}
+	hash := hashPassword(next)
 	return database.Tx(ctx, s.db, func(tx *sql.Tx) error {
-		_, _, err := s.addMember(ctx, tx, email, hash, storeName, false)
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, user); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, user, tokenHash(token))
 		return err
 	})
 }
+
+var errWrongPassword = fmt.Errorf("%w: password sekarang salah", domain.ErrInvalidInput)
 
 func (s *Service) addMember(ctx context.Context, tx *sql.Tx, email, hash, storeName string, guest bool) (store domain.StoreID, user int64, err error) {
 	if store, err = CreateStore(ctx, tx, storeName, guest, s.now()); err != nil {
@@ -168,9 +226,10 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	return err
 }
 
-func (s *Service) Exists(ctx context.Context, store domain.StoreID) (ok bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM stores WHERE id = ?)`, store).Scan(&ok)
-	return ok, err
+// Guest melaporkan apakah toko ini milik pengunjung demo, atau domain.ErrNotFound.
+func (s *Service) Guest(ctx context.Context, store domain.StoreID) (guest bool, err error) {
+	err = database.One(ctx, s.db, []any{&guest}, `SELECT guest FROM stores WHERE id = ?`, store)
+	return guest, err
 }
 
 // AbandonedGuests menghapus sesi yang habis, lalu mengembalikan toko pengunjung

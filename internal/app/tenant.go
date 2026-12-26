@@ -29,6 +29,7 @@ type tenant struct {
 	store    domain.StoreID
 	ledger   *deals.Ledger
 	catalog  *catalog.Store
+	chats    *conversations.Store
 	engine   *agent.Engine
 	hub      httpapi.Hub
 	handlers map[string]http.HandlerFunc
@@ -37,8 +38,9 @@ type tenant struct {
 }
 
 func (a *App) newTenant(store domain.StoreID) *tenant {
-	t := &tenant{app: a, store: store, ledger: deals.New(a.db, store, a.now), catalog: catalog.New(a.db, store), handlers: map[string]http.HandlerFunc{}}
-	t.engine = newEngine(a.db, store, t.ledger, a.env, a.model, func(tr agent.Trace) { t.hub.Send(tr) })
+	t := &tenant{app: a, store: store, ledger: deals.New(a.db, store, a.now), catalog: catalog.New(a.db, store),
+		chats: conversations.New(a.db, store, a.now), handlers: map[string]http.HandlerFunc{}}
+	t.engine = newEngine(a.db, store, t.ledger, a.env, a.model, a.now, func(tr agent.Trace) { t.hub.Send(tr) })
 	for _, r := range t.routes() {
 		t.handlers[r.Pattern()] = r.Handler
 	}
@@ -52,16 +54,18 @@ func (a *App) tenant(ctx context.Context, store domain.StoreID) (*tenant, error)
 	if t := a.tenants[store]; t != nil {
 		return t, nil
 	}
-	if ok, err := a.identity.Exists(ctx, store); err != nil || !ok {
-		return nil, errors.Join(err, domain.ErrNotFound)
+	guest, err := a.identity.Guest(ctx, store)
+	if err != nil {
+		return nil, err
 	}
 	t := a.newTenant(store)
 	if a.env.Simulated() {
-		if _, err := t.catalog.Default(ctx); errors.Is(err, domain.ErrNotFound) {
-			if _, err := demo.Reset(ctx, a.db, store); err != nil {
+		// Hanya toko pengunjung yang diisi contoh. Owner mulai dari toko kosong.
+		if _, err := t.catalog.Default(ctx); errors.Is(err, domain.ErrNotFound) && guest {
+			if err := a.fillSample(ctx, store); err != nil {
 				return nil, err
 			}
-		} else if err != nil {
+		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return nil, err
 		}
 		// Stok simulator hanya ada di memori, jadi sinkron ulang setelah restart.
@@ -78,16 +82,13 @@ func (a *App) tenant(ctx context.Context, store domain.StoreID) (*tenant, error)
 
 func (t *tenant) routes() []httpapi.Route {
 	d := t.deals()
-	var comparison *reports.Comparison
-	if t.app.env.Simulated() {
-		comparison = demo.Compare()
-	}
 	var out []httpapi.Route
 	for _, m := range []interface{ Routes() []httpapi.Route }{
-		reports.Reports{DB: t.app.db, Store: t.store, Events: &t.hub, Comparison: comparison},
+		t.reports(),
 		d,
-		conversations.HTTP{Start: t.startChat, Say: t.engine.Say, State: t.state},
-		demo.HTTP{Restart: t.restartDemo, Act: t.act, State: t.state, Ledger: t.ledger, Pay: d.Pay, Direct: t.engine.DirectPayment},
+		catalog.HTTP{Save: t.saveProduct, SaveDefaults: t.saveDefaults},
+		conversations.HTTP{Start: t.startChat, Say: t.engine.Say, State: t.state, Handover: t.handover, Reply: t.reply},
+		demo.HTTP{Restart: t.refillSample, State: t.state, Ledger: t.ledger, Pay: d.Pay, Direct: t.engine.DirectPayment},
 	} {
 		out = append(out, m.Routes()...)
 	}
@@ -95,7 +96,15 @@ func (t *tenant) routes() []httpapi.Route {
 }
 
 func (t *tenant) deals() deals.HTTP {
-	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Quote: quote(t.app.env), Resume: t.engine.ResumeApproval}
+	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Quote: quote(t.app.env), Resume: t.engine.ResumeApproval, Chat: t.ownedChat}
+}
+
+func (t *tenant) reports() reports.Reports {
+	r := reports.Reports{DB: t.app.db, Store: t.store, Events: &t.hub}
+	if t.app.env.Simulated() {
+		r.Costs = demo.Costs()
+	}
+	return r
 }
 
 func (t *tenant) orders() channels.Shop {
@@ -106,11 +115,7 @@ func (t *tenant) orders() channels.Shop {
 }
 
 func (t *tenant) state(ctx context.Context) (any, error) {
-	r := reports.Reports{DB: t.app.db, Store: t.store}
-	if t.app.env.Simulated() {
-		r.Comparison = demo.Compare()
-	}
-	return r.State(ctx)
+	return t.reports().State(ctx)
 }
 
 func (t *tenant) act(r *http.Request, actor, action string, args any, f func(context.Context, int64) (any, error)) (any, error) {
@@ -132,16 +137,6 @@ func (t *tenant) startChat(ctx context.Context, channel, buyer, text string) err
 		return err
 	}
 	return t.engine.StartConversation(ctx, sku, channel, buyer, text)
-}
-
-func (t *tenant) restartDemo(ctx context.Context) error {
-	if err := t.engine.Exclusive(func() error {
-		_, err := demo.Reset(ctx, t.app.db, t.store)
-		return err
-	}); err != nil {
-		return err
-	}
-	return t.tick(ctx)
 }
 
 func (t *tenant) tick(ctx context.Context) error {
@@ -249,14 +244,14 @@ func (a *App) deleteGuest(ctx context.Context, id domain.StoreID) error {
 	return wipe()
 }
 
-func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env, model llm.Model, notify func(agent.Trace)) *agent.Engine {
+func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env, model llm.Model, now func() time.Time, notify func(agent.Trace)) *agent.Engine {
 	// Production belum punya kanal resmi, jadi agen tidak bisa menghubungi siapa pun.
 	var chs []channels.Adapter
 	if env.Simulated() {
 		chs = demo.Simulators()
 	}
 	return agent.New(agent.Config{
-		Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store),
-		TransferFee: demo.TransferFee, Quote: quote(env), Model: model, Notify: notify,
+		Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store, now),
+		TransferFee: demo.TransferFee, Quote: quote(env), Model: model, Notify: notify, Now: now,
 	}, chs...)
 }

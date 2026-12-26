@@ -19,32 +19,29 @@ type Snapshot struct {
 	Channels []catalog.ChannelView `json:"channels"`
 	deals.Views
 	conversations.Activity
-	Restock    deals.Restock `json:"restock"`
-	Comparison *Comparison   `json:"comparison"` // null di luar mode simulasi
+	Restock deals.Restock `json:"restock"`
+	Costs   []ChannelCost `json:"costs"`
+	// Defaults mengisi formulir produk baru.
+	Defaults catalog.Defaults `json:"defaults"`
 }
 
-type Totals struct {
-	Revenue      domain.Rupiah `json:"revenue"`
-	Contribution domain.Rupiah `json:"contribution"`
-}
-
-// Comparison membandingkan strategi harga tertinggi dengan mesin alokasi pada
-// skenario demo.
-type Comparison struct {
-	Naive  Totals `json:"naive"`
-	Engine Totals `json:"engine"`
+// ChannelCost adalah biaya per unit yang dipakai agen untuk satu cara jual.
+type ChannelCost struct {
+	Channel string               `json:"channel"`
+	Payment domain.PaymentMethod `json:"payment"`
+	domain.Costs
 }
 
 type Reports struct {
-	DB         *sql.DB
-	Store      domain.StoreID
-	Comparison *Comparison
-	Events     *httpapi.Hub
+	DB     *sql.DB
+	Store  domain.StoreID
+	Costs  []ChannelCost
+	Events *httpapi.Hub
 }
 
 // State membaca semuanya dalam satu transaksi, supaya angkanya saling cocok.
 func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
-	s.Comparison = h.Comparison
+	s.Costs = append([]ChannelCost{}, h.Costs...)
 	err = database.Tx(ctx, h.DB, func(tx *sql.Tx) error {
 		if s.SKUs, err = catalog.SKUViews(ctx, tx, h.Store); err != nil {
 			return err
@@ -59,6 +56,9 @@ func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
 			if s.Restock, err = deals.RestockFor(ctx, tx, h.Store, s.SKUs[0].ID); err != nil {
 				return err
 			}
+		}
+		if s.Defaults, err = catalog.LoadDefaults(ctx, tx, h.Store); err != nil {
+			return err
 		}
 		if s.Channels, err = catalog.ChannelViews(ctx, tx, h.Store); err != nil {
 			return err

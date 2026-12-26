@@ -125,7 +125,7 @@ paths:
   /api/approvals/{id}:
     post:
       operationId: decideApproval
-      summary: Setujui atau tolak syarat di luar mandat
+      summary: Setujui, tolak, atau tawarkan syarat lain
       x-access: owner
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
@@ -141,6 +141,141 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
+  /api/product:
+    post:
+      operationId: saveProduct
+      summary: Buat produk pertama toko atau perbarui produk dan batas agennya
+      x-access: owner
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ProductInput' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/settings/store:
+    post:
+      operationId: renameStore
+      summary: Ganti nama toko
+      x-access: owner
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/StoreProfile' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/settings/password:
+    post:
+      operationId: changePassword
+      summary: Ganti password dan akhiri sesi lain
+      x-access: owner
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChange' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/settings/limits:
+    post:
+      operationId: saveLimits
+      summary: Simpan batas agen bawaan untuk produk baru
+      x-access: owner
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Defaults' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/takeover:
+    post:
+      operationId: takeOverChat
+      summary: Owner membalas sendiri; agen berhenti dan approval yang menunggu ditutup
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/release:
+    post:
+      operationId: releaseChat
+      summary: Kembalikan chat ke agen
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/replies:
+    post:
+      operationId: replyAsOwner
+      summary: Balasan owner di chat yang ia pegang
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/OwnerReply' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/deal:
+    post:
+      operationId: closeDeal
+      summary: Kunci syarat yang disepakati owner di chat, lalu kirim tautan bayar
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/OwnerDeal' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/webhooks/payment:
     post:
       operationId: paymentWebhook
@@ -210,21 +345,11 @@ paths:
   /api/demo/reset:
     post:
       operationId: resetDemo
-      summary: Kosongkan data dan isi ulang produk demo
+      summary: Kembalikan toko pengunjung ke data contoh
       x-access: demo
       responses:
         '200': { $ref: '#/components/responses/State' }
-        '403': { $ref: '#/components/responses/Error' }
-        '500': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '429': { $ref: '#/components/responses/Error' }
-  /api/demo/run:
-    post:
-      operationId: runDemo
-      summary: Reset lalu jalankan empat permintaan demo
-      x-access: demo
-      responses:
-        '200': { $ref: '#/components/responses/State' }
+        '409': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
@@ -301,12 +426,13 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [store_id, store_name, email, guest]
+      required: [store_id, store_name, email, guest, simulated]
       properties:
         store_id: { type: integer, format: int64 }
         store_name: { type: string }
         email: { type: string, description: Kosong untuk pengunjung demo }
         guest: { type: boolean }
+        simulated: { type: boolean, description: Kanal dan pembayarannya tiruan }
     Login:
       type: object
       required: [email, password]
@@ -323,7 +449,7 @@ components:
     Sku:
       type: object
       additionalProperties: false
-      required: [id, code, name, physical_stock, safety_stock, cogs, list_price, min_price, min_contribution, reservation_ttl_ms, available]
+      required: [id, code, name, physical_stock, safety_stock, cogs, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval, available]
       properties:
         id: { type: integer, format: int64 }
         code: { type: string }
@@ -335,6 +461,7 @@ components:
         min_price: { $ref: '#/components/schemas/Rupiah' }
         min_contribution: { $ref: '#/components/schemas/Rupiah' }
         reservation_ttl_ms: { type: integer, format: int64 }
+        cod_needs_approval: { type: boolean }
         available: { type: integer }
     Channel:
       type: object
@@ -386,7 +513,7 @@ components:
     Approval:
       type: object
       additionalProperties: false
-      required: [id, demand_id, qty, price, payment, contribution, reason, status, note, created_at, decided_at]
+      required: [id, demand_id, qty, price, payment, contribution, reason, status, note, counter, created_at, decided_at]
       properties:
         id: { type: integer, format: int64 }
         demand_id: { type: integer, format: int64 }
@@ -397,6 +524,7 @@ components:
         reason: { type: string }
         status: { type: string, enum: [pending, approved, rejected, superseded] }
         note: { type: string }
+        counter: { type: string, nullable: true, description: 'JSON tawaran bila owner memberi syarat lain: price, payment, costs, contribution, final' }
         created_at: { $ref: '#/components/schemas/Millis' }
         decided_at: { type: integer, format: int64, nullable: true }
     Order:
@@ -426,7 +554,7 @@ components:
     Conversation:
       type: object
       additionalProperties: false
-      required: [id, sku_id, channel, buyer, plan, created_at]
+      required: [id, sku_id, channel, buyer, plan, created_at, owner_handles]
       properties:
         id: { type: integer, format: int64 }
         sku_id: { type: integer, format: int64 }
@@ -434,6 +562,7 @@ components:
         buyer: { type: string }
         plan: { type: string, description: 'JSON [{stage,title,status}]' }
         created_at: { $ref: '#/components/schemas/Millis' }
+        owner_handles: { type: boolean, description: 'Owner membalas sendiri, agen diam' }
     Message:
       type: object
       additionalProperties: false
@@ -441,7 +570,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         conversation_id: { type: integer, format: int64 }
-        sender: { type: string, enum: [buyer, agent, system] }
+        sender: { type: string, enum: [buyer, agent, owner, system] }
         text: { type: string }
         order_id: { type: integer, format: int64, nullable: true }
         created_at: { $ref: '#/components/schemas/Millis' }
@@ -488,13 +617,6 @@ components:
         error: { type: string }
         duration_us: { type: integer, format: int64 }
         created_at: { $ref: '#/components/schemas/Millis' }
-    Totals:
-      type: object
-      additionalProperties: false
-      required: [revenue, contribution]
-      properties:
-        revenue: { $ref: '#/components/schemas/Rupiah' }
-        contribution: { $ref: '#/components/schemas/Rupiah' }
     Restock:
       type: object
       additionalProperties: false
@@ -503,19 +625,24 @@ components:
         qty: { type: integer }
         buyers: { type: integer }
         contribution: { $ref: '#/components/schemas/Rupiah' }
-    Comparison:
+    ChannelCost:
       type: object
-      nullable: true
-      description: null di production
+      description: Biaya per unit yang dipakai agen untuk satu cara jual
       additionalProperties: false
-      required: [naive, engine]
+      required: [channel, payment, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss]
       properties:
-        naive: { $ref: '#/components/schemas/Totals' }
-        engine: { $ref: '#/components/schemas/Totals' }
+        channel: { type: string }
+        payment: { $ref: '#/components/schemas/Payment' }
+        channel_fee: { $ref: '#/components/schemas/Rupiah' }
+        payment_fee: { $ref: '#/components/schemas/Rupiah' }
+        shipping_subsidy: { $ref: '#/components/schemas/Rupiah' }
+        promo: { $ref: '#/components/schemas/Rupiah' }
+        packing: { $ref: '#/components/schemas/Rupiah' }
+        expected_loss: { $ref: '#/components/schemas/Rupiah' }
     State:
       type: object
       additionalProperties: false
-      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, restock, comparison]
+      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, restock, costs, defaults]
       properties:
         skus: { type: array, items: { $ref: '#/components/schemas/Sku' } }
         channels: { type: array, items: { $ref: '#/components/schemas/Channel' } }
@@ -530,7 +657,8 @@ components:
         runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
         traces: { type: array, items: { $ref: '#/components/schemas/Trace' } }
         restock: { $ref: '#/components/schemas/Restock' }
-        comparison: { $ref: '#/components/schemas/Comparison' }
+        costs: { type: array, items: { $ref: '#/components/schemas/ChannelCost' } }
+        defaults: { $ref: '#/components/schemas/Defaults' }
     NewDemand:
       type: object
       required: [channel, buyer, qty, price, payment]
@@ -546,6 +674,60 @@ components:
       properties:
         approve: { type: boolean }
         note: { type: string }
+        counter:
+          type: object
+          description: Syarat pengganti dari owner, hanya bersama approve false
+          required: [price, payment]
+          properties:
+            price: { $ref: '#/components/schemas/Rupiah' }
+            payment: { $ref: '#/components/schemas/Payment' }
+    ProductInput:
+      type: object
+      required: [code, name, physical_stock, safety_stock, cogs, list_price, min_price, min_contribution, hold_minutes, cod_needs_approval]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        physical_stock: { type: integer }
+        safety_stock: { type: integer }
+        cogs: { $ref: '#/components/schemas/Rupiah' }
+        list_price: { $ref: '#/components/schemas/Rupiah' }
+        min_price: { $ref: '#/components/schemas/Rupiah' }
+        min_contribution: { $ref: '#/components/schemas/Rupiah' }
+        hold_minutes: { type: integer }
+        cod_needs_approval: { type: boolean }
+    StoreProfile:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    PasswordChange:
+      type: object
+      required: [current, next]
+      properties:
+        current: { type: string }
+        next: { type: string }
+    Defaults:
+      type: object
+      additionalProperties: false
+      description: Batas agen bawaan, dipakai saat menambah produk
+      required: [max_discount, min_contribution, hold_minutes, cod_needs_approval]
+      properties:
+        max_discount: { type: integer, description: Persen dari harga normal }
+        min_contribution: { $ref: '#/components/schemas/Rupiah' }
+        hold_minutes: { type: integer }
+        cod_needs_approval: { type: boolean }
+    OwnerReply:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+    OwnerDeal:
+      type: object
+      required: [qty, price, payment]
+      properties:
+        qty: { type: integer }
+        price: { $ref: '#/components/schemas/Rupiah' }
+        payment: { $ref: '#/components/schemas/Payment' }
     PaymentNotice:
       type: object
       required: [token, ref, amount]

@@ -1,45 +1,55 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { post, useLiveState, type Session } from "./api";
-import { Approvals } from "./Approvals";
-import { Chat } from "./Chat";
-import { Deals } from "./Deals";
-import { Shelf } from "./Shelf";
-import { Traces } from "./Traces";
+import { Buyer } from "./Buyer";
+import { Chats } from "./Chats";
+import { DealPage } from "./DealPage";
+import { Deals } from "./DealBoard";
+import { dealsOf, stageName, type Stage } from "./deals";
+import { Home } from "./Home";
+import { Product } from "./Product";
+import { Settings } from "./Settings";
+import { Shell, type Page } from "./Shell";
+import "./dashboard.css";
 
 export type Act = (path: string, body?: unknown) => Promise<boolean>;
 
-export function App({ session, onExit }: { session: Session; onExit: () => void }) {
+const pages: Page[] = ["", "deal", "chat", "produk", "beli", "pengaturan"];
+
+/** Alamat layar ada di hash, supaya tombol kembali di browser bekerja. */
+function useRoute(): { page: Page; id: string } {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = () => { setHash(location.hash); scrollTo({ top: 0, behavior: "instant" }); };
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
+  const [, page = "", id = ""] = hash.split("/");
+  return { page: pages.find((p) => p === page) ?? "", id };
+}
+
+export function App({ session, onSession, onExit }: { session: Session; onSession: (s: Session) => void; onExit: () => void }) {
   const { state, online, refresh } = useLiveState(onExit);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { page, id } = useRoute();
 
-  const act: Act = useCallback(
-    async (path, body) => {
-      setError("");
-      try {
-        await post(path, body);
-        return true;
-      } catch (e) {
-        setError((e as Error).message);
-        return false;
-      } finally {
-        await refresh();
-      }
-    },
-    [refresh],
-  );
-
-  async function restart(path: string) {
-    if (state?.conversations.length && !confirm("Semua chat dan deal di demo ini akan dihapus. Lanjutkan?")) return;
-    setBusy(true);
-    await act(path);
-    setBusy(false);
-  }
+  const act: Act = useCallback(async (path, body) => {
+    setError("");
+    try {
+      await post(path, body);
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      await refresh();
+    }
+  }, [refresh]);
 
   async function leave() {
     if (session.guest && !confirm("Toko demo ini tidak bisa dibuka lagi setelah keluar. Lanjutkan?")) return;
     try {
       await post("/api/logout");
+      history.replaceState(null, "", "/");
       onExit();
     } catch (e) {
       setError((e as Error).message);
@@ -53,71 +63,46 @@ export function App({ session, onExit }: { session: Session; onExit: () => void 
       </p>
     );
   }
+
   const sku = state.skus.at(0);
+  const deals = sku ? dealsOf(state, sku) : [];
+  const stage = page === "deal" && Object.hasOwn(stageName, id) ? (id as Stage) : undefined;
+
+  const screen = (): ReactNode => {
+    switch (page) {
+      case "produk": return <Product key={sku?.id ?? "baru"} state={state} sku={sku} act={act} />;
+      case "pengaturan": return <Settings session={session} state={state} act={act} onSession={onSession} onLeave={leave} />;
+      case "chat": return <Chats id={Number(id)} deals={deals} act={act} simulated={session.simulated} />;
+      case "beli":
+        if (sku && session.simulated) return <Buyer key={id} id={Number(id)} store={session.store_name} state={state} sku={sku} deals={deals} act={act} refresh={refresh} />;
+        break;
+      case "deal": {
+        if (!id || stage) return <Deals deals={deals} stage={stage} />;
+        const deal = deals.find((d) => d.href === `#/deal/${id}`);
+        return sku && deal
+          ? <DealPage key={deal.key} deal={deal} state={state} sku={sku} act={act} simulated={session.simulated} />
+          : <main className="page"><p>Deal ini tidak ada lagi. <a className="link" href="#/deal">Lihat semua deal</a></p></main>;
+      }
+    }
+    return <Home deals={deals} state={state} sku={sku} session={session} />;
+  };
 
   return (
-    <div className="mx-auto max-w-[1560px] p-4 lg:p-6">
-      <header className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="mr-auto">
-          <p className="eyebrow">Dashboard owner</p>
-          <h1 className="mt-1 font-display text-4xl font-normal">AI Deal Closer</h1>
-          <p className="text-soft">Menutup transaksi sampai terbayar, di dalam mandat Anda.</p>
-        </div>
-        <p className="text-soft">
-          {session.guest ? "Toko demo Anda, tidak terlihat pengunjung lain." : session.store_name}{" "}
-          <button className="font-semibold text-brand underline" onClick={leave}>Keluar</button>
-        </p>
-        {/* comparison hanya ada di mode simulasi, sama seperti kedua tombol ini. */}
-        {state.comparison && (
-          <>
-            <button className="btn-plain" disabled={busy} onClick={() => restart("/api/demo/reset")}>
-              Kosongkan
-            </button>
-            <button className="btn-main" disabled={busy} onClick={() => restart("/api/demo/run")}>
-              {busy ? "Menjalankan…" : "Jalankan skenario demo"}
-            </button>
-          </>
-        )}
-      </header>
-
-      <div aria-live="polite">
+    <Shell session={session} state={state} deals={deals} page={page} stage={stage} onLeave={leave}>
+      <div className="notices" aria-live="polite">
         {!online && <Notice>Koneksi ke server terputus. Data di layar mungkin sudah lama.</Notice>}
         {error && <Notice onClose={() => setError("")}>{error}</Notice>}
       </div>
-
-      {!sku ? (
-        <main>Toko ini belum punya produk. Pengelolaan produk belum tersedia di dashboard.</main>
-      ) : (
-      <main className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[360px_minmax(0,1fr)_340px]">
-        <div className="grid min-w-0 gap-5 2xl:order-2">
-          <Shelf state={state} sku={sku} />
-          <Approvals state={state} sku={sku} act={act} />
-          <Deals state={state} sku={sku} act={act} />
-        </div>
-        <div className="contents max-2xl:grid max-2xl:gap-5">
-          <div className="min-w-0 2xl:order-1">
-            <Chat state={state} act={act} refresh={refresh} />
-          </div>
-          <div className="min-w-0 2xl:order-3">
-            <Traces state={state} />
-          </div>
-        </div>
-      </main>
-      )}
-      {state.comparison && (
-        <footer className="mt-6 text-sm text-soft">
-          Kanal dan pembayaran di halaman ini adalah simulator. Biaya tiap deal adalah asumsi ilustratif.
-        </footer>
-      )}
-    </div>
+      {screen()}
+    </Shell>
   );
 }
 
-function Notice({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
+function Notice({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-2xl border border-line border-l-4 border-l-short bg-white px-4 py-3">
-      <p className="mr-auto">{children}</p>
-      {onClose && <button className="font-semibold text-brand underline" onClick={onClose}>Tutup</button>}
+    <div className="notice">
+      <p>{children}</p>
+      {onClose && <button onClick={onClose}>Tutup</button>}
     </div>
   );
 }

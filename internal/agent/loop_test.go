@@ -88,7 +88,7 @@ func (w *world) restart(m llm.Model) {
 		d := demo.DirectChannel(n)
 		chs = append(chs, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}
-	w.Engine = agent.New(agent.Config{Deals: w.l, Catalog: catalog.New(w.db, w.store), Chats: conversations.New(w.db, w.store),
+	w.Engine = agent.New(agent.Config{Deals: w.l, Catalog: catalog.New(w.db, w.store), Chats: conversations.New(w.db, w.store, nil),
 		TransferFee: demo.TransferFee, Quote: demo.QuoteCosts, Model: m,
 		Notify: func(agent.Trace) {}}, chs...)
 }
@@ -262,4 +262,32 @@ func TestModelLambatTidakMenahanPembayaran(t *testing.T) {
 	close(release)
 	w.ok(<-chatDone)
 	w.want(`SELECT count(*) FROM messages WHERE sender = 'agent'`, "1")
+}
+
+// Owner mengambil alih saat model masih berpikir: jawaban dan tool yang datang
+// terlambat tidak boleh sampai ke buyer.
+func TestAmbilAlihMembuangJawabanTerlambat(t *testing.T) {
+	for name, late := range map[string]llm.Message{
+		"jawaban": {Text: "Halo"},
+		"tool":    {Calls: []llm.Call{{ID: "1", Name: "submit_offer", Args: []byte(`{"qty":1,"price":500000,"payment":"transfer"}`)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entered, release := make(chan struct{}), make(chan struct{})
+			w := newWorld(t, &script{steps: []step{func(llm.Request) (llm.Message, error) {
+				close(entered)
+				<-release
+				late.Role = llm.Assistant
+				return late, nil
+			}}})
+			done := make(chan error, 1)
+			go func() { done <- w.StartConversation(context.Background(), w.sku, "whatsapp", "Budi", "halo 500rb") }()
+			<-entered
+			w.ok(conversations.New(w.db, w.store, nil).SetOwnerHandles(t.Context(), 1, true))
+			close(release)
+			w.ok(<-done)
+			w.want(`SELECT count(*) FROM messages WHERE sender = 'agent'`, "0")
+			w.want(`SELECT count(*) FROM demands`, "0")
+			w.want(`SELECT status FROM agent_runs`, "superseded")
+		})
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"ai-deal-closer/internal/app"
 	"ai-deal-closer/internal/modules/identity"
 	"ai-deal-closer/internal/platform/config"
 	"ai-deal-closer/internal/platform/database"
@@ -19,6 +20,7 @@ import (
 func main() {
 	email := flag.String("email", "", "email untuk login")
 	store := flag.String("store", "", "nama toko")
+	sample := flag.Bool("sample", false, "isi toko dengan data contoh")
 	flag.Parse()
 	if err := config.LoadDotEnv(".env"); err != nil {
 		log.Fatal(err)
@@ -34,7 +36,13 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	if err := identity.New(db, nil).CreateOwner(context.Background(), *email, strings.TrimRight(line, "\r\n"), *store); err != nil {
+	ctx, password := context.Background(), strings.TrimRight(line, "\r\n")
+	if *sample {
+		err = app.AddSampleOwner(ctx, db, cfg.Env, *email, password, *store)
+	} else {
+		_, err = identity.New(db, nil).CreateOwner(ctx, *email, password, *store)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("Akun %s untuk toko %q dibuat di %s.\n", *email, *store, cfg.DBPath)

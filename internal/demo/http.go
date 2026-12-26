@@ -10,11 +10,10 @@ import (
 	"ai-deal-closer/internal/platform/httpapi"
 )
 
-// HTTP berisi tombol demo dan pembayaran sandbox: tidak ada uang sungguhan.
+// HTTP berisi pengisian ulang data contoh dan pembayaran sandbox: tidak ada uang sungguhan.
 // Hanya dipasang internal/app pada mode simulasi.
 type HTTP struct {
-	Restart func(context.Context) error // Reset tanpa ada alur agen lain
-	Act     httpapi.Act
+	Restart func(context.Context) error
 	State   func(context.Context) (any, error)
 	Ledger  *deals.Ledger
 	Pay     func(*http.Request, deals.Payment) (any, error)
@@ -25,7 +24,6 @@ type HTTP struct {
 func (h HTTP) Routes() []httpapi.Route {
 	return []httpapi.Route{
 		{Method: "POST", Path: "/api/demo/reset", Access: httpapi.Demo, Handler: httpapi.Handle(h.reset)},
-		{Method: "POST", Path: "/api/demo/run", Access: httpapi.Demo, Handler: httpapi.Handle(h.run)},
 		{Method: "POST", Path: "/pay/{token}", Access: httpapi.Demo, Handler: httpapi.Handle(h.sandboxPay)},
 		{Method: "POST", Path: "/api/simulator/orders/{id}/pay", Access: httpapi.Demo, Handler: httpapi.Handle(h.channelPay)},
 	}
@@ -36,23 +34,6 @@ func (h HTTP) reset(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return h.State(r.Context())
-}
-
-func (h HTTP) run(r *http.Request) (any, error) {
-	if err := h.Restart(r.Context()); err != nil {
-		return nil, err
-	}
-	return h.Act(r, "buyer", "demands_received", nil, func(ctx context.Context, sku int64) (any, error) {
-		var ids []int64
-		for _, d := range Demands(sku) {
-			id, err := h.Ledger.AddDemand(ctx, d)
-			if err != nil {
-				return nil, err
-			}
-			ids = append(ids, id)
-		}
-		return ids, nil
-	})
 }
 
 // sandboxPay menggantikan halaman bayar gateway.

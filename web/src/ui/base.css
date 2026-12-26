@@ -1,0 +1,90 @@
+/*
+  Dasar bersama halaman depan dan dashboard: token, tipografi, kerangka garis, tombol, gradien.
+  Tata letak dan gerak mengikuti template Sola (sola.framer.media).
+*/
+.ui {
+  /* ---------- Token ---------- */
+  & {
+    --bg: #fffefa;
+    --paper: #f7f6f0;
+    --ink: #262626;
+    --muted: #616161;
+    --faint: #adadad;
+    --mint: #33e9bb;
+    --navy: #021b42;
+    --soft: #d1d5db;
+    --line: #c7c7c740;
+    --spring: cubic-bezier(.22, 1, .36, 1);
+    --smooth: cubic-bezier(.44, 0, .56, 1);
+
+    /* Desktop (>= 1200px). Tablet dan ponsel menimpa nilai di bawah. */
+    --gutter: 32px;   /* jarak tepi layar ke garis samping */
+    --x: 32px;    /* padding datar di dalam kolom */
+    --y: 64px;    /* padding tegak bagian */
+    --card: 32px;   /* padding tegak kartu */
+    --xl: 48px; --lg: 32px; --quote: 32px; --md: 16px;
+  }
+  @media (max-width: 1199.98px) { & { --gutter: 16px; --y: 48px; --xl: 42px; --lg: 28px; --quote: 28px; --md: 15px; } }
+  @media (max-width: 809.98px) { & { --gutter: 8px; --x: 16px; --y: 32px; --card: 24px; --xl: 32px; --lg: 24px; --quote: 24px; } }
+
+  /* ---------- Dasar ---------- */
+  *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+  & { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-weight: 500; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; letter-spacing: inherit; background: none; border: 0; cursor: pointer; text-align: inherit; }
+  img, svg, canvas { display: block; }
+  img { max-width: 100%; }
+  ul, ol { list-style: none; }
+  i, em { font-style: normal; }
+  h1, h2, h3, p, blockquote { text-wrap: balance; }
+  ::selection { background: var(--mint); color: var(--navy); }
+  :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---------- Tipografi ---------- */
+  .t-xl, .t-lg, .t-quote { font-family: var(--font-display); font-weight: 400; letter-spacing: -.02em; }
+  .t-xl { font-size: var(--xl); line-height: 1.1; white-space: pre-line; }
+  .t-lg { font-size: var(--lg); line-height: 1.2; }
+  .t-quote { font-size: var(--quote); line-height: 1.3; }
+  .t-md { font-size: var(--md); line-height: 1.4; letter-spacing: -.04em; font-weight: 500; }
+  .t-sm { font-size: 14px; line-height: 21px; letter-spacing: -.04em; font-weight: 500; }
+  .t-xsm { font-size: 13px; line-height: 19.5px; letter-spacing: -.035em; font-weight: 600; }
+  .t-xs { font-size: 12px; line-height: 18px; letter-spacing: -.03em; font-weight: 600; }
+  .eyebrow { font-family: var(--font-mono); font-weight: 500; font-size: 12px; line-height: 18px; letter-spacing: .03em; text-transform: uppercase; }
+  .muted { color: var(--muted); }
+
+  /* ---------- Kerangka: garis samping, garis atas, titik sudut ---------- */
+  .wrap { position: relative; width: calc(100% - var(--gutter) * 2); max-width: 1336px; margin-inline: auto; }
+  .sec::before, .rails::before { content: ""; position: absolute; inset: 0; border-inline: 1px solid var(--line); pointer-events: none; z-index: 1; }
+  .sec::after {
+    content: ""; position: absolute; inset: -2px -2px auto; height: 5px; pointer-events: none; z-index: 2;
+    background:
+      radial-gradient(circle at 2.5px 2.5px, var(--faint) 2px, transparent 2.8px) left / 5px 5px no-repeat,
+      radial-gradient(circle at 2.5px 2.5px, var(--faint) 2px, transparent 2.8px) right / 5px 5px no-repeat,
+      linear-gradient(var(--line), var(--line)) 2px 2px / calc(100% - 4px) 1px no-repeat;
+  }
+  .inset { padding: 8px; }
+
+  .heading { display: flex; flex-direction: column; }
+  .heading .t-xl { margin-top: 12px; max-width: 540px; }
+  .heading-text { margin-top: 18px; max-width: 480px; }
+  .heading.center { align-items: center; text-align: center; }
+
+  .reveal { transition: opacity .9s var(--spring), transform .9s var(--spring); }
+  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) { .reveal:not(.is-in) { opacity: 0; transform: translateY(10px); } }
+
+  /* ---------- Komponen kecil ---------- */
+  .gradient { position: absolute; inset: 0; background: var(--navy); overflow: hidden; }
+  .gradient canvas { width: 100%; height: 100%; mask-image: linear-gradient(0deg, transparent, #000); }
+
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 37px; padding: 8px 16px; border-radius: 30px; font-size: 14px; line-height: 21px; letter-spacing: -.04em; font-weight: 500; white-space: nowrap; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 20%, transparent), inset 0 0 0 1px var(--line); background: var(--c); }
+  .btn-mint { --c: var(--mint); }
+  .btn-light { --c: var(--bg); }
+  .btn-navy { --c: var(--navy); color: #fff; }
+  .btn-dark { --c: var(--ink); color: #fff; height: 31.5px; padding: 6px 12px; border-radius: 8px; font-size: 13px; line-height: 19.5px; letter-spacing: -.035em; font-weight: 600; }
+  .btn-play { padding-left: 8px; }
+  .roll { position: relative; display: block; overflow: hidden; }
+  .roll > span, .roll::after { display: block; transition: transform .4s var(--spring); }
+  .roll::after { content: attr(data-text) / ""; position: absolute; inset: 0; transform: translateY(100%); }
+  .btns { display: flex; align-items: center; gap: 12px; }
+}

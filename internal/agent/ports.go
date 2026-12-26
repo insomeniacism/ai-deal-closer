@@ -65,6 +65,7 @@ type Chats interface {
 	Plan(ctx context.Context, convID int64) (string, error)
 	SavePlan(ctx context.Context, convID int64, plan string) error
 
+	AddMessage(ctx context.Context, convID int64, sender, text string) error
 	StartRun(ctx context.Context, convID int64, sender, text, model string, transcript func([]conversations.Message) (string, error)) (int64, error)
 	LoadRun(ctx context.Context, id int64) (conversations.Run, error)
 	SaveRun(context.Context, conversations.Run) error

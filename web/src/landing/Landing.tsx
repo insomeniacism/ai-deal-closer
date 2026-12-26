@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { action, nav } from "./content";
 import { Cases, Changes, Closing, Connect, Faq, Features, Hero, Channels, More, Position, Roles, Scenario, Security, Statement, Stats, Steps } from "./sections";
-import { Brand, Button } from "./ui";
+import { Brand, Button } from "../ui/ui";
 import "./landing.css";
 
 export type LandingProps = { busy: boolean; onDemo: () => void; onLogin: () => void };
 
 export function Landing(props: LandingProps) {
   return (
-    <div className="landing" id="top">
+    <div className="ui landing" id="top">
       <Nav {...props} />
       <main>
         <Hero {...props} />

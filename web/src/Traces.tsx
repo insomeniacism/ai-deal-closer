@@ -1,40 +1,59 @@
-import type { State, Trace } from "./api";
-import { actorName, duration, modelName, toolName } from "./format";
+import type { Trace } from "./api";
+import { actorName, duration, modelName, toolName, when } from "./format";
+import { Icon } from "./ui/Icon";
 
-export function Traces({ state }: { state: State }) {
+const thinking = (t: Trace) => t.tool.startsWith("llm:");
+
+const analyst = (t: Trace) => t.actor.startsWith("analis_");
+
+/** Langkah berurutan dari pelaku yang sama dibaca sebagai satu kegiatan. Dua analis bekerja bersamaan, jadi langkahnya boleh berselang. */
+function group(traces: Trace[]) {
+  const groups: Trace[][] = [];
+  for (const t of traces) {
+    const near = analyst(t) ? groups.slice(groups.findLastIndex((g) => !analyst(g[0])) + 1) : groups.slice(-1);
+    const same = near.findLast((g) => actorName(g[0]) === actorName(t) && g[0].run_id === t.run_id);
+    if (same) same.push(t);
+    else groups.push([t]);
+  }
+  return groups;
+}
+
+/** Bukti kerja agen untuk satu deal, tertutup sampai diminta. */
+export function Traces({ traces }: { traces: Trace[] }) {
   return (
-    <section aria-labelledby="jejak" className="card overflow-hidden">
-      <div className="border-b border-line p-4">
-        <h2 id="jejak" className="font-display text-[26px] font-normal">Yang dikerjakan agen</h2>
-        <p className="text-sm text-soft">Setiap langkah tercatat, terbaru di atas. Buka untuk melihat datanya.</p>
-      </div>
-      {state.traces.length === 0 ? (
-        <p className="p-4 text-soft">Belum ada langkah. Jalankan demo atau kirim chat.</p>
-      ) : (
-        <ol className="max-h-[560px] divide-y divide-line overflow-y-auto" tabIndex={0} aria-label="Daftar langkah">
-          {state.traces.map((t) => <Row key={t.id} t={t} />)}
-        </ol>
-      )}
-    </section>
+    <details className="log">
+      <summary className="t-lg">Langkah agen<Icon name="chevronDown" size={18} /></summary>
+      {/* Kunci memakai langkah tertua, supaya rincian yang dibuka tidak tertutup saat langkah baru masuk. */}
+      <ol>{group(traces).map((g) => <Activity key={g.at(-1)!.id} steps={g} />)}</ol>
+    </details>
   );
 }
 
-function Row({ t }: { t: Trace }) {
-  const human = t.actor !== "agent" && t.actor !== "model" && !t.actor.startsWith("anal") && t.actor !== "pemeriksa";
+function Activity({ steps }: { steps: Trace[] }) {
+  const oldestFirst = [...steps].reverse();
+  const acts = oldestFirst.filter((t) => !thinking(t));
+  const names = [...new Set((acts.length ? acts : oldestFirst).map(toolName))];
+  const model = steps.find((t) => thinking(t) && t.tool !== "llm:aturan-tetap");
+  const errors = steps.filter((t) => t.error);
   return (
-    <li>
-      <details className="group px-4 py-2.5">
-        <summary className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3">
-          <span className="font-semibold">{toolName(t)}</span>
-          <span className="text-sm text-soft">{duration(t.duration_us)}</span>
-          <span className={`text-sm ${human ? "text-brand" : "text-soft"}`}>
-            {actorName(t)}
-            {t.tool.startsWith("llm:") && t.tool !== "llm:aturan-tetap" && `, ${modelName(t.tool.slice(4))}`}
-          </span>
-          {t.error && <span className="col-span-2 text-sm break-words text-short">Ditahan: {t.error}</span>}
+    <li className={errors.length ? "is-short" : ""}>
+      <details>
+        <summary>
+          <span className="log-who">{actorName(steps[0])}{model && <small>{modelName(model.tool.slice(4))}</small>}</span>
+          <time>{when(oldestFirst[0].created_at)}</time>
+          <span className="log-what">{names.map((n, i) => (i ? n[0].toLowerCase() + n.slice(1) : n)).join(", ")}</span>
+          <Icon name="chevronDown" size={14} />
+          {errors.map((t) => <span key={t.id} className="log-error">Ditahan: {t.error}</span>)}
         </summary>
-        <Json label="Masukan" text={t.args} />
-        <Json label="Hasil" text={t.result} />
+        <ol>
+          {oldestFirst.map((t) => (
+            <li key={t.id}>
+              <p>{toolName(t)}<span>{duration(t.duration_us)}</span></p>
+              <Json label="Masukan" text={t.args} />
+              <Json label="Hasil" text={t.result} />
+            </li>
+          ))}
+        </ol>
       </details>
     </li>
   );
@@ -46,10 +65,5 @@ function Json({ label, text }: { label: string; text: string }) {
   try {
     pretty = JSON.stringify(JSON.parse(text), null, 1);
   } catch { /* tampilkan apa adanya */ }
-  return (
-    <div className="mt-2 text-sm">
-      <p className="text-soft">{label}</p>
-      <pre className="max-h-48 overflow-auto rounded-xl bg-navy p-3 font-mono text-[12.5px] break-words whitespace-pre-wrap text-mint">{pretty}</pre>
-    </div>
-  );
+  return <><p className="muted">{label}</p><pre tabIndex={0}>{pretty}</pre></>;
 }

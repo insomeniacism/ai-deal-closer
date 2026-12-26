@@ -89,8 +89,11 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	case "accept_offer":
 		return use("reserve_stock", nil), nil
 	case "request_approval":
-		if d.Decision == "approved" {
+		switch d.Decision {
+		case "approved":
 			return use("reserve_stock", nil), nil
+		case countered:
+			return use("counteroffer", nil), nil
 		}
 		return say("Maaf, owner belum bisa menyetujui syarat itu."), nil
 	case "reserve_stock":
@@ -106,6 +109,9 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 
 func decide(v dealView, in inbound) llm.Message {
 	if in.From == "sistem" {
+		if v.OpenOffer != nil {
+			return use("counteroffer", nil)
+		}
 		if v.Deal != nil && v.Deal.Status == "new" {
 			return use("reserve_stock", nil)
 		}
@@ -180,8 +186,8 @@ func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
 	f := Findings{Recommendation: "counter"}
 	if tool == "get_deal_economics" {
 		d := res.Data.economics
-		f.Summary = fmt.Sprintf("Kontribusi %s per unit, batas mandat %s.", d.Contribution, d.MinContribution)
-		f.Points = []string{fmt.Sprintf("Alternatif sesuai mandat: %s dengan pembayaran %s.", d.Alternative.Price, d.Alternative.Payment)}
+		f.Summary = fmt.Sprintf("Harga yang masih sesuai batas Anda: %s dengan pembayaran %s.", d.Alternative.Price, d.Alternative.Payment)
+		f.Points = []string{fmt.Sprintf("Sisa bersih %s per unit, batas %s.", d.Contribution, d.MinContribution)}
 		switch {
 		case d.Contribution <= 0:
 			f.Recommendation = "reject"
@@ -190,7 +196,10 @@ func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
 		}
 	} else {
 		d := res.Data.stockView
-		f.Summary = fmt.Sprintf("Stok tersedia %d unit, sedangkan permintaan yang lebih sehat butuh %d unit.", d.Available, d.BetterQty)
+		f.Summary = fmt.Sprintf("Stok bebas %d unit, dan tidak ada buyer lain yang lebih menguntungkan.", d.Available)
+		if d.BetterQty > 0 {
+			f.Summary = fmt.Sprintf("Stok bebas %d unit, dan buyer yang lebih menguntungkan butuh %d unit.", d.Available, d.BetterQty)
+		}
 		f.Points = []string{fmt.Sprintf("Permintaan yang belum terpenuhi: %d unit.", d.Restock.Qty)}
 		switch {
 		case d.Available < d.RequestQty:

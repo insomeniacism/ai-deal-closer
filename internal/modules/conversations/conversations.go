@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"ai-deal-closer/internal/domain"
@@ -17,16 +16,28 @@ const historyLimit = 30
 
 // Store terikat ke satu toko.
 type Store struct {
-	db *sql.DB
-	id domain.StoreID
+	db    *sql.DB
+	id    domain.StoreID
+	clock func() time.Time
 }
 
-func New(db *sql.DB, store domain.StoreID) *Store { return &Store{db, store} }
+// New: clock boleh nil (memakai time.Now).
+func New(db *sql.DB, store domain.StoreID, clock func() time.Time) *Store {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &Store{db, store, clock}
+}
 
 type Conversation struct {
 	ID, SKUID      int64
 	Channel, Buyer string
+	OwnerHandles   bool // owner membalas sendiri, agen diam
 }
+
+// ErrRunClosed: run sudah digantikan atau chatnya diambil alih owner, jadi
+// jawaban agen tidak boleh lagi disimpan atau dikirim.
+var ErrRunClosed = errors.New("run agen sudah ditutup")
 
 type Message struct{ Sender, Text string }
 
@@ -43,11 +54,11 @@ type Run struct {
 	Error       string
 }
 
-func now() int64 { return time.Now().UnixMilli() }
+func (s *Store) now() int64 { return s.clock().UnixMilli() }
 
 func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO conversations (store_id, sku_id, channel, buyer, created_at) VALUES (?,?,?,?,?)`,
-		s.id, skuID, channel, buyer, now())
+		s.id, skuID, channel, buyer, s.now())
 	if err != nil {
 		return 0, err
 	}
@@ -56,7 +67,7 @@ func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (i
 
 func (s *Store) Load(ctx context.Context, id int64) (Conversation, error) {
 	c := Conversation{ID: id}
-	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer}, `SELECT sku_id, channel, buyer FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
+	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer, &c.OwnerHandles}, `SELECT sku_id, channel, buyer, owner_handles FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
 	return c, err
 }
 
@@ -64,7 +75,7 @@ func (s *Store) Load(ctx context.Context, id int64) (Conversation, error) {
 // membuat run baru. transcript menyusun isi awal run dari riwayat chat.
 func (s *Store) StartRun(ctx context.Context, convID int64, sender, text, model string, transcript func([]Message) (string, error)) (id int64, err error) {
 	err = database.Tx(ctx, s.db, func(tx *sql.Tx) error {
-		t := now()
+		t := s.now()
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_runs SET status = 'superseded', updated_at = ?
 			WHERE conversation_id = ? AND store_id = ? AND status IN ('running', 'waiting_approval')`, t, convID, s.id); err != nil {
 			return err
@@ -124,22 +135,50 @@ func (s *Store) FinishRun(ctx context.Context, r Run, text string) error {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?, ?, 'agent', ?, ?)`,
-			s.id, r.ConvID, text, now())
+			s.id, r.ConvID, text, s.now())
 		return err
 	})
 }
 
 func (s *Store) saveRun(ctx context.Context, q database.Querier, r Run) error {
 	res, err := q.ExecContext(ctx, `UPDATE agent_runs SET status = ?, model = coalesce(nullif(?, ''), model), steps = ?, transcript = ?, approval_id = nullif(?, 0),
-		pending_call = ?, error = ?, updated_at = ? WHERE id = ? AND store_id = ?`,
-		r.Status, r.Model, r.Steps, r.Transcript, r.ApprovalID, r.PendingCall, r.Error, now(), r.ID, s.id)
+		pending_call = ?, error = ?, updated_at = ? WHERE id = ? AND store_id = ? AND status <> 'superseded'
+		AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = conversation_id AND c.owner_handles)`,
+		r.Status, r.Model, r.Steps, r.Transcript, r.ApprovalID, r.PendingCall, r.Error, s.now(), r.ID, s.id)
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(err, fmt.Errorf("%w: run sudah dihapus", domain.ErrInvalidState))
+		return errors.Join(err, ErrRunClosed)
 	}
 	return nil
+}
+
+// SetOwnerHandles memindahkan chat antara agen dan owner. Saat owner mengambil
+// alih, run yang sedang berjalan atau menunggu langsung ditutup.
+func (s *Store) SetOwnerHandles(ctx context.Context, convID int64, on bool) error {
+	return database.Tx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE conversations SET owner_handles = ? WHERE id = ? AND store_id = ?`, on, convID, s.id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(err, domain.ErrNotFound)
+		}
+		if !on {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE agent_runs SET status = 'superseded', updated_at = ?
+			WHERE conversation_id = ? AND store_id = ? AND status IN ('running', 'waiting_approval')`, s.now(), convID, s.id)
+		return err
+	})
+}
+
+// AddMessage menyimpan pesan tanpa menjalankan agen, untuk chat yang dipegang owner.
+func (s *Store) AddMessage(ctx context.Context, convID int64, sender, text string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
+		s.id, convID, sender, text, s.now())
+	return err
 }
 
 // Said mengembalikan semua pesan satu pihak, terbaru lebih dulu.
@@ -158,7 +197,7 @@ func (s *Store) LastSaid(ctx context.Context, convID int64, sender string) (text
 // SendLink menulis pesan tautan bayar, paling banyak sekali per order.
 func (s *Store) SendLink(ctx context.Context, convID, orderID int64, text string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, order_id, created_at)
-		VALUES (?, ?, 'system', ?, ?, ?) ON CONFLICT (order_id) DO NOTHING`, s.id, convID, text, orderID, now())
+		VALUES (?, ?, 'system', ?, ?, ?) ON CONFLICT (order_id) DO NOTHING`, s.id, convID, text, orderID, s.now())
 	return err
 }
 

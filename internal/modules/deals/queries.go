@@ -16,11 +16,12 @@ type Approval struct {
 	ConversationID int64 // 0 bila bukan dari chat
 	Reason         string
 	Status         string
+	Countered      bool // disetujui, tetapi dengan syarat lain dari owner
 }
 
 func (l *Ledger) Approval(ctx context.Context, id int64) (a Approval, err error) {
-	err = database.One(ctx, l.db, []any{&a.ID, &a.DemandID, &a.ConversationID, &a.Reason, &a.Status},
-		`SELECT a.id, a.demand_id, coalesce(d.conversation_id, 0), a.reason, a.status
+	err = database.One(ctx, l.db, []any{&a.ID, &a.DemandID, &a.ConversationID, &a.Reason, &a.Status, &a.Countered},
+		`SELECT a.id, a.demand_id, coalesce(d.conversation_id, 0), a.reason, a.status, a.counter IS NOT NULL
 		FROM approvals a JOIN demands d ON d.id = a.demand_id WHERE a.id = ? AND a.store_id = ?`, id, l.store)
 	return a, err
 }

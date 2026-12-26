@@ -30,7 +30,7 @@ function Root() {
       </p>
     );
   }
-  return session ? <App key={session.store_id} session={session} onExit={exit} /> : <Login onEnter={setSession} />;
+  return session ? <App key={session.store_id} session={session} onSession={setSession} onExit={exit} /> : <Login onEnter={setSession} />;
 }
 
 createRoot(document.getElementById("root")!).render(<Root />);

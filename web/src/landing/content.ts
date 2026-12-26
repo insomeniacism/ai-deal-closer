@@ -1,6 +1,6 @@
-// Semua teks halaman depan. Angka mengikuti skenario demo (internal/demo/scenario.go)
-// dan PRD bagian 4; ubah keduanya bersamaan.
-import type { IconName } from "./Icon";
+// Semua teks halaman depan. Angka mengikuti toko contoh (internal/demo/sample.go)
+// dan biaya simulator (internal/demo/scenario.go); ubah bersamaan.
+import type { IconName } from "../ui/Icon";
 
 export type Item = { text: string; tip?: string };
 export type Point = { icon: IconName; title: string; text: string };
@@ -20,7 +20,7 @@ export const nav = [
 export const action = { demo: "Coba demo", busy: "Menyiapkan…", login: "Masuk", owner: "Masuk sebagai owner" };
 
 export const hero = {
-  badge: { tag: "Demo", text: "Empat buyer, dua unit stok", href: "#skenario" },
+  badge: { tag: "Demo", text: "Delapan deal siap dibuka", href: "#skenario" },
   title: "Setiap tawaran ditutup sampai terbayar, tanpa margin bocor.",
   text: "Owner menetapkan batasnya. Agen menilai tawaran, bernegosiasi di chat, mengunci stok, lalu mengirim tautan bayar.",
   more: "Lihat cara kerja",
@@ -35,7 +35,7 @@ export const channels: { text: string; link: { label: string; href: string }; it
     { name: "WhatsApp", icon: "whatsapp", role: "Negosiasi langsung" },
     { name: "Shopee", icon: "shopee", role: "Stok disamakan" },
     { name: "Shopify", icon: "shopify", role: "Stok disamakan" },
-    { name: "Tokopedia", icon: "bag", role: "Stok disamakan" },
+    { name: "Tokopedia & TikTok Shop", icon: "tokopedia", role: "Stok disamakan" },
   ],
 };
 
@@ -64,7 +64,7 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
       icon: "receipt", title: "Stok dikunci, tautan bayar terkirim",
       list: [
         { text: "Unit dijanjikan ke satu buyer saja" },
-        { text: "Janji lepas bila lewat waktu", tip: "Di demo, stok ditahan 15 menit. Setelah itu unitnya kembali bebas dijual." },
+        { text: "Janji lepas bila lewat waktu", tip: "Di toko demo, stok ditahan 2 jam. Setelah itu unitnya kembali bebas dijual." },
         { text: "Stok semua kanal ikut disamakan" },
       ],
     },
@@ -72,12 +72,12 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
 };
 
 export const statement =
-  "CRM mencatat pelanggan. Chatbot membalas pesan. AI Deal Closer memutuskan stok sebaiknya dijanjikan kepada siapa, lewat kanal apa, dan di harga berapa, supaya yang tersisa untuk toko paling sehat.";
+  "Untuk bisnis yang penjualannya masih dinegosiasikan: owner memberi mandat, agen menilai tawaran, bernegosiasi harga dan syarat, meminta persetujuan untuk pengecualian, lalu mengunci kesepakatan sampai pembayaran masuk.";
 
 export const stats = [
-  { value: "+Rp45rb", label: "Sisa bersih di skenario demo, dibanding memilih harga tertinggi" },
+  { value: "Rp450rb", label: "Harga terendah agen di toko demo, dari harga normal Rp500.000" },
   { value: "0", label: "Unit yang dijanjikan ke dua buyer sekaligus" },
-  { value: "15 mnt", label: "Stok ditahan untuk buyer yang sudah sepakat" },
+  { value: "2 jam", label: "Stok ditahan untuk buyer yang sudah sepakat" },
   { value: "4 kanal", label: "Berbagi satu stok fisik yang sama" },
 ];
 
@@ -86,10 +86,10 @@ export const features: { eyebrow: string; title: string; text: string; items: { 
   title: "Semua yang dipakai untuk menutup deal.",
   text: "Bukan hanya membalas chat. Setiap jawaban agen punya hitungan, batas, dan catatan di belakangnya.",
   items: [
-    { icon: "coins", title: "Sisa bersih tiap tawaran", text: "Harga tinggi belum tentu untung. Tiap tawaran dihitung sampai sisa untuk toko, lengkap dengan rincian biaya dan risiko COD.", image: shot("cod", 1160, 618, "Tawaran COD Rp510.000 yang hanya menyisakan Rp61.000 untuk toko") },
-    { icon: "approval", title: "Persetujuan owner", text: "Tawaran di luar mandat berhenti di sini. Owner melihat selisihnya dan pendapat dua analis, lalu memutuskan setuju atau tolak.", image: shot("approval", 1160, 791, "Kartu persetujuan owner dengan pendapat analis harga dan analis stok") },
-    { icon: "package", title: "Janji stok", text: "Setiap unit terlihat dipegang siapa dan sampai kapan. Unit yang sama tidak bisa dijanjikan dua kali, walau dua buyer sepakat bersamaan.", image: shot("rak", 1160, 533, "Rak stok: dua unit dijanjikan ke buyer Shopify dan buyer WhatsApp") },
-    { icon: "trace", title: "Jejak kerja agen", text: "Semua langkah tercatat: apa yang dihitung, siapa yang memutuskan, dan berapa lama. Buka satu baris untuk melihat datanya.", image: shot("jejak", 1160, 1038, "Daftar langkah agen dari terbaru ke terlama") },
+    { icon: "coins", title: "Sisa bersih tiap tawaran", text: "Harga tinggi belum tentu untung. Tiap tawaran dihitung sampai sisa untuk toko, lengkap dengan rincian biaya dan risiko COD.", image: shot("cod", 1160, 810, "Hitungan tawaran COD Rp510.000 yang hanya menyisakan Rp61.000 untuk toko") },
+    { icon: "approval", title: "Persetujuan owner", text: "Tawaran di luar mandat berhenti di sini. Owner melihat selisihnya dan pendapat dua analis, lalu menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat.", image: shot("approval", 1160, 578, "Kartu persetujuan owner dengan pendapat analis harga dan analis stok") },
+    { icon: "package", title: "Batas dan stok", text: "Owner mengisi modal, harga terendah, dan sisa minimal. Ruang tawar agen langsung terlihat, dan stok yang bebas dijual sama di semua kanal.", image: shot("rak", 1160, 1336, "Ruang tawar agen, biaya tiap cara jual, dan stok di empat kanal") },
+    { icon: "trace", title: "Jejak kerja agen", text: "Semua langkah tercatat: apa yang dihitung, siapa yang memutuskan, dan berapa lama. Buka satu baris untuk melihat datanya.", image: shot("jejak", 1160, 962, "Daftar langkah agen untuk satu deal, dari terbaru ke terlama") },
   ],
 };
 
@@ -103,15 +103,15 @@ export const connect: { eyebrow: string; title: string; text: string; orbit: { i
     { icon: "shopee", color: "#ee4d2d" },
     { icon: "package", color: "#021b42" },
     { icon: "shopify", color: "#7ab55c" },
-    { icon: "receipt", color: "#021b42" },
-    { icon: "bag", color: "#42b549" },
+    { icon: "tiktok", color: "#010101" },
+    { icon: "tokopedia", color: "#42b549" },
     { icon: "truck", color: "#021b42" },
   ],
   points: [
     { icon: "whatsapp", title: "WhatsApp", text: "Tempat buyer menawar. Agen menjawab, mengunci stok, dan mengirim tautan bayar." },
     { icon: "shopee", title: "Shopee", text: "Stok ikut turun saat unit dijanjikan. Checkout tetap di Shopee." },
     { icon: "shopify", title: "Shopify", text: "Pesanan toko sendiri masuk ke catatan stok yang sama." },
-    { icon: "bag", title: "Tokopedia", text: "Produk dipetakan ke satu SKU gudang, jadi angkanya tidak berselisih." },
+    { icon: "tokopedia", title: "Tokopedia & TikTok Shop", text: "Dua aplikasi, satu Seller Center. Produk dipetakan ke satu SKU gudang, jadi angkanya tidak berselisih." },
   ],
 };
 
@@ -121,21 +121,21 @@ export const roles: { eyebrow: string; title: string; text: string; initial: num
   text: "Tugasnya dipisah, sehingga agen yang bicara dengan buyer tidak bisa mengubah batasnya sendiri.",
   initial: 1,
   items: [
-    { title: "Agen sales", image: shot("chat", 912, 1360, "Chat: tawaran Rp430.000 dibalas Rp475.000, lalu stok direservasi"), text: "Bicara dengan buyer dan menyusun rencana sampai pembayaran. Ia tidak pernah melihat harga modal atau batas owner, jadi tidak ada yang bisa dibocorkan." },
-    { title: "Mesin alokasi", image: shot("deal", 1400, 1267, "Empat permintaan diurutkan menurut sisa bersih"), text: "Mengurutkan permintaan menurut sisa bersih, bukan harga. Hitungannya tetap dan bisa diperiksa: tawaran yang sama selalu memberi hasil yang sama." },
-    { title: "Owner", image: shot("approval", 1160, 791, "Kartu persetujuan owner"), text: "Memutuskan yang di luar mandat. Analis harga dan analis stok menyiapkan ringkasan, tetapi tombol setuju hanya ada di tangan owner." },
+    { title: "Agen sales", image: shot("chat", 912, 1066, "Chat: tawaran Rp430.000 dibalas Rp475.000, lalu tautan bayar terkirim"), text: "Bicara dengan buyer dan menyusun rencana sampai pembayaran. Ia tidak pernah melihat harga modal atau batas owner, jadi tidak ada yang bisa dibocorkan." },
+    { title: "Mesin hitung", image: shot("deal", 1400, 512, "Riwayat satu deal dari chat pertama sampai pembayaran"), text: "Menghitung sisa bersih, menentukan tawaran balik, dan menahan stok. Hitungannya tetap dan bisa diperiksa: tawaran yang sama selalu memberi hasil yang sama." },
+    { title: "Owner", image: shot("approval", 1160, 578, "Kartu persetujuan owner"), text: "Memutuskan yang di luar mandat. Analis harga dan analis stok menyiapkan ringkasan, tetapi tombol setuju hanya ada di tangan owner." },
   ],
 };
 
 export const timeline = {
-  eyebrow: "Skenario demo",
-  title: "Yang terjadi saat Anda menekan tombol demo.",
-  action: "Jalankan sendiri",
+  eyebrow: "Toko demo",
+  title: "Yang bisa Anda coba di toko demo.",
+  action: "Buka toko demo",
   items: [
-    { step: "Langkah 1", title: "Empat permintaan masuk", text: "WhatsApp, Shopify, Shopee, dan satu buyer COD menginginkan sepatu yang sama. Stoknya tinggal dua." },
-    { step: "Langkah 2", title: "Sisa bersih dihitung", text: "Tawaran COD paling mahal, Rp510.000, ternyata menyisakan paling sedikit untuk toko." },
-    { step: "Langkah 3", title: "Dua unit dikunci", text: "Buyer WhatsApp dan Shopify mendapat stok. Shopee masuk daftar tunggu, COD menunggu keputusan owner." },
-    { step: "Langkah 4", title: "Bayar, stok nol di semua kanal", text: "Setelah pembayaran simulasi masuk, stok keempat kanal turun ke nol dan muncul usulan restock." },
+    { step: "Langkah 1", title: "Lihat deal yang berjalan", text: "Delapan deal contoh sudah ada di tahapnya masing-masing, dari negosiasi sampai terbayar." },
+    { step: "Langkah 2", title: "Putuskan tawaran Budi", text: "Ia minta Rp445.000, dan sisanya kurang Rp3.000 dari batas. Setujui, tawarkan harga lain, tolak, atau balas sendiri." },
+    { step: "Langkah 3", title: "Tawar sebagai buyer", text: "Pindah ke HP buyer dan coba tawar serendah mungkin. Agen memakai batas yang baru saja Anda lihat." },
+    { step: "Langkah 4", title: "Bayar, lalu cek stoknya", text: "Setelah pembayaran simulasi masuk, deal pindah ke Terbayar dan stok keempat kanal tetap sama." },
   ],
 };
 
@@ -154,7 +154,7 @@ export const security: { eyebrow: string; title: string; text: string; points: P
 export const position: { eyebrow: string; title: string; text: string; plans: Plan[]; more: { title: string } } = {
   eyebrow: "Posisi",
   title: "Berdampingan dengan alat yang sudah dipakai.",
-  text: "CRM dan sinkronisasi stok tetap ada gunanya. Yang belum ada adalah yang memutuskan deal mana yang layak.",
+  text: "CRM dan sinkronisasi stok tetap ada gunanya. Yang masih dikerjakan tangan adalah tawar-menawarnya.",
   plans: [
     {
       name: "CRM dan chat", text: "Mencatat hubungan dan membantu membalas buyer.", lead: "Tugas utamanya",
@@ -166,7 +166,7 @@ export const position: { eyebrow: string; title: string; text: string; plans: Pl
       ],
     },
     {
-      name: "AI Deal Closer", ours: true, text: "Memutuskan deal mana yang mendapat stok, dan dengan syarat apa.", lead: "Yang ditambahkan",
+      name: "AI Deal Closer", ours: true, text: "Menutup deal yang harganya masih ditawar, di dalam batas owner.", lead: "Yang ditambahkan",
       list: [
         { text: "Menghitung sisa bersih tiap tawaran" },
         { text: "Menawar balik di dalam mandat" },
@@ -190,21 +190,22 @@ export const position: { eyebrow: string; title: string; text: string; plans: Pl
 };
 
 export const scenario = {
-  eyebrow: "Skenario demo",
-  title: "Harga tertinggi bukan deal yang paling sehat",
-  rows: [["Produk", "Sepatu Hitam Ukuran 42"], ["Stok", "2 unit"], ["Batas sisa bersih", "Rp70.000 per unit"]],
+  eyebrow: "Contoh deal",
+  title: "Dari 430 ribu sampai sepakat, owner ditanya sekali",
+  rows: [["Produk", "Sepatu Hitam Ukuran 42"], ["Harga normal", "Rp500.000"], ["Batas sisa bersih", "Rp70.000 per unit"]],
   stats: [
-    { value: "Rp180rb", label: "Sisa bersih dari dua deal pilihan mesin" },
-    { value: "Rp135rb", label: "Bila dua unit diberikan ke harga tertinggi" },
+    { value: "+Rp18rb", label: "Sisa bersih dibanding langsung menerima tawaran pertama" },
+    { value: "1 kali", label: "Owner diminta memutuskan sepanjang tawar-menawar ini" },
   ],
-  note: "Biaya di skenario ini asumsi ilustratif, bukan tarif resmi kanal.",
+  action: "Lanjutkan deal ini",
+  note: "Biaya di contoh ini asumsi ilustratif, bukan tarif resmi kanal.",
   board: {
-    title: "Urutan menurut sisa bersih",
+    title: "Tawaran Budi dan sisa bersihnya",
     rows: [
-      { buyer: "WhatsApp, transfer", price: "Rp470.000", left: "Rp92.000", status: "Dapat stok", won: true },
-      { buyer: "Shopify", price: "Rp485.000", left: "Rp88.000", status: "Dapat stok", won: true },
-      { buyer: "Shopee", price: "Rp500.000", left: "Rp74.000", status: "Daftar tunggu", won: false },
-      { buyer: "WhatsApp, COD", price: "Rp510.000", left: "Rp61.000", status: "Tanya owner", won: false },
+      { buyer: "Tawaran pertama", price: "Rp430.000", left: "Rp52.000", status: "Dibalas Rp475.000", won: false },
+      { buyer: "Tawaran kedua", price: "Rp440.000", left: "Rp62.000", status: "Dibalas Rp450.000", won: false },
+      { buyer: "Tawaran terakhir", price: "Rp445.000", left: "Rp67.000", status: "Tanya owner", won: false },
+      { buyer: "Tawaran dari owner", price: "Rp448.000", left: "Rp70.000", status: "Disetujui buyer", won: true },
     ],
   },
 };
@@ -252,7 +253,7 @@ export const faq = {
       items: [
         { q: "Bisakah agen memberi harga di bawah batas saya?", a: "Tidak tanpa persetujuan Anda. Server menghitung ulang setiap tawaran, jadi batasnya tetap berlaku walau model salah menjawab." },
         { q: "Bagaimana sisa bersih dihitung?", a: "Harga dikurangi modal, biaya kanal, biaya pembayaran, subsidi ongkir, promo, kemasan, dan perkiraan kerugian bila pesanan gagal." },
-        { q: "Kenapa COD sering ditawar balik?", a: "COD menambah biaya dan risiko gagal bayar. Di skenario demo, pindah ke transfer menaikkan sisa bersih dari Rp61.000 menjadi Rp122.000." },
+        { q: "Kenapa COD sering ditawar balik?", a: "COD menambah biaya dan risiko gagal bayar. Pada tawaran Rp510.000 di toko demo, pindah ke transfer menaikkan sisa bersih dari Rp61.000 menjadi Rp122.000." },
       ],
     },
     {
@@ -286,8 +287,8 @@ export const footer = {
   columns: [
     { title: "Produk", links: [{ label: "Cara kerja", href: "#cara-kerja" }, { label: "Fitur", href: "#fitur" }, { label: "Kanal", href: "#kanal" }] },
     { title: "Kepercayaan", links: [{ label: "Keamanan", href: "#keamanan" }, { label: "Posisi", href: "#posisi" }, { label: "FAQ", href: "#faq" }] },
-    { title: "Demo", links: [{ label: "Skenario", href: "#skenario" }, { label: "Contoh situasi", href: "#situasi" }] },
+    { title: "Demo", links: [{ label: "Isi toko demo", href: "#skenario" }, { label: "Contoh situasi", href: "#situasi" }] },
   ],
   legal:
-    "© 2026 AI Deal Closer. Semua kanal dan pembayaran di demo ini adalah simulasi, dan biayanya asumsi ilustratif. WhatsApp, Shopee, Shopify, dan Tokopedia adalah merek milik pemiliknya masing-masing; produk ini tidak berafiliasi dengan mereka.",
+    "© 2026 AI Deal Closer. Semua kanal dan pembayaran di demo ini adalah simulasi, dan biayanya asumsi ilustratif. WhatsApp, Shopee, Shopify, Tokopedia, dan TikTok Shop adalah merek milik pemiliknya masing-masing; produk ini tidak berafiliasi dengan mereka.",
 };

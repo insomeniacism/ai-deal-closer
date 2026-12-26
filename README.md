@@ -1,8 +1,8 @@
 # AI Deal Closer
 
-Mesin keputusan alokasi deal multi-kanal untuk seller dengan satu gudang fisik — karya untuk **Tech League 2026 (GDGoC IPB)**.
+Agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan — karya untuk **Tech League 2026 (GDGoC IPB)**.
 
-> Kompetitor membantu seller mengelola chat, stok, dan pesanan. Kami membantu seller memutuskan stok sebaiknya dijanjikan kepada siapa, lewat kanal apa, pada harga dan syarat apa, agar deal-nya paling sehat.
+> Owner memberi mandat, lalu agent menilai tawaran buyer, bernegosiasi harga dan syarat, meminta approval untuk pengecualian, mengunci kesepakatan, dan membawa buyer sampai pembayaran.
 
 Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 
@@ -35,7 +35,8 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 │   ├── demo/               # Data dan endpoint simulasi, hanya dipasang app
 │   └── platform/           # config, database (migrasi), httpapi (rute, error, SSE)
 ├── web/                    # Frontend React + Vite + TypeScript + Tailwind CSS
-│   └── src/landing/        # Halaman depan: teks di content.ts, gaya di landing.css
+│   ├── src/landing/        # Halaman depan: teks di content.ts, gaya di landing.css
+│   ├── src/ui/             # Token, tombol, ikon, dan gradien bersama; gaya dashboard di src/dashboard.css
 └── PRD.md
 ```
 
@@ -52,18 +53,32 @@ go run ./cmd/server                          # buka http://localhost:8080
 
 Tanpa langkah pertama, API tetap jalan dan halaman utama menampilkan petunjuk build. Saat mengubah tampilan, jalankan server lalu `cd web && npm run dev`.
 
-Gambar produk di halaman depan (`web/public/landing/*.webp`) adalah tangkapan layar dashboard. Ambil ulang bila tampilan dashboard atau angka skenario demo berubah.
+Gambar produk di halaman depan (`web/public/landing/*.webp`) adalah tangkapan layar dashboard. Ambil ulang bila tampilan dashboard atau data contoh berubah.
 
 Halaman pertama menawarkan dua jalan masuk:
 
-- **Coba demo tanpa akun:** setiap pengunjung mendapat toko sendiri. Toko itu dihapus setelah sesinya habis (7 hari).
-- **Owner:** akun dibuat dari terminal, tidak ada pendaftaran lewat web.
+- **Coba demo tanpa akun:** aplikasi yang sama, tetapi tokonya sudah berisi delapan deal contoh. Setiap pengunjung mendapat toko sendiri, yang dihapus setelah sesinya habis (7 hari).
+- **Owner:** toko kosong yang dimulai dari mengisi produk dan batas agen. Akun dibuat dari terminal, tidak ada pendaftaran lewat web.
 
   ```bash
   go run ./cmd/owner -email owner@contoh.id -store "Toko Contoh"   # lalu ketik password
   ```
 
+  Untuk pengembangan, tambahkan `-sample` supaya tokonya langsung berisi deal contoh. Data tersimpan di `DB_PATH`, jadi tetap ada setelah server dinyalakan ulang. Pilihan ini ditolak di production.
+
 Sesi disimpan di cookie `HttpOnly`, password memakai Argon2id. Semua tabel operasional punya `store_id`, dan toko selalu diambil dari sesi, bukan dari body atau header. Data dari versi sebelum ada toko dipindah ke toko 1 dan belum punya pemilik.
+
+### Alur aplikasi
+
+Menu samping (tab bawah di HP): Ringkasan, Deal per tahap, Chat, Produk, dan Pengaturan. Kerangkanya di `web/src/Shell.tsx`.
+
+1. **Produk dan batas:** owner mengisi modal, stok, harga terendah, dan sisa bersih minimal.
+2. **Negosiasi:** buyer menawar di chat. Agen menghitung sisa bersih lalu menerima atau menawar balik di dalam batas.
+3. **Menunggu owner:** tawaran di luar batas berhenti di sini. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat dan mengunci deal sendiri.
+4. **Menunggu bayar:** stok ditahan dan tautan bayar terkirim. Bila lewat waktu, stok dilepas.
+5. **Terbayar:** stok fisik berkurang dan semua kanal disamakan.
+
+Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Coba jadi buyer** meniru HP buyer karena kanal WhatsApp masih simulasi.
 
 Cek health endpoint:
 
@@ -76,15 +91,15 @@ Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PAYMENT_WEBHO
 | `APP_ENV` | Perilaku |
 |---|---|
 | `development` (bawaan), `demo` | Data demo, kanal simulator, dan pembayaran sandbox aktif |
-| `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: belum ada kanal resmi dan pengelolaan produk |
+| `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: belum ada kanal resmi |
 
 Nilai lain membuat server menolak jalan. Isi `TRUST_PROXY=true` bila server di belakang reverse proxy, supaya batas percobaan login dihitung per alamat pengunjung.
 
-Menjalankan skenario demo:
+Membuka toko demo lewat API:
 
 ```bash
 curl -c sesi.txt -X POST http://localhost:8080/api/demo/session
-curl -b sesi.txt -X POST http://localhost:8080/api/demo/run
+curl -b sesi.txt http://localhost:8080/api/state
 ```
 
 Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
@@ -95,12 +110,17 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | Sesi owner |
 | `GET /api/state` | Potret lengkap untuk dashboard |
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
-| `POST /api/demo/reset`, `POST /api/demo/run` | Reset data / jalankan skenario emas |
+| `POST /api/demo/reset` | Kembalikan data contoh (hanya toko demo) |
+| `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, dan batas agen bawaan untuk produk baru |
+| `POST /api/product` | Buat atau ubah produk, stok, dan batas agen |
 | `POST /api/demands` | Permintaan buyer dari simulator: `channel`, `buyer`, `qty`, `price`, `payment` |
 | `POST /api/demands/{id}/accept-offer` | Buyer menerima tawaran balik agen |
-| `POST /api/approvals/{id}` | Keputusan owner: `approve`, `note` |
+| `POST /api/approvals/{id}` | Keputusan owner: `approve`, `note`; penolakan boleh membawa `counter` (`price`, `payment`) |
 | `POST /api/conversations` | Buka chat buyer (kanal langsung saja): `channel`, `buyer`, `text` |
 | `POST /api/conversations/{id}/messages` | Pesan buyer berikutnya: `text` |
+| `POST /api/conversations/{id}/takeover`, `/release` | Owner mengambil alih chat / mengembalikannya ke agen |
+| `POST /api/conversations/{id}/replies` | Balasan owner di chat yang diambil alih: `text` |
+| `POST /api/conversations/{id}/deal` | Owner mengunci kesepakatan dan mengirim tautan bayar |
 | `POST /pay/{token}` | Simulasi pembayaran lewat tautan sendiri (WhatsApp/toko sendiri) |
 | `POST /api/simulator/orders/{id}/pay` | Simulasi pembayaran di checkout marketplace |
 | `POST /api/webhooks/orders` | Pesanan final marketplace (bertanda tangan): `store_id`, `channel`, `order_id`, `external_sku`, `buyer`, `qty`, `price` |

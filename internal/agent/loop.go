@@ -99,6 +99,13 @@ func (e *Engine) Say(ctx context.Context, convID int64, text string) error {
 	if text == "" || len(text) > maxText {
 		return fmt.Errorf("%w: pesan harus 1-%d karakter", domain.ErrInvalidInput, maxText)
 	}
+	c, err := e.cfg.Chats.Load(ctx, convID)
+	if err != nil {
+		return err
+	}
+	if c.OwnerHandles {
+		return e.cfg.Chats.AddMessage(ctx, convID, "buyer", text)
+	}
 	return e.startRun(ctx, convID, "buyer", text)
 }
 
@@ -131,7 +138,7 @@ func (e *Engine) startRunLocked(ctx context.Context, convID int64, sender, text 
 func history(ms []conversations.Message) (out []llm.Message) {
 	for _, m := range ms {
 		switch m.Sender {
-		case "agent":
+		case "agent", "owner":
 			out = append(out, llm.Message{Role: llm.Assistant, Text: m.Text})
 		case "system":
 			out = append(out, wrap("sistem", m.Text))
@@ -150,6 +157,14 @@ func wrap(from, text string) llm.Message {
 // loop menjalankan run sampai selesai, gagal, atau menunggu approval. Setiap
 // langkah disimpan lebih dulu, jadi run bisa diteruskan setelah restart.
 func (e *Engine) loop(ctx context.Context, c conversation, r *run) error {
+	err := e.steps(ctx, c, r)
+	if errors.Is(err, conversations.ErrRunClosed) {
+		return nil // owner mengambil alih; jawaban agen dibuang
+	}
+	return err
+}
+
+func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 	ctx = context.WithValue(ctx, runKey{}, r.id)
 	corrections := 0
 	for {
@@ -382,6 +397,9 @@ func (e *Engine) ResumeApproval(ctx context.Context, approvalID int64) error {
 		return err
 	}
 	convID := a.ConversationID
+	if c, err := e.cfg.Chats.Load(ctx, convID); err != nil || c.OwnerHandles {
+		return err
+	}
 	l := e.lockFor(convID)
 	l.Lock()
 	defer l.Unlock()
@@ -389,7 +407,10 @@ func (e *Engine) ResumeApproval(ctx context.Context, approvalID int64) error {
 	if errors.Is(err, domain.ErrNotFound) {
 		// Buyer sempat mengirim pesan lain, jadi run yang menunggu sudah diganti.
 		text := "Owner menolak syarat yang diminta buyer."
-		if a.Status == "approved" {
+		switch {
+		case a.Countered:
+			text = "Owner tidak menyetujui syarat yang diminta buyer, tetapi memberi tawaran lain. Panggil counteroffer untuk mengambilnya, lalu sampaikan."
+		case a.Status == "approved":
 			text = "Owner menyetujui syarat yang diminta buyer. Lanjutkan reservasi."
 		}
 		return e.startRunLocked(ctx, convID, "system", text)
@@ -430,8 +451,11 @@ func (e *Engine) continueRun(ctx context.Context, runID int64) error {
 				continue
 			}
 			res := approvalResult{Decision: decision}
-			if res.Decision == "approved" {
+			switch res.Decision {
+			case "approved":
 				res.NextTool = "reserve_stock"
+			case countered:
+				res.NextTool = "counteroffer" // mengembalikan tawaran dari owner
 			}
 			m, err := toolResult(call, res, nil)
 			if err != nil {
@@ -456,8 +480,14 @@ func (e *Engine) decision(ctx context.Context, r conversations.Run) (string, err
 		return "", nil
 	}
 	a, err := e.cfg.Deals.Approval(ctx, r.ApprovalID)
+	if a.Countered {
+		return countered, err
+	}
 	return a.Status, err
 }
+
+// countered: owner menolak syarat buyer dan memberi syarat lain.
+const countered = "countered"
 
 // Recover meneruskan run yang terputus karena restart. Percakapan yang
 // sedang dikerjakan proses ini terkunci, jadi dilewati.

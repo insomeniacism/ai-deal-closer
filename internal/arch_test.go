@@ -115,7 +115,7 @@ func TestArahDependensi(t *testing.T) {
 
 // Pemilik setiap tabel. Modul lain harus lewat fungsi pemiliknya.
 var owners = map[string]string{
-	"skus": "catalog", "mandates": "catalog", "channel_mappings": "catalog",
+	"skus": "catalog", "mandates": "catalog", "mandate_defaults": "catalog", "channel_mappings": "catalog",
 	"demands": "deals", "cost_components": "deals", "allocations": "deals", "promises": "deals",
 	"approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { action, cases, channels, closing, connect, faq, features, footer, hero, position, roles, scenario, security, statement, stats, steps, timeline, type Shot } from "./content";
-import { GradientCanvas } from "./GradientCanvas";
+import { GradientCanvas } from "../ui/GradientCanvas";
 import { useCycle, useInView } from "./hooks";
-import { Icon } from "./Icon";
+import { ChannelIcon, Icon } from "../ui/Icon";
 import type { LandingProps } from "./Landing";
-import { ArrowLink, Brand, Button, CheckList, Fold, Heading, IconDisc, Mark, Points, Reveal, Shimmer, Stat } from "./ui";
+import { Brand, Button, Mark } from "../ui/ui";
+import { ArrowLink, CheckList, Fold, Heading, IconDisc, Points, Reveal, Shimmer, Stat } from "./ui";
 
 const Img = ({ image, className }: { image: Shot; className?: string }) => (
   <img src={image.src} width={image.width} height={image.height} alt={image.alt} className={className} loading="lazy" decoding="async" />
@@ -41,7 +42,7 @@ export function Channels() {
       <div className="customers-logos">
         {channels.items.map((c, i) => (
           <div key={c.name} className="customers-cell">
-            <span className={turn === 0 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="channel"><Icon name={c.icon} size={20} stroke={2.25} />{c.name}</b></span>
+            <span className={turn === 0 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="channel"><ChannelIcon channel={c.icon} size={20} /><span className="channel-name">{c.name}</span></b></span>
             <span className={turn === 1 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="t-sm muted">{c.role}</b></span>
           </div>
         ))}
@@ -54,7 +55,7 @@ export function Channels() {
 // Potongan antarmuka di atas tiap langkah. Isinya sama dengan mandat dan chat di demo.
 const stepArt = [
   <dl key="mandat" className="art-rows">
-    {[["Harga normal", "Rp500.000"], ["Harga minimum", "Rp450.000"], ["Sisa bersih minimum", "Rp70.000"], ["Tahan stok", "15 menit"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+    {[["Harga normal", "Rp500.000"], ["Harga minimum", "Rp450.000"], ["Sisa bersih minimum", "Rp70.000"], ["Tahan stok", "2 jam"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
   </dl>,
   <div key="chat" className="art-chat">
     <p className="me">Bisa 430rb? Bayar transfer</p>
@@ -64,7 +65,7 @@ const stepArt = [
   <div key="bayar" className="art-pay">
     <p><strong>Stok sudah direservasi</strong><span>Total Rp475.000</span></p>
     <span className="art-btn">Bayar Rp475.000</span>
-    <ul>{channels.items.map((c) => <li key={c.name}><Icon name={c.icon} size={13} />{c.name}<b>1</b></li>)}</ul>
+    <ul>{channels.items.map((c) => <li key={c.name}><ChannelIcon channel={c.icon} size={13} />{c.name}<b>1</b></li>)}</ul>
   </div>,
 ];
 
@@ -234,7 +235,7 @@ export function Scenario({ busy, onDemo }: LandingProps) {
       <div className="case-main">
         <div className="case-head"><p className="eyebrow">{scenario.eyebrow}</p><h2 className="t-lg">{scenario.title}</h2></div>
         <dl className="t-xsm">{scenario.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="muted">{v}</dd></div>)}</dl>
-        <div className="case-btn"><Button tone="navy" onClick={onDemo} disabled={busy}>{busy ? action.busy : "Jalankan skenario ini"}</Button></div>
+        <div className="case-btn"><Button tone="navy" onClick={onDemo} disabled={busy}>{busy ? action.busy : scenario.action}</Button></div>
         <div className="case-stats">{scenario.stats.map((s) => <Stat key={s.value} {...s} />)}</div>
         <p className="case-note t-xs muted">{scenario.note}</p>
       </div>
@@ -245,7 +246,7 @@ export function Scenario({ busy, onDemo }: LandingProps) {
           <ol>
             {board.rows.map((r) => (
               <li key={r.buyer} className={r.won ? "is-won" : ""}>
-                <p className="t-sm"><b>{r.buyer}</b><span className="muted">Menawar {r.price}</span></p>
+                <p className="t-sm"><b>{r.buyer}</b><span className="muted">{r.price}</span></p>
                 <p className="t-sm"><strong className="t-lg">{r.left}</strong><span>{r.status}</span></p>
               </li>
             ))}

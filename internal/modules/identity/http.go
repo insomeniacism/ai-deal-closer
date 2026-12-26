@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -26,14 +27,17 @@ type sessionView struct {
 	StoreName string `json:"store_name"`
 	Email     string `json:"email"`
 	Guest     bool   `json:"guest"`
+	Simulated bool   `json:"simulated"` // kanal dan pembayarannya tiruan
 }
 
 func (h HTTP) Routes() []httpapi.Route {
 	out := []httpapi.Route{
 		{Method: "GET", Path: "/api/session", Access: httpapi.Owner, Handler: httpapi.Handle(func(r *http.Request) (any, error) {
-			return view(From(r.Context())), nil
+			return h.view(From(r.Context())), nil
 		})},
 		{Method: "POST", Path: "/api/login", Access: httpapi.Auth, Handler: h.login},
+		{Method: "POST", Path: "/api/settings/store", Access: httpapi.Owner, Handler: httpapi.Handle(h.rename)},
+		{Method: "POST", Path: "/api/settings/password", Access: httpapi.Owner, Handler: httpapi.Handle(h.password)},
 		{Method: "POST", Path: "/api/logout", Access: httpapi.Auth, Handler: h.logout},
 	}
 	if h.Guests {
@@ -42,7 +46,37 @@ func (h HTTP) Routes() []httpapi.Route {
 	return out
 }
 
-func view(p Principal) sessionView { return sessionView{int64(p.Store), p.StoreName, p.Email, p.Guest} }
+func (h HTTP) view(p Principal) sessionView {
+	return sessionView{int64(p.Store), p.StoreName, p.Email, p.Guest, h.Guests}
+}
+
+func (h HTTP) rename(r *http.Request) (any, error) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := httpapi.ReadJSON(r, &in); err != nil {
+		return nil, err
+	}
+	p := From(r.Context())
+	var err error
+	p.StoreName, err = h.Service.RenameStore(r.Context(), p.Store, in.Name)
+	return h.view(p), err
+}
+
+func (h HTTP) password(r *http.Request) (any, error) {
+	var in struct {
+		Current string `json:"current"`
+		Next    string `json:"next"`
+	}
+	if err := httpapi.ReadJSON(r, &in); err != nil {
+		return nil, err
+	}
+	p := From(r.Context())
+	if !h.Logins.Allow(fmt.Sprintf("password:%d", p.UserID)) {
+		return nil, httpapi.ErrRateLimited
+	}
+	return httpapi.OK, h.Service.ChangePassword(r.Context(), p.UserID, token(r), in.Current, in.Next)
+}
 
 type principalKey struct{}
 
@@ -86,7 +120,7 @@ func (h HTTP) login(w http.ResponseWriter, r *http.Request) {
 func (h HTTP) startGuest(w http.ResponseWriter, r *http.Request) {
 	httpapi.Handle(func(r *http.Request) (any, error) {
 		if p, err := h.Service.Authenticate(r.Context(), token(r)); err == nil {
-			return view(p), nil // klik dua kali tidak membuat dua toko
+			return h.view(p), nil // klik dua kali tidak membuat dua toko
 		}
 		if !h.Starts.Allow(h.ClientIP(r)) {
 			return nil, httpapi.ErrRateLimited
@@ -111,7 +145,7 @@ func (h HTTP) replace(w http.ResponseWriter, r *http.Request, t string) (any, er
 		return nil, err
 	}
 	h.setCookie(w, r, t, int(SessionTTL/time.Second))
-	return view(p), nil
+	return h.view(p), nil
 }
 
 func (h HTTP) logout(w http.ResponseWriter, r *http.Request) {

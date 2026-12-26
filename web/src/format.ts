@@ -1,22 +1,30 @@
-import type { Demand, DemandStatus, Payment, Trace } from "./api";
+import type { ChannelCost, Payment, Trace } from "./api";
 
 export const rupiah = (n: number) => `${n < 0 ? "-" : ""}Rp${Math.abs(n).toLocaleString("id-ID")}`;
 
 export const channelName = (c: string) =>
-  ({ whatsapp: "WhatsApp", shopify: "Shopify", shopee: "Shopee", tokopedia: "Tokopedia" })[c] ?? c;
+  ({ whatsapp: "WhatsApp", shopify: "Shopify", shopee: "Shopee", tokopedia: "Tokopedia & TikTok Shop" })[c] ?? c;
 
 export const paymentName: Record<Payment, string> = { transfer: "transfer", cod: "COD", channel: "checkout kanal" };
 
-export const statusName: Record<DemandStatus, string> = {
-  new: "Dalam negosiasi", waitlisted: "Daftar tunggu", needs_approval: "Menunggu owner", reserved: "Stok dijanjikan",
-  fulfilled: "Terjual", expired: "Waktu bayar habis", released: "Stok dilepas", rejected: "Ditolak owner",
-  conflict: "Bentrok stok",
-};
-
-export const costParts: [keyof Demand, string][] = [
+export const costParts: [Exclude<keyof ChannelCost, "channel" | "payment">, string][] = [
   ["channel_fee", "Biaya kanal"], ["payment_fee", "Biaya pembayaran"], ["shipping_subsidy", "Subsidi ongkir"],
   ["promo", "Promo"], ["packing", "Kemasan"], ["expected_loss", "Risiko gagal"],
 ];
+
+const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", hour: "2-digit", minute: "2-digit" });
+const relative = new Intl.RelativeTimeFormat("id-ID", { numeric: "auto" });
+
+/** Jam saja untuk hari ini, dengan nama hari untuk hari lain. */
+export const when = (ms: number) => (new Date(ms).toDateString() === new Date().toDateString() ? clock : day).format(ms);
+
+export function ago(ms: number) {
+  const min = Math.round((Date.now() - ms) / 60_000);
+  if (min < 1) return "baru saja";
+  if (min < 60) return relative.format(-min, "minute");
+  return min < 1440 ? relative.format(-Math.round(min / 60), "hour") : relative.format(-Math.round(min / 1440), "day");
+}
 
 export function parse<T>(text: string, fallback: T): T {
   try {
@@ -44,16 +52,20 @@ const tools: Record<string, string> = {
   get_stock_position: "Membaca stok dan pesaing",
   submit_findings: "Menyerahkan hasil analisis",
   submit_verdict: "Menilai jawaban",
-  demands_received: "Empat permintaan masuk",
   demand_received: "Permintaan masuk",
   offer_accepted: "Buyer menerima tawaran",
   approval_decided: "Owner memutuskan",
   payment_received: "Pembayaran diterima",
   order_confirmed: "Pesanan masuk dari kanal",
+  product_saved: "Produk dan batas disimpan",
+  chat_taken_over: "Chat diambil alih",
+  chat_released: "Chat dikembalikan ke agen",
+  owner_replied: "Owner membalas",
+  deal_closed: "Owner mengunci kesepakatan",
 };
 
 const actors: Record<string, string> = {
-  agent: "Mesin alokasi", model: "Agen sales", analis_harga: "Analis harga", analis_stok: "Analis stok",
+  agent: "Mesin hitung", model: "Agen sales", analis_harga: "Analis harga", analis_stok: "Analis stok",
   pemeriksa: "Pemeriksa", buyer: "Buyer", owner: "Owner", payment: "Pembayaran", channel: "Kanal",
 };
 

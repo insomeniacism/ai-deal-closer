@@ -70,19 +70,25 @@ func (l *Ledger) AddDemand(ctx context.Context, d domain.Demand) (id int64, err 
 		return 0, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx,
-			`INSERT INTO demands (store_id, sku_id, channel, buyer, qty, price, payment, conversation_id, created_at)
-			VALUES (?,?,?,?,?,?,?,nullif(?, 0),?)`,
-			l.store, d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, d.ConversationID, l.now().UnixMilli())
-		if err != nil {
-			return err
-		}
-		if id, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		return l.saveCosts(ctx, tx, id, d.Costs)
+		id, err = l.addDemand(ctx, tx, d)
+		return err
 	})
 	return id, err
+}
+
+func (l *Ledger) addDemand(ctx context.Context, tx *sql.Tx, d domain.Demand) (int64, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO demands (store_id, sku_id, channel, buyer, qty, price, payment, conversation_id, created_at)
+		VALUES (?,?,?,?,?,?,?,nullif(?, 0),?)`,
+		l.store, d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, d.ConversationID, l.now().UnixMilli())
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, l.saveCosts(ctx, tx, id, d.Costs)
 }
 
 // ChangeTerms mengubah syarat deal (mis. COD ke transfer). Janji yang masih
@@ -193,9 +199,11 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domai
 	e := domain.Evaluate(d, s.COGS, s.Mandate)
 	if !e.WithinMandate() {
 		// Approval hanya berlaku untuk syarat yang disetujui atau yang lebih baik.
+		// Bila owner memberi syarat lain, syarat itulah yang berlaku.
 		var ok bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE demand_id = ? AND store_id = ?
-			AND status = 'approved' AND qty = ? AND payment = ? AND price <= ? AND contribution <= ?)`,
+			AND status = 'approved' AND qty = ? AND coalesce(counter ->> 'payment', payment) = ?
+			AND coalesce(counter ->> 'price', price) <= ? AND coalesce(counter ->> 'contribution', contribution) <= ?)`,
 			d.ID, l.store, d.Qty, d.Payment, d.Price, e.Contribution).Scan(&ok); err != nil {
 			return Promise{}, err
 		}
@@ -324,24 +332,42 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 	}
 	promoted := []Promise{}
 	for _, id := range skuIDs {
-		s, err := catalog.Load(ctx, tx, l.store, id)
+		ps, err := l.promote(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status = 'waitlisted'`, id)
+		promoted = append(promoted, ps...)
+	}
+	return promoted, nil
+}
+
+// Promote memberikan stok bebas ke daftar tunggu, mis. setelah owner menambah stok.
+func (l *Ledger) Promote(ctx context.Context, skuID int64) (promoted []Promise, err error) {
+	err = l.tx(ctx, func(tx *sql.Tx) error {
+		promoted, err = l.promote(ctx, tx, skuID)
+		return err
+	})
+	return promoted, err
+}
+
+func (l *Ledger) promote(ctx context.Context, tx *sql.Tx, skuID int64) (promoted []Promise, err error) {
+	s, err := catalog.Load(ctx, tx, l.store, skuID)
+	if err != nil {
+		return nil, err
+	}
+	ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range domain.Rank(ds, s.COGS) {
+		p, err := l.reserve(ctx, tx, s, d)
+		if errors.Is(err, domain.ErrInsufficientStock) || errors.Is(err, domain.ErrOutsideMandate) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range domain.Rank(ds, s.COGS) {
-			p, err := l.reserve(ctx, tx, s, d)
-			if errors.Is(err, domain.ErrInsufficientStock) || errors.Is(err, domain.ErrOutsideMandate) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			promoted = append(promoted, p)
-		}
+		promoted = append(promoted, p)
 	}
 	return promoted, nil
 }

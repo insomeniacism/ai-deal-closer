@@ -42,7 +42,7 @@ func (s *Store) ToolSucceeded(ctx context.Context, convID int64, tool string) (o
 // StartApprovalTask memulai atau mengulang tugas analis yang terputus. ok
 // bernilai false bila tugasnya sudah selesai.
 func (s *Store) StartApprovalTask(ctx context.Context, role string, approvalID int64) (id int64, ok bool, err error) {
-	t := now()
+	t := s.now()
 	err = database.One(ctx, s.db, []any{&id}, `INSERT INTO agent_tasks (store_id, role, approval_id, created_at, updated_at) VALUES (?,?,?,?,?)
 		ON CONFLICT (approval_id, role) WHERE approval_id IS NOT NULL DO UPDATE SET updated_at = excluded.updated_at
 		WHERE status = 'running' RETURNING id`, s.id, role, approvalID, t, t)
@@ -53,7 +53,7 @@ func (s *Store) StartApprovalTask(ctx context.Context, role string, approvalID i
 }
 
 func (s *Store) StartRunTask(ctx context.Context, role string, runID int64) (int64, error) {
-	t := now()
+	t := s.now()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO agent_tasks (store_id, role, run_id, created_at, updated_at) VALUES (?,?,?,?,?)`, s.id, role, runID, t, t)
 	if err != nil {
 		return 0, err
@@ -63,7 +63,7 @@ func (s *Store) StartRunTask(ctx context.Context, role string, runID int64) (int
 
 func (s *Store) FinishTask(ctx context.Context, id int64, status, model, result, msg string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE agent_tasks SET status = ?, model = ?, result = ?, error = ?, updated_at = ? WHERE id = ? AND store_id = ?`,
-		status, model, result, msg, now(), id, s.id)
+		status, model, result, msg, s.now(), id, s.id)
 	return err
 }
 

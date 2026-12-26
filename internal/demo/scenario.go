@@ -1,5 +1,7 @@
-// Package demo berisi skenario emas PRD bagian 4. Semua biaya adalah asumsi
-// ilustratif, bukan tarif resmi kanal mana pun.
+// Package demo berisi semua yang tiruan: kanal, pembayaran, biaya, data contoh
+// untuk toko pengunjung (sample.go), dan skenario stok rebutan dari PRD bagian 4
+// yang dipakai tes dan eval. Semua biaya adalah asumsi ilustratif, bukan tarif
+// resmi kanal mana pun.
 package demo
 
 import (
@@ -66,14 +68,16 @@ func Demands(skuID int64) []domain.Demand {
 	return ds
 }
 
-// Compare membandingkan strategi harga tertinggi dengan mesin alokasi pada
-// skenario awal.
-func Compare() *reports.Comparison {
-	var c reports.Comparison
-	ds := Demands(0)
-	c.Naive.Revenue, c.Naive.Contribution = domain.Totals(domain.RankByPrice(ds), COGS, Stock)
-	c.Engine.Revenue, c.Engine.Contribution = domain.Totals(domain.Rank(ds, COGS), COGS, Stock)
-	return &c
+// Costs adalah daftar biaya semua cara jual yang didukung, untuk dilihat owner.
+func Costs() (out []reports.ChannelCost) {
+	for _, ch := range Channels {
+		for _, pay := range []domain.PaymentMethod{domain.PaymentTransfer, domain.PaymentCOD, domain.PaymentChannel} {
+			if c, ok := QuoteCosts(ch, pay); ok {
+				out = append(out, reports.ChannelCost{Channel: ch, Payment: pay, Costs: c})
+			}
+		}
+	}
+	return out
 }
 
 // Reset mengosongkan data satu toko, lalu mengisi SKU dan pemetaan kanal demo.
@@ -104,12 +108,17 @@ func Wipe(ctx context.Context, tx *sql.Tx, store domain.StoreID) error {
 
 // SeedSKU membuat SKU demo beserta mandat dan pemetaan kanalnya.
 func SeedSKU(ctx context.Context, q database.Querier, store domain.StoreID) (int64, error) {
-	const code = "SPT-HTM-42"
-	var ms []catalog.Mapping
+	return catalog.Add(ctx, q, store, code, catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate}, Mappings(code))
+}
+
+const code = "SPT-HTM-42"
+
+// Mappings memasangkan satu kode produk ke semua kanal simulator.
+func Mappings(code string) (ms []catalog.Mapping) {
 	for _, ch := range Channels {
 		ms = append(ms, catalog.Mapping{Channel: ch, ExternalSKU: ch + "-" + code})
 	}
-	return catalog.Add(ctx, q, store, code, catalog.SKU{Name: "Sepatu Hitam Ukuran 42", Physical: Stock, COGS: COGS, Mandate: Mandate}, ms)
+	return ms
 }
 
 // Simulators membuat kanal tiruan di memori. Hanya kanal langsung yang boleh

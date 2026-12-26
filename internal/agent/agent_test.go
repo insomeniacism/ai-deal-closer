@@ -42,7 +42,7 @@ func TestToolTidakBisaMelewatiMandatDanKanalPulih(t *testing.T) {
 		chs = append(chs, sims[n])
 	}
 	var last agent.Trace
-	e := agent.New(agent.Config{Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store), Notify: func(t agent.Trace) { last = t }}, chs...)
+	e := agent.New(agent.Config{Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store, nil), Notify: func(t agent.Trace) { last = t }}, chs...)
 
 	// Seperti LLM nakal: langsung memanggil reserve_stock untuk COD 61rb.
 	id, err := l.AddDemand(ctx, demo.Demands(sku)[3])

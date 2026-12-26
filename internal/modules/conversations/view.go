@@ -14,6 +14,8 @@ type ConversationView struct {
 	Buyer     string `json:"buyer"`
 	Plan      string `json:"plan"` // JSON [{stage,title,status}]
 	CreatedAt int64  `json:"created_at"`
+	// OwnerHandles: owner membalas sendiri, agen diam.
+	OwnerHandles bool `json:"owner_handles"`
 }
 
 type MessageView struct {
@@ -74,8 +76,8 @@ type Activity struct {
 
 func LoadActivity(ctx context.Context, q database.Querier, store domain.StoreID) (v Activity, err error) {
 	if v.Conversations, err = database.List(ctx, q, func(c *ConversationView) []any {
-		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Plan, &c.CreatedAt}
-	}, `SELECT id, sku_id, channel, buyer, plan, created_at FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
+		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Plan, &c.CreatedAt, &c.OwnerHandles}
+	}, `SELECT id, sku_id, channel, buyer, plan, created_at, owner_handles FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Messages, err = database.List(ctx, q, func(m *MessageView) []any {
@@ -95,6 +97,6 @@ func LoadActivity(ctx context.Context, q database.Querier, store domain.StoreID)
 	}
 	v.Traces, err = database.List(ctx, q, func(t *TraceView) []any {
 		return []any{&t.ID, &t.RunID, &t.Actor, &t.Tool, &t.Args, &t.Result, &t.Error, &t.DurationUS, &t.CreatedAt}
-	}, `SELECT id, run_id, actor, tool, args, result, error, duration_us, created_at FROM audit_traces WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store)
+	}, `SELECT id, run_id, actor, tool, args, result, error, duration_us, created_at FROM audit_traces WHERE store_id = ? ORDER BY id DESC LIMIT 400`, store)
 	return v, err
 }

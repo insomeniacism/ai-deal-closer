@@ -28,7 +28,8 @@ type Config struct {
 	// Quote menghitung biaya per unit; false bila kombinasinya tidak didukung.
 	Quote  func(channel string, pay domain.PaymentMethod) (domain.Costs, bool)
 	Model  llm.Model
-	Notify func(Trace) // dipanggil untuk setiap jejak audit
+	Notify func(Trace)      // dipanggil untuk setiap jejak audit
+	Now    func() time.Time // boleh nil
 }
 
 type Engine struct {
@@ -47,6 +48,9 @@ type Trace = conversations.Trace
 type tool func(context.Context, json.RawMessage) (any, error)
 
 func New(cfg Config, chs ...channels.Adapter) *Engine {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	e := &Engine{channels: map[string]channels.Adapter{}, cfg: cfg, model: cfg.Model}
 	for _, c := range chs {
 		e.channels[c.Name()] = c
@@ -95,7 +99,7 @@ func (e *Engine) record(ctx context.Context, actor, name string, args, res any, 
 	if err != nil {
 		return err
 	}
-	t := Trace{Actor: actor, Tool: name, Args: a, Result: r, DurationUS: took.Microseconds(), CreatedAt: time.Now().UnixMilli()}
+	t := Trace{Actor: actor, Tool: name, Args: a, Result: r, DurationUS: took.Microseconds(), CreatedAt: e.cfg.Now().UnixMilli()}
 	t.RunID, _ = ctx.Value(runKey{}).(int64)
 	if callErr != nil {
 		t.Error = callErr.Error()

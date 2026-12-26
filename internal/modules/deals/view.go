@@ -47,6 +47,7 @@ type ApprovalView struct {
 	Reason       string               `json:"reason"`
 	Status       string               `json:"status"`
 	Note         string               `json:"note"`
+	Counter      *string              `json:"counter"` // JSON domain.Offer bila owner memberi syarat lain
 	CreatedAt    int64                `json:"created_at"`
 	DecidedAt    *int64               `json:"decided_at"`
 }
@@ -108,8 +109,8 @@ func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v
 		return v, err
 	}
 	if v.Approvals, err = database.List(ctx, q, func(a *ApprovalView) []any {
-		return []any{&a.ID, &a.DemandID, &a.Qty, &a.Price, &a.Payment, &a.Contribution, &a.Reason, &a.Status, &a.Note, &a.CreatedAt, &a.DecidedAt}
-	}, `SELECT id, demand_id, qty, price, payment, contribution, reason, status, note, created_at, decided_at FROM approvals WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
+		return []any{&a.ID, &a.DemandID, &a.Qty, &a.Price, &a.Payment, &a.Contribution, &a.Reason, &a.Status, &a.Note, &a.Counter, &a.CreatedAt, &a.DecidedAt}
+	}, `SELECT id, demand_id, qty, price, payment, contribution, reason, status, note, counter, created_at, decided_at FROM approvals WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Orders, err = database.List(ctx, q, func(o *OrderView) []any {

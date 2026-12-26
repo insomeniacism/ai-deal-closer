@@ -74,7 +74,7 @@ func NewDemoStore(ctx context.Context, db *sql.DB, model llm.Model) (*agent.Engi
 		return nil, 0, err
 	}
 	sku, err := demo.Reset(ctx, db, store)
-	return newEngine(db, store, deals.New(db, store, nil), config.Demo, model, func(agent.Trace) {}), sku, err
+	return newEngine(db, store, deals.New(db, store, nil), config.Demo, model, nil, func(agent.Trace) {}), sku, err
 }
 
 func deleteStore(ctx context.Context, db *sql.DB, id domain.StoreID) error {

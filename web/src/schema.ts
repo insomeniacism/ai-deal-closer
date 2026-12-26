@@ -183,8 +183,144 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Setujui atau tolak syarat di luar mandat */
+        /** Setujui, tolak, atau tawarkan syarat lain */
         post: operations["decideApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buat produk pertama toko atau perbarui produk dan batas agennya */
+        post: operations["saveProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ganti nama toko */
+        post: operations["renameStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ganti password dan akhiri sesi lain */
+        post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simpan batas agen bawaan untuk produk baru */
+        post: operations["saveLimits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner membalas sendiri; agen berhenti dan approval yang menunggu ditutup */
+        post: operations["takeOverChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kembalikan chat ke agen */
+        post: operations["releaseChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Balasan owner di chat yang ia pegang */
+        post: operations["replyAsOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/deal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kunci syarat yang disepakati owner di chat, lalu kirim tautan bayar */
+        post: operations["closeDeal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -268,25 +404,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Kosongkan data dan isi ulang produk demo */
+        /** Kembalikan toko pengunjung ke data contoh */
         post: operations["resetDemo"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/demo/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reset lalu jalankan empat permintaan demo */
-        post: operations["runDemo"];
         delete?: never;
         options?: never;
         head?: never;
@@ -359,6 +478,8 @@ export interface components {
             /** @description Kosong untuk pengunjung demo */
             email: string;
             guest: boolean;
+            /** @description Kanal dan pembayarannya tiruan */
+            simulated: boolean;
         };
         Login: {
             email: string;
@@ -381,6 +502,7 @@ export interface components {
             min_contribution: components["schemas"]["Rupiah"];
             /** Format: int64 */
             reservation_ttl_ms: number;
+            cod_needs_approval: boolean;
             available: number;
         };
         Channel: {
@@ -444,6 +566,8 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "approved" | "rejected" | "superseded";
             note: string;
+            /** @description JSON tawaran bila owner memberi syarat lain: price, payment, costs, contribution, final */
+            counter: string | null;
             created_at: components["schemas"]["Millis"];
             /** Format: int64 */
             decided_at: number | null;
@@ -485,6 +609,8 @@ export interface components {
             /** @description JSON [{stage,title,status}] */
             plan: string;
             created_at: components["schemas"]["Millis"];
+            /** @description Owner membalas sendiri, agen diam */
+            owner_handles: boolean;
         };
         Message: {
             /** Format: int64 */
@@ -492,7 +618,7 @@ export interface components {
             /** Format: int64 */
             conversation_id: number;
             /** @enum {string} */
-            sender: "buyer" | "agent" | "system";
+            sender: "buyer" | "agent" | "owner" | "system";
             text: string;
             /** Format: int64 */
             order_id: number | null;
@@ -547,20 +673,22 @@ export interface components {
             duration_us: number;
             created_at: components["schemas"]["Millis"];
         };
-        Totals: {
-            revenue: components["schemas"]["Rupiah"];
-            contribution: components["schemas"]["Rupiah"];
-        };
         Restock: {
             qty: number;
             buyers: number;
             contribution: components["schemas"]["Rupiah"];
         };
-        /** @description null di production */
-        Comparison: {
-            naive: components["schemas"]["Totals"];
-            engine: components["schemas"]["Totals"];
-        } | null;
+        /** @description Biaya per unit yang dipakai agen untuk satu cara jual */
+        ChannelCost: {
+            channel: string;
+            payment: components["schemas"]["Payment"];
+            channel_fee: components["schemas"]["Rupiah"];
+            payment_fee: components["schemas"]["Rupiah"];
+            shipping_subsidy: components["schemas"]["Rupiah"];
+            promo: components["schemas"]["Rupiah"];
+            packing: components["schemas"]["Rupiah"];
+            expected_loss: components["schemas"]["Rupiah"];
+        };
         State: {
             skus: components["schemas"]["Sku"][];
             channels: components["schemas"]["Channel"][];
@@ -575,7 +703,8 @@ export interface components {
             runs: components["schemas"]["Run"][];
             traces: components["schemas"]["Trace"][];
             restock: components["schemas"]["Restock"];
-            comparison: components["schemas"]["Comparison"];
+            costs: components["schemas"]["ChannelCost"][];
+            defaults: components["schemas"]["Defaults"];
         };
         NewDemand: {
             channel: string;
@@ -588,6 +717,46 @@ export interface components {
         ApprovalDecision: {
             approve: boolean;
             note?: string;
+            /** @description Syarat pengganti dari owner, hanya bersama approve false */
+            counter?: {
+                price: components["schemas"]["Rupiah"];
+                payment: components["schemas"]["Payment"];
+            };
+        };
+        ProductInput: {
+            code: string;
+            name: string;
+            physical_stock: number;
+            safety_stock: number;
+            cogs: components["schemas"]["Rupiah"];
+            list_price: components["schemas"]["Rupiah"];
+            min_price: components["schemas"]["Rupiah"];
+            min_contribution: components["schemas"]["Rupiah"];
+            hold_minutes: number;
+            cod_needs_approval: boolean;
+        };
+        StoreProfile: {
+            name: string;
+        };
+        PasswordChange: {
+            current: string;
+            next: string;
+        };
+        /** @description Batas agen bawaan, dipakai saat menambah produk */
+        Defaults: {
+            /** @description Persen dari harga normal */
+            max_discount: number;
+            min_contribution: components["schemas"]["Rupiah"];
+            hold_minutes: number;
+            cod_needs_approval: boolean;
+        };
+        OwnerReply: {
+            text: string;
+        };
+        OwnerDeal: {
+            qty: number;
+            price: components["schemas"]["Rupiah"];
+            payment: components["schemas"]["Payment"];
         };
         PaymentNotice: {
             token: string;
@@ -866,6 +1035,187 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
+    saveProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    renameStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreProfile"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Session"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    saveLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Defaults"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    takeOverChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    releaseChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    replyAsOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerReply"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    closeDeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerDeal"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     paymentWebhook: {
         parameters: {
             query?: never;
@@ -966,22 +1316,7 @@ export interface operations {
             200: components["responses"]["State"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            500: components["responses"]["Error"];
-        };
-    };
-    runDemo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: components["responses"]["State"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };

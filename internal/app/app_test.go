@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/agent"
+	"ai-deal-closer/internal/demo"
+	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/platform/config"
 	"ai-deal-closer/internal/platform/database"
 )
@@ -34,6 +37,9 @@ type row struct {
 	PhysicalStock int    `json:"physical_stock"`
 	Available     int    `json:"available"`
 	Synced        *int   `json:"synced_stock"`
+	Sender        string `json:"sender"`
+	OwnerHandles  bool   `json:"owner_handles"`
+	Price         int64  `json:"price"`
 }
 
 type snapshot struct {
@@ -41,7 +47,6 @@ type snapshot struct {
 	Conversations, Messages, Runs, Tasks                         []row
 	StoreID                                                      int64 `json:"store_id"`
 	Restock                                                      struct{ Qty int }
-	Comparison                                                   struct{ Naive, Engine struct{ Contribution int64 } }
 }
 
 type client struct {
@@ -81,6 +86,52 @@ func (c *client) visitor() {
 	c.http = &http.Client{Jar: jar}
 	c.post("/api/demo/session", "", 200)
 	c.store = c.get("/api/session").StoreID
+	c.clean()
+}
+
+// clean mengganti data contoh dengan toko berisi dua unit dan tanpa deal.
+func (c *client) clean() {
+	c.t.Helper()
+	s, err := c.srv.tenant(c.t.Context(), domain.StoreID(c.store))
+	if err == nil {
+		err = s.engine.Exclusive(func() error {
+			_, err := demo.Reset(c.t.Context(), c.srv.db, s.store)
+			return err
+		})
+	}
+	if err == nil {
+		err = s.tick(c.t.Context())
+	}
+	if err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// rush menjalankan skenario stok rebutan PRD bagian 4 dari toko bersih: empat
+// permintaan datang bersamaan untuk dua unit.
+func (c *client) rush() snapshot {
+	c.t.Helper()
+	c.clean()
+	ctx := c.t.Context()
+	s, err := c.srv.tenant(ctx, domain.StoreID(c.store))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	sku, err := s.catalog.Default(ctx)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err := s.engine.Do(ctx, sku, "buyer", "demands_received", nil, func(ctx context.Context) (any, error) {
+		for _, d := range demo.Demands(sku) {
+			if _, err := s.ledger.AddDemand(ctx, d); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}); err != nil {
+		c.t.Fatal(err)
+	}
+	return c.state()
 }
 
 func (c *client) post(path, body string, want int, headers ...string) (s snapshot) {
@@ -164,15 +215,12 @@ func orderOf(s snapshot, buyer string) row {
 
 const wa, shopify, shopee, cod = "Buyer lama", "Buyer Shopify", "Buyer Shopee", "Buyer baru (COD)"
 
-func TestAlurDemoLengkap(t *testing.T) {
+func TestStokRebutan(t *testing.T) {
 	c := start(t)
 	c.check(c.state(), 2, 2, nil)
 
-	s := c.post("/api/demo/run", "", 200)
+	s := c.rush()
 	c.check(s, 2, 0, map[string]string{wa: "reserved", shopify: "reserved", shopee: "waitlisted", cod: "needs_approval"})
-	if s.Comparison.Naive.Contribution != 135_000 || s.Comparison.Engine.Contribution != 180_000 {
-		t.Errorf("perbandingan: %+v", s.Comparison)
-	}
 	if len(s.Approvals) != 1 || len(s.Orders) != 2 || s.Restock.Qty != 1 {
 		t.Fatalf("approval %d, order %d, restock %d", len(s.Approvals), len(s.Orders), s.Restock.Qty)
 	}
@@ -196,13 +244,13 @@ func TestAlurDemoLengkap(t *testing.T) {
 	s = c.state()
 	c.check(s, 0, 0, map[string]string{wa: "fulfilled", shopify: "fulfilled", shopee: "waitlisted", cod: "waitlisted"})
 
-	// Demo bisa diulang.
-	c.check(c.post("/api/demo/run", "", 200), 2, 0, map[string]string{wa: "reserved"})
+	// Skenario bisa diulang.
+	c.check(c.rush(), 2, 0, map[string]string{wa: "reserved"})
 }
 
 func TestKedaluwarsaMemberiTautanKeWaitlist(t *testing.T) {
 	c := start(t)
-	s := c.post("/api/demo/run", "", 200)
+	s := c.rush()
 	late := orderOf(s, wa)
 	c.post("/pay/"+orderOf(s, shopify).Token, "", 409) // Shopify dibayar di checkout-nya sendiri
 	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", orderOf(s, shopify).ID), "", 200)
@@ -253,7 +301,7 @@ func TestSSEMengirimJejak(t *testing.T) {
 	lines := bufio.NewScanner(res.Body)
 	lines.Buffer(nil, 1<<20)
 	lines.Scan() // ": terhubung", jadi langganan sudah aktif
-	c.post("/api/demo/run", "", 200)
+	c.rush()
 	for lines.Scan() {
 		if strings.Contains(lines.Text(), `"tool":"create_payment_link"`) {
 			return
@@ -270,7 +318,7 @@ func sign(body string) string {
 
 func TestPesananFinalMarketplace(t *testing.T) {
 	c := start(t)
-	c.post("/api/demo/run", "", 200)
+	c.rush()
 	body := fmt.Sprintf(`{"store_id":%d,"channel":"tokopedia","order_id":"T-1","external_sku":"tokopedia-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
 	c.post("/api/webhooks/orders", body, 401)
 	c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
@@ -278,7 +326,7 @@ func TestPesananFinalMarketplace(t *testing.T) {
 	// Kedua unit sudah dijanjikan: tidak ada janji yang digeser diam-diam.
 	c.check(s, 2, 0, map[string]string{wa: "reserved", shopify: "reserved", "Tono": "conflict"})
 
-	c.post("/api/demo/reset", "", 200)
+	c.clean()
 	c.post("/api/webhooks/orders", body, 200, "X-Signature", sign(body))
 	s = c.state()
 	c.check(s, 1, 1, map[string]string{"Tono": "fulfilled"})

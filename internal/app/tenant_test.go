@@ -16,14 +16,14 @@ const loginBody = `{"email":"owner@contoh.test","password":"kata-sandi-panjang"}
 
 func addOwner(t *testing.T, a *App) {
 	t.Helper()
-	if err := a.identity.CreateOwner(t.Context(), "owner@contoh.test", "kata-sandi-panjang", "Toko Uji"); err != nil {
+	if _, err := a.identity.CreateOwner(t.Context(), "owner@contoh.test", "kata-sandi-panjang", "Toko Uji"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestTokoLainTidakTerlihatDanTidakBisaDiubah(t *testing.T) {
 	c := start(t)
-	c.post("/api/demo/run", "", 200)
+	c.rush()
 	a := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Rahasia A","text":"halo"}`, 200)
 	storeA, owner := c.store, c.http
 
@@ -56,6 +56,10 @@ func TestTokoLainTidakTerlihatDanTidakBisaDiubah(t *testing.T) {
 		{"/api/demands/%v/accept-offer", "", demandID(a, cod), 999999},
 		{"/api/approvals/%v", `{"approve":true}`, a.Approvals[0].ID, 999999},
 		{"/api/conversations/%v/messages", `{"text":"halo"}`, a.Conversations[0].ID, 999999},
+		{"/api/conversations/%v/takeover", "", a.Conversations[0].ID, 999999},
+		{"/api/conversations/%v/release", "", a.Conversations[0].ID, 999999},
+		{"/api/conversations/%v/replies", `{"text":"halo"}`, a.Conversations[0].ID, 999999},
+		{"/api/conversations/%v/deal", `{"qty":1,"price":500000,"payment":"transfer"}`, a.Conversations[0].ID, 999999},
 		{"/api/simulator/orders/%v/pay", "", orderOf(a, shopify).ID, 999999},
 		{"/pay/%v", "", orderOf(a, wa).Token, "TIDAKADA"},
 	} {
@@ -64,7 +68,7 @@ func TestTokoLainTidakTerlihatDanTidakBisaDiubah(t *testing.T) {
 			t.Errorf("%s dari toko lain: %s, ID yang tidak ada: %s", r.path, got, want)
 		}
 	}
-	c.post("/api/demo/run", "", 200) // reset toko B tidak menyentuh toko A
+	c.rush() // reset toko B tidak menyentuh toko A
 
 	c.http = owner
 	after := c.state()
@@ -76,7 +80,7 @@ func TestTokoLainTidakTerlihatDanTidakBisaDiubah(t *testing.T) {
 
 func TestDatabaseMenolakRelasiLintasToko(t *testing.T) {
 	c := start(t)
-	s := c.post("/api/demo/run", "", 200)
+	s := c.rush()
 	c.visitor()
 	_, err := c.srv.db.Exec(`INSERT INTO offers (store_id, demand_id, terms, created_at) VALUES (?, ?, '{}', 0)`, c.store, s.Demands[0].ID)
 	if err == nil {
@@ -153,7 +157,7 @@ func TestSesi(t *testing.T) {
 func TestTokoPengunjungDihapusSetelahSesiHabis(t *testing.T) {
 	c := start(t)
 	addOwner(t, c.srv)
-	c.post("/api/demo/run", "", 200)
+	c.rush()
 	c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"430rb?"}`, 200)
 	if err := c.srv.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
@@ -180,7 +184,7 @@ func TestTokoPengunjungDihapusSetelahSesiHabis(t *testing.T) {
 func TestPemilikDivalidasi(t *testing.T) {
 	a := start(t).srv
 	for _, in := range [][3]string{{"bukan email", "kata-sandi-panjang", "Toko"}, {"a@b.c", "pendek", "Toko"}, {"a@b.c", "kata-sandi-panjang", " "}} {
-		if a.identity.CreateOwner(t.Context(), in[0], in[1], in[2]) == nil {
+		if _, err := a.identity.CreateOwner(t.Context(), in[0], in[1], in[2]); err == nil {
 			t.Errorf("%v diterima", in)
 		}
 	}

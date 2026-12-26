@@ -119,19 +119,29 @@ func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
 	}
 }
 
+const limitsBody = `{"max_discount":15,"min_contribution":25000,"hold_minutes":60,"cod_needs_approval":false}`
+
+const productBody = `{"code":"KMJ-01","name":"Kemeja Flanel","physical_stock":3,"safety_stock":0,"cogs":120000,"list_price":200000,
+	"min_price":170000,"min_contribution":20000,"hold_minutes":60,"cod_needs_approval":true}`
+
 // Setiap rute JSON harus pernah menjawab 200 sesuai skema.
 func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c := start(t)
 	c.get("/health")
+	c.post("/api/demo/reset", "", 200)
 	addOwner(t, c.srv)
 	c.post("/api/login", loginBody, 200)
 	c.store = c.get("/api/session").StoreID
-	c.post("/api/demo/reset", "", 200)
-	s := c.post("/api/demo/run", "", 200)
+	c.post("/api/demo/reset", "", 409) // toko owner tidak boleh tertimpa data contoh
+	c.post("/api/settings/store", `{"name":"Toko Baru"}`, 200)
+	c.post("/api/settings/password", `{"current":"kata-sandi-panjang","next":"kata-sandi-lain-lagi"}`, 200)
+	c.post("/api/settings/limits", limitsBody, 200)
+	c.post("/api/product", productBody, 200)
+	s := c.rush()
 	c.post(fmt.Sprintf("/api/demands/%d/accept-offer", demandID(s, cod)), "", 200)
 	c.post("/pay/"+orderOf(s, wa).Token, "", 200)
 	c.post(fmt.Sprintf("/api/simulator/orders/%d/pay", orderOf(s, shopify).ID), "", 200)
-	c.post("/api/demo/reset", "", 200)
+	c.clean()
 	order := fmt.Sprintf(`{"store_id":%d,"channel":"shopee","order_id":"S-1","external_sku":"shopee-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
 	c.post("/api/webhooks/orders", order, 200, "X-Signature", sign(order))
 	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Ani","qty":1,"price":510000,"payment":"cod"}`, 200)
@@ -143,7 +153,13 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	paid := fmt.Sprintf(`{"token":%q,"ref":"TX-9","amount":%d}`, o.Token, o.Amount)
 	c.post("/api/webhooks/payment", paid, 200, "X-Signature", sign(paid))
 	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"halo"}`, 200)
-	c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"500rb transfer"}`, 200)
+	c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"halo lagi"}`, 200)
+	chat := fmt.Sprintf("/api/conversations/%d", s.Conversations[0].ID)
+	c.post("/api/product", strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":9`, 1), 200)
+	c.post(chat+"/takeover", "", 200)
+	c.post(chat+"/replies", `{"text":"Saya bantu langsung ya"}`, 200)
+	c.post(chat+"/deal", `{"qty":1,"price":440000,"payment":"transfer"}`, 200)
+	c.post(chat+"/release", "", 200)
 	c.state()
 	c.post("/api/logout", "", 200)
 
@@ -210,7 +226,7 @@ func TestProductionTanpaDemoDanMenutupRuteOwner(t *testing.T) {
 	req.AddCookie(cookies[0])
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
-	if !strings.Contains(w.Body.String(), `"skus":[]`) || !strings.Contains(w.Body.String(), `"comparison":null`) {
+	if !strings.Contains(w.Body.String(), `"skus":[]`) || !strings.Contains(w.Body.String(), `"costs":[]`) {
 		t.Errorf("toko production: %d %s", w.Code, w.Body)
 	}
 	o.WebhookSecret = nil

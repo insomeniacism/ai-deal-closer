@@ -20,6 +20,7 @@ type SKUView struct {
 	MinPrice         domain.Rupiah `json:"min_price"`
 	MinContribution  domain.Rupiah `json:"min_contribution"`
 	ReservationTTLMS int64         `json:"reservation_ttl_ms"`
+	CODNeedsApproval bool          `json:"cod_needs_approval"`
 	Available        int           `json:"available"`
 }
 
@@ -32,8 +33,8 @@ type ChannelView struct {
 
 func SKUViews(ctx context.Context, q database.Querier, store domain.StoreID) ([]SKUView, error) {
 	return database.List(ctx, q, func(v *SKUView) []any {
-		return []any{&v.ID, &v.Code, &v.Name, &v.PhysicalStock, &v.SafetyStock, &v.COGS, &v.ListPrice, &v.MinPrice, &v.MinContribution, &v.ReservationTTLMS}
-	}, `SELECT s.id, s.code, s.name, s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms
+		return []any{&v.ID, &v.Code, &v.Name, &v.PhysicalStock, &v.SafetyStock, &v.COGS, &v.ListPrice, &v.MinPrice, &v.MinContribution, &v.ReservationTTLMS, &v.CODNeedsApproval}
+	}, `SELECT s.id, s.code, s.name, s.physical_stock, s.safety_stock, s.cogs, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
 		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.store_id = ? ORDER BY s.id`, store)
 }
 

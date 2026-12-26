@@ -16,6 +16,7 @@ import (
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
 )
 
@@ -93,6 +94,12 @@ type offerCheck struct {
 func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Call, times int) (m llm.Message, approvalID int64, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// Owner bisa mengambil alih saat model sedang berpikir.
+	if now, err := e.cfg.Chats.Load(ctx, c.ID); err != nil {
+		return m, 0, err
+	} else if now.OwnerHandles {
+		return m, 0, conversations.ErrRunClosed
+	}
 	start := time.Now()
 	var v any
 	var terr error
