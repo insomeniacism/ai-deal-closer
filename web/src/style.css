@@ -14,12 +14,12 @@
   --font-sans: "Inter Variable", system-ui, sans-serif;
   --font-display: "Hedvig Letters Serif", Georgia, serif;
   --font-mono: "Roboto Mono", ui-monospace, monospace;
-  --color-page: #fffefa;
-  --color-panel: #f7f6f0;
-  --color-ink: #262626;
-  --color-soft: #616161;
+  --color-page: #fcfefd;
+  --color-panel: #f3f7f6;
+  --color-ink: #101d30;
+  --color-soft: #546462;
   --color-faint: #7a7a7a;
-  --color-line: #e8e7e2;
+  --color-line: #e3ebe9;
   --color-brand: #021b42;
   --color-navy: #021b42;
   --color-mint: #33e9bb;

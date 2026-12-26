@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { gradient, push, vertex } from "./shader";
 
-// Ganti tiga warna ini untuk mengubah suasana semua gradien.
-const COLORS = [0.1176, 0.451, 0.9922, 0.949, 0.6039, 0.8941, 0.0078, 0.1059, 0.2588];
+// Biru laut, mint, dan navy dari logo. Ganti tiga warna ini untuk mengubah semua gradien.
+const COLORS = [0.0392, 0.4353, 0.5608, 0.1843, 0.851, 0.6902, 0.0078, 0.1059, 0.2588];
 
 function program(gl: WebGL2RenderingContext, fragment: string) {
     const p = gl.createProgram();

@@ -23,6 +23,14 @@ const relative = new Intl.RelativeTimeFormat("id-ID", { numeric: "auto" });
 /** Jam saja untuk hari ini, dengan nama hari untuk hari lain. */
 export const when = (ms: number) => (new Date(ms).toDateString() === new Date().toDateString() ? clock : day).format(ms);
 
+const date = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" });
+
+/** Penanda singkat seperti di daftar chat: jam hari ini, "Kemarin", lalu tanggal. */
+export function stamp(ms: number) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days <= 0 ? clock.format(ms) : days === 1 ? "Kemarin" : date.format(ms);
+}
+
 export function ago(ms: number) {
   const min = Math.round((Date.now() - ms) / 60_000);
   if (min < 1) return "baru saja";

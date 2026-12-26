@@ -1,4 +1,4 @@
-# AI Deal Closer
+# Dealora
 
 Agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan — karya untuk **Tech League 2026 (GDGoC IPB)**.
 

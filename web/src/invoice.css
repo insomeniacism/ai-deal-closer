@@ -2,13 +2,13 @@
 .invoice {
   & { min-height: 100vh; padding: 48px 16px; background: var(--paper); font-size: 16px; line-height: 24px; letter-spacing: -.01em; }
   > p { text-align: center; }
-  article { max-width: 480px; margin-inline: auto; padding: 32px; border: 1px solid #e6e4da; border-radius: 16px; background: var(--bg); }
+  article { max-width: 480px; margin-inline: auto; padding: 32px; border: 1px solid #dde6e4; border-radius: 16px; background: var(--bg); }
   article > p { text-wrap: pretty; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 40px; }
   header b { font-weight: 600; overflow-wrap: anywhere; }
   h1.t-xl { margin-top: 2px; font-size: 44px; line-height: 52px; }
-  .invoice-tag { flex: none; padding: 2px 12px; border-radius: 20px; background: #eceae1; font-size: 14px; font-weight: 600; }
-  .invoice-tag.is-pending { background: #ffe9a8; }
+  .invoice-tag { flex: none; padding: 2px 12px; border-radius: 20px; background: #e6eeec; font-size: 14px; font-weight: 600; }
+  .invoice-tag.is-pending { background: #d5e2f6; }
   .invoice-tag.is-paid { background: #c5f5e6; color: #0b4a39; }
   .invoice-tag.is-refund_due { background: #fbe0dc; color: #8c2318; }
   .invoice-when { margin-top: 8px; }
@@ -17,7 +17,7 @@
   .invoice-pay small { font-size: 14px; line-height: 20px; text-align: center; }
   .invoice-error { margin-top: 12px; color: #c93a32; }
   dl { margin-top: 32px; border-top: 1px solid var(--ink); }
-  dl div { display: flex; justify-content: space-between; gap: 24px; padding: 12px 0; border-bottom: 1px solid #e6e4da; }
+  dl div { display: flex; justify-content: space-between; gap: 24px; padding: 12px 0; border-bottom: 1px solid #dde6e4; }
   dt { min-width: 0; color: var(--muted); }
   dd { flex: none; max-width: 60%; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
   dl div:last-child { border-bottom: 0; padding-bottom: 0; }

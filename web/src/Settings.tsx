@@ -23,8 +23,8 @@ export function Settings({ session, state, act, onSession, onLeave }: {
         <Limits key={JSON.stringify(state.defaults)} state={state} act={act} />
         {state.costs.length > 0 && <Costs key={JSON.stringify(state.costs)} state={state} act={act} />}
         <Section title="Kanal dan pembayaran" text={session.gateway
-          ? "Pembayaran lewat DOKU mode uji, jadi tidak ada uang sungguhan. Shopify, Shopee, serta Tokopedia & TikTok Shop masih simulasi."
-          : "Pembayaran masih simulasi, begitu juga Shopify, Shopee, serta Tokopedia & TikTok Shop."}>
+          ? "Pembayaran lewat DOKU mode uji, jadi tidak ada uang sungguhan. Shopify, Shopee, serta Tokopedia & TikTok Shop segera hadir."
+          : "Pembayaran masih simulasi. Shopify, Shopee, serta Tokopedia & TikTok Shop segera hadir."}>
           <div className="btns">
             <Button tone="light" href="#/kanal">{state.accounts.length ? "Atur kanal" : "Sambungkan Telegram atau WhatsApp"}</Button>
             {session.simulated && <span className="only-small"><Button tone="light" href="#/beli">Tes agen</Button></span>}

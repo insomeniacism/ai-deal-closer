@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 import "./base.css";
 
@@ -11,11 +12,19 @@ export function Button({ tone, href, onClick, disabled, type = "button", icon, c
   return href ? <a className={cls} href={href}>{inner}</a> : <button type={type} className={cls} onClick={onClick} disabled={disabled}>{inner}</button>;
 }
 
-/** Rak dengan satu unit terjanji, sama dengan public/icon.svg. */
+/** Dua tangan saling menggenggam, sama dengan public/icon.svg. */
 export function Mark({ size }: { size: number }) {
-  return <svg width={size} height={size} viewBox="0 0 20 15" aria-hidden="true"><path d="M0 0h20v4H0z" fill="currentColor" /><path d="M0 8h13v7H0z" fill="var(--mark, currentColor)" /></svg>;
+  const id = useId();
+  const line = { fill: "none", strokeWidth: 9, strokeLinecap: "round" } as const;
+  return (
+    <svg width={size} height={size} viewBox="7 6 50 50" aria-hidden="true">
+      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M0 0h64v64H0z" fill="#fff" /><path d="M32 31a9.5 9.5 0 0 1 19 0a19 19 0 0 1-19 19" {...line} stroke="#000" strokeWidth={16} /></mask>
+      <path d="M32 31a9.5 9.5 0 0 1-19 0a19 19 0 0 1 34-11.6" {...line} stroke="currentColor" mask={`url(#${id})`} />
+      <path d="M32 31a9.5 9.5 0 0 1 19 0a19 19 0 0 1-19 19H14" {...line} stroke="var(--mark, currentColor)" />
+    </svg>
+  );
 }
 
 export function Brand() {
-  return <span className="brand"><Mark size={20} />AI Deal Closer</span>;
+  return <span className="brand"><Mark size={24} />Dealora</span>;
 }

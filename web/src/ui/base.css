@@ -5,10 +5,10 @@
 .ui {
   /* ---------- Token ---------- */
   & {
-    --bg: #fffefa;
-    --paper: #f7f6f0;
-    --ink: #262626;
-    --muted: #616161;
+    --bg: #fcfefd;
+    --paper: #f3f7f6;
+    --ink: #101d30;
+    --muted: #546462;
     --faint: #adadad;
     --mint: #33e9bb;
     --navy: #021b42;

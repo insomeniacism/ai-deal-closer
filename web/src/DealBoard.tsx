@@ -1,8 +1,10 @@
+import { photoUrl } from "./Catalog";
 import { countLabel, paidOf, stageName, stages, sumOf, valueOf, type Deal, type Stage } from "./deals";
 import { ago, channelName, rupiah } from "./format";
 import { Head } from "./Shell";
 import { ChannelIcon } from "./ui/Icon";
 import { Button } from "./ui/ui";
+import { useFlip } from "./useFlip";
 
 const empty: Record<Stage, string> = {
   nego: "Tidak ada tawar-menawar yang berjalan.", owner: "Tidak ada yang menunggu Anda.", pay: "Tidak ada tagihan terbuka.",
@@ -26,19 +28,34 @@ export function Deals({ deals, stage }: { deals: Deal[]; stage?: Stage }) {
       </nav>
       {stage ? list.length > 0 && <section className="panel" aria-label={stageName[stage]}><Rows deals={list} plain /></section> : (
         <>
-          <section aria-label="Semua deal menurut tahap" className="panel flow">
-            {stages.map((s) => (
-              <div key={s} className="flow-col">
-                <h2>{stageName[s]}</h2>
-                <p className="flow-sum">{summary(s, by(s))}</p>
-                <ul>{by(s).map((d) => <Card key={d.key} d={d} />)}</ul>
-              </div>
-            ))}
-          </section>
+          <Board by={by} />
           {list.length > 0 && <section aria-labelledby="tidak-jadi" className="panel"><h2 id="tidak-jadi">{stageName.lost}</h2><Rows deals={list} plain /></section>}
         </>
       )}
     </main>
+  );
+}
+
+const LIMIT = 8; // kolom Terbayar terus bertambah, jadi yang lama dibuka dari daftarnya
+
+/** Papan kanban. Tahapnya mengikuti kejadian, jadi kartu pindah sendiri dan tidak diseret. */
+function Board({ by }: { by: (s: Stage) => Deal[] }) {
+  const box = useFlip<HTMLElement>();
+  return (
+    <section ref={box} aria-label="Semua deal menurut tahap" className="kanban">
+      {stages.map((s) => {
+        const all = by(s);
+        const total = sumOf(all, s === "paid" ? paidOf : valueOf);
+        return (
+          <div key={s} className={`lane is-${s}`}>
+            <h2>{stageName[s]}<span>{all.length}</span></h2>
+            {all.length > 0 && <p className="lane-sum">{total ? rupiah(total) : "Belum ada tawaran"}</p>}
+            {all.length ? <ul>{all.slice(0, LIMIT).map((d) => <Card key={d.key} d={d} />)}</ul> : <p className="lane-empty">{empty[s]}</p>}
+            {all.length > LIMIT && <a className="link" href={`#/deal/${s}`}>Lihat semua {all.length}</a>}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -68,14 +85,14 @@ export function Rows({ deals, plain }: { deals: Deal[]; plain?: boolean }) {
 }
 
 function Card({ d }: { d: Deal }) {
+  const photo = d.sku && photoUrl(d.sku);
   return (
-    <li>
+    <li data-flip={d.key}>
       <a href={d.href}>
-        <Who d={d} />
-        <small className="muted">{d.sku?.name ?? "Belum memilih produk"}</small>
-        {d.demand && <p className="card-price">{d.demand.qty > 1 && `${d.demand.qty} × `}{rupiah(d.demand.price)}</p>}
-        <p className="muted">{d.now}</p>
-        <time className="muted">{ago(d.at)}</time>
+        <span className="card-top"><Who d={d} /><time className="muted">{ago(d.at)}</time></span>
+        {d.demand && <span className="card-price">{d.demand.qty > 1 && `${d.demand.qty} × `}{rupiah(d.demand.price)}</span>}
+        <span className="card-sku">{photo && <img src={photo} alt="" loading="lazy" />}{d.sku?.name ?? "Belum memilih produk"}</span>
+        <span className={d.problem ? "card-now is-short" : "card-now"}>{d.now}</span>
       </a>
     </li>
   );

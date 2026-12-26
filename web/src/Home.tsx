@@ -23,10 +23,13 @@ export function Home({ deals, state, session }: { deals: Deal[]; state: State; s
     <main className="page">
       <Head title="Ringkasan" />
       <div className="home">
-        <section aria-label="Perlu keputusan Anda" className="ask">
-          <GradientCanvas seed={4} />
-          {first ? <Ask deal={first} rest={rest} /> : <Quiet talking={nego.length} any={deals.length > 0} selling={selling.length} />}
-        </section>
+        {first ? (
+          <section aria-label="Perlu keputusan Anda" className="ask"><GradientCanvas seed={4} /><Ask deal={first} rest={rest} /></section>
+        ) : deals.length ? (
+          <section aria-label="Perlu keputusan Anda" className="ask is-quiet"><Quiet nego={nego} pay={pay} paid={paid} /></section>
+        ) : (
+          <section aria-label="Agen siap" className="ask"><GradientCanvas seed={4} /><Ready selling={selling.length} live={state.accounts.length > 0} session={session} /></section>
+        )}
 
         <section aria-label="Angka penting" className="panel figures">
           <dl>
@@ -76,15 +79,36 @@ function Ask({ deal, rest }: { deal: Deal; rest: Deal[] }) {
   );
 }
 
-function Quiet({ talking, any, selling }: { talking: number; any: boolean; selling: number }) {
+/** Tidak ada yang perlu diputuskan: tampilkan yang sedang dikerjakan agen. */
+function Quiet({ nego, pay, paid }: { nego: Deal[]; pay: Deal[]; paid: Deal[] }) {
+  const running = [...nego, ...pay];
+  const rows = (running.length ? running : paid).slice(0, 3);
+  const doing = [nego.length && `menawar dengan ${nego.length} buyer`, pay.length && `menunggu ${pay.length} pembayaran`].filter(Boolean).join(" dan ");
   return (
     <div className="ask-body">
-      <h2 className="t-xl">{any ? "Tidak ada yang menunggu Anda" : "Agen siap menerima buyer"}</h2>
+      <h2 className="t-xl">Tidak ada yang menunggu Anda</h2>
       <p className="ask-why">
-        {!any ? `${selling} produk siap ditawar. Tawaran di luar batas akan muncul di sini untuk Anda putuskan.`
-          : talking ? `Agen sedang menangani ${talking} buyer. Anda dipanggil bila ada tawaran di luar batas.`
-          : "Semua tawaran sudah selesai."}
+        {doing ? `Agen sedang ${doing}. Tawaran di luar batas akan muncul di sini untuk Anda putuskan.` : "Semua tawaran sudah selesai. Tawaran baru di luar batas akan muncul di sini."}
       </p>
+      {rows.length > 0 && (
+        <ul aria-label={running.length ? "Sedang ditangani agen" : "Terakhir terbayar"}>
+          {rows.map((d) => <li key={d.key}><a href={d.href}><b>{d.buyer}</b><span>{d.now}</span><time>{ago(d.at)}</time><Icon name="chevronRight" size={16} /></a></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Produk sudah ada, tetapi belum ada buyer. */
+function Ready({ selling, live, session }: { selling: number; live: boolean; session: Session }) {
+  const connect = !live && !session.guest;
+  return (
+    <div className="ask-body">
+      <h2 className="t-xl">Agen siap menerima buyer</h2>
+      <p className="ask-why">
+        {selling} produk siap ditawar. {connect ? "Sambungkan Telegram atau WhatsApp supaya buyer bisa mulai chat." : "Tawaran di luar batas akan muncul di sini untuk Anda putuskan."}
+      </p>
+      {connect ? <Button tone="mint" href="#/kanal">Sambungkan kanal</Button> : session.simulated && <Button tone="mint" href="#/beli">Tes agen</Button>}
     </div>
   );
 }

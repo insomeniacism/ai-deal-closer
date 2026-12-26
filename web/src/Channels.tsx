@@ -23,9 +23,9 @@ export function Channels({ session, state, act }: { session: Session; state: Sta
         <Telegram account={of("telegram")} session={session} act={act} />
         <WhatsApp account={of("whatsapp")} session={session} act={act} />
         <section aria-label="Marketplace">
-          <div><h2>Marketplace</h2><p className="muted">Stoknya tetap disamakan dengan deal di chat, supaya tidak terjual dua kali.</p></div>
+          <div><h2>Marketplace</h2><p className="muted">{session.guest ? "Belum bisa disambungkan. Pesanan marketplace di toko demo ini hanya contoh." : "Belum bisa disambungkan. Nanti stoknya disamakan dengan deal di chat, supaya tidak terjual dua kali."}</p></div>
           <ul className="channel-sims">
-            {["shopify", "shopee", "tokopedia"].map((c) => <li key={c}><ChannelIcon channel={c} size={16} /><b>{channelName(c)}</b><span className="muted">Simulasi</span></li>)}
+            {["shopify", "shopee", "tokopedia"].map((c) => <li key={c}><ChannelIcon channel={c} size={16} /><b>{channelName(c)}</b><span className="muted">Segera hadir</span></li>)}
           </ul>
         </section>
       </div>

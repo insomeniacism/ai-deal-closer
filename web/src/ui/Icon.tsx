@@ -5,6 +5,7 @@ const icons = {
   close: <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>,
   chevronRight: <><path d="m9 18 6-6-6-6" /></>,
   chevronDown: <><path d="m6 9 6 6 6-6" /></>,
+  arrowUp: <><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></>,
   arrowUpRight: <><path d="M7 7h10v10" /><path d="M7 17 17 7" /></>,
   check: <><path d="M20 6 9 17l-5-5" /></>,
   info: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>,

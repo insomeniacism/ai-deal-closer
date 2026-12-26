@@ -39,13 +39,14 @@ export const channels: { text: string; link: { label: string; href: string }; it
   ],
 };
 
-export const steps: { eyebrow: string; title: string; text: string; items: { icon: IconName; title: string; list: Item[] }[] } = {
+export const steps: { eyebrow: string; title: string; text: string; items: { icon: IconName; title: string; image: Shot; list: Item[] }[] } = {
   eyebrow: "Cara kerja",
   title: "Dari tawaran sampai lunas, tiga langkah.",
   text: "Batasnya ditetapkan sekali. Setelah itu agen mengerjakan bagian antara “bisa kurang?” dan pembayaran masuk.",
   items: [
     {
       icon: "mandate", title: "Owner menetapkan mandat",
+      image: shot("langkah-batas", 716, 740, "Isian batas agen: harga terendah Rp450.000 dan sisa bersih minimal Rp70.000"),
       list: [
         { text: "Harga dan sisa bersih minimum", tip: "Sisa bersih adalah harga dikurangi modal, biaya kanal, biaya bayar, ongkir, promo, kemasan, dan risiko gagal." },
         { text: "Lama stok boleh ditahan" },
@@ -54,6 +55,7 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
     },
     {
       icon: "chat", title: "Agen bernegosiasi di chat",
+      image: shot("langkah-chat", 800, 788, "Chat: tawaran Rp430.000 dibalas Rp475.000, lalu buyer setuju"),
       list: [
         { text: "Tawaran dihitung sebelum dijawab" },
         { text: "Tawaran balik di dalam mandat", tip: "Di demo, tawaran Rp430.000 dibalas Rp475.000 dengan pembayaran transfer." },
@@ -62,6 +64,7 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
     },
     {
       icon: "receipt", title: "Stok dikunci, tautan bayar terkirim",
+      image: shot("langkah-invoice", 732, 736, "Halaman invoice buyer sebesar Rp460.000 dengan tombol bayar simulasi"),
       list: [
         { text: "Unit dijanjikan ke satu buyer saja" },
         { text: "Janji lepas bila lewat waktu", tip: "Di toko demo, stok ditahan 2 jam. Setelah itu unitnya kembali bebas dijual." },
@@ -86,10 +89,10 @@ export const features: { eyebrow: string; title: string; text: string; items: { 
   title: "Semua yang dipakai untuk menutup deal.",
   text: "Bukan hanya membalas chat. Setiap jawaban agen punya hitungan, batas, dan catatan di belakangnya.",
   items: [
-    { icon: "coins", title: "Sisa bersih tiap tawaran", text: "Harga tinggi belum tentu untung. Tiap tawaran dihitung sampai sisa untuk toko, lengkap dengan rincian biaya dan risiko COD.", image: shot("cod", 1160, 810, "Hitungan tawaran COD Rp510.000 yang hanya menyisakan Rp61.000 untuk toko") },
-    { icon: "approval", title: "Persetujuan owner", text: "Tawaran di luar mandat berhenti di sini. Owner melihat selisihnya dan pendapat dua analis, lalu menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat.", image: shot("approval", 1160, 578, "Kartu persetujuan owner dengan pendapat analis harga dan analis stok") },
-    { icon: "package", title: "Batas dan stok", text: "Owner mengisi modal, harga terendah, dan sisa minimal. Ruang tawar agen langsung terlihat, dan stok yang bebas dijual sama di semua kanal.", image: shot("rak", 1160, 1336, "Ruang tawar agen, biaya tiap cara jual, dan stok di empat kanal") },
-    { icon: "trace", title: "Jejak kerja agen", text: "Semua langkah tercatat: apa yang dihitung, siapa yang memutuskan, dan berapa lama. Buka satu baris untuk melihat datanya.", image: shot("jejak", 1160, 962, "Daftar langkah agen untuk satu deal, dari terbaru ke terlama") },
+    { icon: "coins", title: "Sisa bersih tiap tawaran", text: "Harga tinggi belum tentu untung. Tiap tawaran dihitung sampai sisa untuk toko, lengkap dengan rincian biaya dan risiko COD.", image: shot("cod", 928, 866, "Hitungan tawaran COD Rp510.000 yang hanya menyisakan Rp61.000 untuk toko") },
+    { icon: "approval", title: "Persetujuan owner", text: "Tawaran di luar mandat berhenti di sini. Owner melihat selisihnya dan pendapat dua analis, lalu menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat.", image: shot("approval", 928, 678, "Kartu persetujuan owner dengan pendapat analis harga dan analis stok") },
+    { icon: "package", title: "Batas dan stok", text: "Owner mengisi modal, harga terendah, dan sisa minimal. Ruang tawar agen langsung terlihat, dan stok yang bebas dijual sama di semua kanal.", image: shot("rak", 1200, 1542, "Ruang tawar agen, biaya tiap cara jual, dan stok di tiap kanal") },
+    { icon: "trace", title: "Jejak kerja agen", text: "Semua langkah tercatat: apa yang dihitung, siapa yang memutuskan, dan berapa lama. Buka satu baris untuk melihat datanya.", image: shot("jejak", 928, 1034, "Daftar langkah agen untuk satu deal, dari terbaru ke terlama") },
   ],
 };
 
@@ -121,9 +124,9 @@ export const roles: { eyebrow: string; title: string; text: string; initial: num
   text: "Tugasnya dipisah, sehingga agen yang bicara dengan buyer tidak bisa mengubah batasnya sendiri.",
   initial: 1,
   items: [
-    { title: "Agen sales", image: shot("chat", 912, 1066, "Chat: tawaran Rp430.000 dibalas Rp475.000, lalu tautan bayar terkirim"), text: "Bicara dengan buyer dan menyusun rencana sampai pembayaran. Ia tidak pernah melihat harga modal atau batas owner, jadi tidak ada yang bisa dibocorkan." },
-    { title: "Mesin hitung", image: shot("deal", 1400, 512, "Riwayat satu deal dari chat pertama sampai pembayaran"), text: "Menghitung sisa bersih, menentukan tawaran balik, dan menahan stok. Hitungannya tetap dan bisa diperiksa: tawaran yang sama selalu memberi hasil yang sama." },
-    { title: "Owner", image: shot("approval", 1160, 578, "Kartu persetujuan owner"), text: "Memutuskan yang di luar mandat. Analis harga dan analis stok menyiapkan ringkasan, tetapi tombol setuju hanya ada di tangan owner." },
+    { title: "Agen sales", image: shot("chat", 1240, 1280, "Chat: tawaran Rp430.000 dibalas Rp475.000, lalu invoice terkirim"), text: "Bicara dengan buyer dan menyusun rencana sampai pembayaran. Ia tidak pernah melihat harga modal atau batas owner, jadi tidak ada yang bisa dibocorkan." },
+    { title: "Mesin hitung", image: shot("deal", 928, 568, "Riwayat satu deal dari chat pertama sampai pembayaran"), text: "Menghitung sisa bersih, menentukan tawaran balik, dan menahan stok. Hitungannya tetap dan bisa diperiksa: tawaran yang sama selalu memberi hasil yang sama." },
+    { title: "Owner", image: shot("approval", 928, 678, "Kartu persetujuan owner"), text: "Memutuskan yang di luar mandat. Analis harga dan analis stok menyiapkan ringkasan, tetapi tombol setuju hanya ada di tangan owner." },
   ],
 };
 
@@ -131,6 +134,7 @@ export const timeline = {
   eyebrow: "Toko demo",
   title: "Yang bisa Anda coba di toko demo.",
   action: "Buka toko demo",
+  image: shot("papan", 1960, 1046, "Papan deal toko demo: negosiasi, menunggu owner, menunggu bayar, dan terbayar"),
   items: [
     { step: "Langkah 1", title: "Lihat deal yang berjalan", text: "Delapan deal contoh sudah ada di tahapnya masing-masing, dari negosiasi sampai terbayar." },
     { step: "Langkah 2", title: "Putuskan tawaran Budi", text: "Ia minta Rp445.000, dan sisanya kurang Rp3.000 dari batas. Setujui, tawarkan harga lain, tolak, atau balas sendiri." },
@@ -166,7 +170,7 @@ export const position: { eyebrow: string; title: string; text: string; plans: Pl
       ],
     },
     {
-      name: "AI Deal Closer", ours: true, text: "Menutup deal yang harganya masih ditawar, di dalam batas owner.", lead: "Yang ditambahkan",
+      name: "Dealora", ours: true, text: "Menutup deal yang harganya masih ditawar, di dalam batas owner.", lead: "Yang ditambahkan",
       list: [
         { text: "Menghitung sisa bersih tiap tawaran" },
         { text: "Menawar balik di dalam mandat" },
@@ -242,7 +246,7 @@ export const faq = {
     {
       name: "Umum",
       items: [
-        { q: "Apa itu AI Deal Closer?", a: "Agen yang menutup deal untuk seller yang harganya masih ditawar. Ia menilai tawaran, bernegosiasi di dalam mandat owner, mengunci stok, dan mengirim tautan bayar." },
+        { q: "Apa itu Dealora?", a: "Agen yang menutup deal untuk seller yang harganya masih ditawar. Ia menilai tawaran, bernegosiasi di dalam mandat owner, mengunci stok, dan mengirim tautan bayar." },
         { q: "Untuk siapa produk ini?", a: "Seller kecil dan menengah yang berjualan di beberapa kanal dengan satu gudang, dan sering menutup penjualan lewat chat." },
         { q: "Kapan produk ini tidak cocok?", a: "Kalau semua harga sudah tetap dan buyer langsung checkout sendiri, manfaatnya jauh lebih kecil." },
         { q: "Apakah ini menggantikan admin?", a: "Tidak. Agen mengerjakan tawaran rutin. Pengecualian dan pesanan yang bentrok tetap ditangani manusia." },
@@ -278,7 +282,7 @@ export const faq = {
 export const closing = {
   title: "Coba tawar, lalu putuskan sendiri.",
   note: "Tanpa daftar akun.",
-  image: shot("dashboard", 2000, 1333, "Dashboard owner AI Deal Closer"),
+  image: shot("dashboard", 2000, 1181, "Dashboard owner Dealora"),
 };
 
 export const footer = {
@@ -290,5 +294,5 @@ export const footer = {
     { title: "Demo", links: [{ label: "Isi toko demo", href: "#skenario" }, { label: "Contoh situasi", href: "#situasi" }] },
   ],
   legal:
-    "© 2026 AI Deal Closer. Semua kanal dan pembayaran di demo ini adalah simulasi, dan biayanya asumsi ilustratif. WhatsApp, Shopee, Shopify, Tokopedia, dan TikTok Shop adalah merek milik pemiliknya masing-masing; produk ini tidak berafiliasi dengan mereka.",
+    "© 2026 Dealora. Semua kanal dan pembayaran di demo ini adalah simulasi, dan biayanya asumsi ilustratif. WhatsApp, Shopee, Shopify, Tokopedia, dan TikTok Shop adalah merek milik pemiliknya masing-masing; produk ini tidak berafiliasi dengan mereka.",
 };

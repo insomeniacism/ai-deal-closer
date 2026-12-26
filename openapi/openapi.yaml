@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: AI Deal Closer
+  title: Dealora
   version: 0.1.0
   description: |
     Kontrak API server. Tes di internal/app gagal bila rute, klasifikasi akses,

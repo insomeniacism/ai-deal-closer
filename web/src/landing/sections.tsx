@@ -52,23 +52,6 @@ export function Channels() {
   );
 }
 
-// Potongan antarmuka di atas tiap langkah. Isinya sama dengan mandat dan chat di demo.
-const stepArt = [
-  <dl key="mandat" className="art-rows">
-    {[["Harga normal", "Rp500.000"], ["Harga minimum", "Rp450.000"], ["Sisa bersih minimum", "Rp70.000"], ["Tahan stok", "2 jam"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-  </dl>,
-  <div key="chat" className="art-chat">
-    <p className="me">Bisa 430rb? Bayar transfer</p>
-    <p>Untuk syarat itu belum bisa, tapi kami bisa proses di Rp475.000 dengan pembayaran transfer. Setuju?</p>
-    <p className="me">Oke, saya ambil</p>
-  </div>,
-  <div key="bayar" className="art-pay">
-    <p><strong>Stok sudah direservasi</strong><span>Total Rp475.000</span></p>
-    <span className="art-btn">Bayar Rp475.000</span>
-    <ul>{channels.items.map((c) => <li key={c.name}><ChannelIcon channel={c.icon} size={13} />{c.name}<b>1</b></li>)}</ul>
-  </div>,
-];
-
 export function Steps() {
   return (
     <>
@@ -76,7 +59,7 @@ export function Steps() {
       <section className="wrap sec steps">
         {steps.items.map((s, i) => (
           <article key={s.title} className="step">
-            <div className="step-img" aria-hidden="true"><div className="art">{stepArt[i]}</div><span className="step-time t-xs">Langkah {i + 1}</span></div>
+            <div className="step-img"><Img image={s.image} /><span className="step-time t-xs">Langkah {i + 1}</span></div>
             <h3 className="step-title t-md"><Icon name={s.icon} size={16} />{s.title}</h3>
             <CheckList items={s.list} />
           </article>
@@ -182,6 +165,7 @@ export function Changes({ busy, onDemo }: LandingProps) {
   return (
     <section className="wrap sec changelog" id="skenario">
       <Heading eyebrow={timeline.eyebrow} title={timeline.title} />
+      <Img image={timeline.image} className="board-shot" />
       <ol>
         {timeline.items.map((c) => (
           <li key={c.step}><p className="eyebrow">{c.step}</p><div className="t-sm"><h3>{c.title}</h3><p className="muted">{c.text}</p></div></li>

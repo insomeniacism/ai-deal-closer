@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
 import type { Act } from "./App";
-import type { Approval, Message, Payment, Sku, State, Task } from "./api";
+import type { Approval, Payment, Sku, State, Task } from "./api";
 import { floorPrice, invoiceStatus, ratesFor, stageName, termsOf, totalCost, type Deal } from "./deals";
 import { ago, channelName, costParts, invoiceName, modelName, parse, paymentName, rupiah, when } from "./format";
+import { Talk } from "./Talk";
 import { Traces } from "./Traces";
 import { ChannelIcon } from "./ui/Icon";
 import { MoneyInput } from "./ui/MoneyInput";
@@ -48,74 +49,6 @@ function title({ demand: d, buyer, stage, order }: Deal) {
   if (stage === "paid") return `${buyer} membayar ${order ? rupiah(order.amount) : total}`;
   if (stage === "pay") return `${buyer} sepakat di ${total}`;
   return `${buyer} minta ${rupiah(d.price)}`;
-}
-
-/* ---------- Chat dari sisi toko ---------- */
-
-export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated: boolean }) {
-  const chat = deal.chat!;
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const log = useRef<HTMLOListElement>(null);
-  const { messages } = deal;
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [messages.length]);
-
-  const run = async (path: string, body?: unknown) => {
-    setBusy(true);
-    const ok = await act(`/api/conversations/${chat.id}/${path}`, body);
-    setBusy(false);
-    return ok;
-  };
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (text.trim() && (await run("replies", { text: text.trim() }))) setText("");
-  }
-
-  return (
-    <section aria-label={`Chat dengan ${deal.buyer}`} className="talk">
-      <ol ref={log} tabIndex={0} aria-label="Isi chat">
-        {messages.map((m, i) => <Bubble key={m.id} m={m} buyer={deal.buyer} state={deal} first={messages[i - 1]?.sender !== m.sender} />)}
-        {deal.run?.status === "running" && <li className="muted">Agen sedang membalas…</li>}
-      </ol>
-      <div className="talk-foot">
-        {chat.owner_handles ? (
-          <>
-            <form onSubmit={send}>
-              <input aria-label={`Balas ${deal.buyer}`} placeholder={`Balas ${deal.buyer}`} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
-              <Button type="submit" tone="navy" disabled={busy || !text.trim()}>Kirim</Button>
-            </form>
-            <p className="muted">Agen diam di chat ini. <button className="link" disabled={busy} onClick={() => run("release")}>Kembalikan ke agen</button></p>
-          </>
-        ) : (
-          <p className="muted">
-            Agen yang membalas chat ini. <button className="link" disabled={busy} onClick={() => run("takeover")}>Ambil alih chat</button>
-          </p>
-        )}
-        {simulated && !chat.contact && <p className="muted"><a className="link" href={`#/beli/${chat.id}`}>Balas sebagai {deal.buyer}</a> (simulasi)</p>}
-      </div>
-    </section>
-  );
-}
-
-function Bubble({ m, buyer, state, first }: { m: Message; buyer: string; state: Deal; first: boolean }) {
-  if (m.sender === "system") {
-    const what = !m.order_id ? m.text : m.order_id === state.order?.id ? `Invoice ${state.order!.invoice_number} terkirim` : "Invoice terkirim";
-    return <li className="talk-note">{what} <time>{when(m.created_at)}</time><Undelivered m={m} /></li>;
-  }
-  const who = m.sender === "buyer" ? buyer : m.sender === "owner" ? "Anda" : "Agen";
-  return (
-    <li className={m.sender === "buyer" ? "bubble" : `bubble is-shop is-${m.sender}`}>
-      {first ? <small>{who}, {when(m.created_at)}</small> : <span className="sr-only">{who}: </span>}
-      <p>{m.text}</p>
-      <Undelivered m={m} />
-    </li>
-  );
-}
-
-function Undelivered({ m }: { m: Message }) {
-  if (m.delivery === "failed") return <small className="is-short">Tidak terkirim. {m.delivery_error}</small>;
-  if (m.delivery === "pending" && m.delivery_error) return <small className="is-short">Belum terkirim, dicoba lagi otomatis. {m.delivery_error}</small>;
-  return null;
 }
 
 /* ---------- Keputusan owner ---------- */

@@ -1,8 +1,8 @@
-# PRD — AI Deal Closer (Tech League 2026)
+# PRD — Dealora (Tech League 2026)
 
 | Informasi | Detail |
 |---|---|
-| **Produk** | AI Deal Closer (agen penutup transaksi yang dinegosiasikan) |
+| **Produk** | Dealora (agen penutup transaksi yang dinegosiasikan) |
 | **Kompetisi** | Tech League 2026 — GDGoC IPB |
 | **Status** | Draft v1.0 — siap dikunci bersama tim |
 | **Tanggal** | 22 Desember 2026 |
@@ -15,11 +15,11 @@
 
 ### Pitch 1 Kalimat
 
-> AI Deal Closer adalah agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan: owner memberi mandat, lalu agent menilai tawaran buyer, bernegosiasi harga dan syarat, meminta approval untuk pengecualian, mengunci kesepakatan, dan membawa buyer sampai pembayaran.
+> Dealora adalah agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan: owner memberi mandat, lalu agent menilai tawaran buyer, bernegosiasi harga dan syarat, meminta approval untuk pengecualian, mengunci kesepakatan, dan membawa buyer sampai pembayaran.
 
 ### Pitch 30 Detik
 
-CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat. Desty/OMS menyinkronkan stok dan memproses pesanan. **AI Deal Closer** menutup bagian yang masih dikerjakan tangan: tawar-menawarnya. Saat buyer menawar, agen menghitung kontribusi bersih setelah fee kanal, ongkir, promo, biaya pembayaran, dan risiko gagal bayar/COD; bernegosiasi dalam mandat owner; mereservasi stok tanpa janji bertabrakan (*promise ledger*); meminta approval owner untuk pengecualian; lalu menutup pembayaran dan mengubah permintaan yang tidak terpenuhi menjadi rekomendasi restock.
+CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat. Desty/OMS menyinkronkan stok dan memproses pesanan. **Dealora** menutup bagian yang masih dikerjakan tangan: tawar-menawarnya. Saat buyer menawar, agen menghitung kontribusi bersih setelah fee kanal, ongkir, promo, biaya pembayaran, dan risiko gagal bayar/COD; bernegosiasi dalam mandat owner; mereservasi stok tanpa janji bertabrakan (*promise ledger*); meminta approval owner untuk pengecualian; lalu menutup pembayaran dan mengubah permintaan yang tidak terpenuhi menjadi rekomendasi restock.
 
 ### Posisi vs Kompetitor
 
@@ -28,7 +28,7 @@ CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat.
 | **CRM** | Mencatat hubungan dan percakapan | CRM umum |
 | **Chat Commerce** | Membantu transaksi lewat chat | Mekari Qontak, Admin Canggih, Cierra |
 | **OMS / Sinkronisasi** | Mengelola stok dan pesanan lintas kanal | Mekari Desty, Jubelio, BigSeller, Ginee |
-| **AI Deal Closer (Kita)** | **Menutup deal yang harganya masih ditawar, di dalam mandat owner** | Lapisan tipis yang berdampingan dengan sistem yang sudah ada |
+| **Dealora (Kita)** | **Menutup deal yang harganya masih ditawar, di dalam mandat owner** | Lapisan tipis yang berdampingan dengan sistem yang sudah ada |
 
 ### Batas Klaim yang Jujur
 
@@ -47,7 +47,7 @@ CRM mencatat pelanggan dan percakapan. Qontak membantu buyer membeli lewat chat.
 
 ### Pemetaan ke Bobot Rubrik
 
-| Kriteria | Bobot | Bagaimana AI Deal Closer Menjawab |
+| Kriteria | Bobot | Bagaimana Dealora Menjawab |
 |---|---:|---|
 | **Implementasi Agen & Kolaborasi Manusia** | 25% | Agen melakukan multi-step decision: evaluasi margin, negosiasi/counteroffer, reservasi stok, pause/resume pada **approval gate** owner, dan audit trace tiap tool call. |
 | **Fungsionalitas & Kualitas Teknis** | 20% | Vertical slice end-to-end jalan + anti-oversell transaksional (`BEGIN IMMEDIATE`) + toko demo berisi data contoh + automated tests. |
@@ -76,7 +76,7 @@ Seller yang berjualan di banyak kanal (Shopee, Tokopedia/TikTok Shop, Shopify, W
 | **Owner** | Menetapkan mandat (harga min, kontribusi bersih min, safety stock, durasi reservasi, aturan COD/approval) dan menyetujui pengecualian. |
 | **Admin Seller** | Memantau inbox lintas kanal, mengambil alih percakapan sensitif, memeriksa order & stok. |
 | **Buyer** | Bertanya, menawar, mengubah metode pembayaran/syarat, memesan, dan membayar lewat kanal pilihannya. |
-| **AI Deal Closer** | Mengevaluasi permintaan, menghitung kontribusi bersih, bernegosiasi dalam mandat, mereservasi stok, meminta approval, membuat order/payment, dan menyusun usulan restock. |
+| **Dealora** | Mengevaluasi permintaan, menghitung kontribusi bersih, bernegosiasi dalam mandat, mereservasi stok, meminta approval, membuat order/payment, dan menyusun usulan restock. |
 
 ### Tiga Mode Operasi
 
@@ -122,7 +122,7 @@ Contoh ini memperlihatkan mesin hitung saat empat buyer berebut dua unit. Kasus 
 | Strategi | Pilihan 2 Unit | Omzet Kotor | Kontribusi Bersih |
 |---|---|---:|---:|
 | Harga tertinggi (naif) | COD (Rp510rb) + Shopee (Rp500rb) | Rp1.010.000 | **Rp135.000** |
-| **AI Deal Closer** | **WhatsApp (Rp470rb) + Shopify (Rp485rb)** | **Rp955.000** *(−Rp55rb)* | **Rp180.000** *(+Rp45rb)* |
+| **Dealora** | **WhatsApp (Rp470rb) + Shopify (Rp485rb)** | **Rp955.000** *(−Rp55rb)* | **Rp180.000** *(+Rp45rb)* |
 
 ### Dinamika Agentik (Perubahan Syarat Deal)
 
@@ -154,7 +154,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 1. **Katalog Internal & Mandat Owner (1 Gudang):** SKU internal, pemetaan SKU lintas kanal, HPP, harga normal/minimum, kontribusi bersih minimum, *safety stock*, durasi reservasi, dan aturan approval.
 2. **Stock Ledger & Promise Ledger Transaksional:** anti-oversell menggunakan transaksi `BEGIN IMMEDIATE` di SQLite WAL, mencatat setiap janji harga/stok/status beserta waktu kedaluwarsa dan pelepasan otomatis.
 3. **4 Kanal Simulator (`ChannelAdapter`):** WhatsApp/Toko Sendiri, Shopify, Shopee, dan Tokopedia/TikTok Shop — dilabeli jujur sebagai simulator/sandbox, memakai kontrak adapter yang sama dengan integrasi produksi.
-4. **AI Deal Closer Engine:** 8 core tools (+ usulan restock), kalkulasi kontribusi bersih deterministik, negosiasi/counteroffer dalam mandat server-side, dan *pause/resume* saat menunggu approval owner.
+4. **Dealora Engine:** 8 core tools (+ usulan restock), kalkulasi kontribusi bersih deterministik, negosiasi/counteroffer dalam mandat server-side, dan *pause/resume* saat menunggu approval owner.
 5. **Human-in-the-Loop Approval Gate:** kartu approval lengkap (konteks buyer, kanal, stok, selisih margin, alasan agen, dampak approve/reject) di dashboard web.
 6. **Order & Payment Sandbox + Webhook:** pembuatan tautan pembayaran sandbox; webhook pembayaran memicu pengurangan stok fisik, penutupan reservasi, dan sinkronisasi stok ke semua kanal.
 7. **Kartu Ringkas *Unmet Demand → Usulan Restock*:** merangkum permintaan waitlist/gagal menjadi rekomendasi jumlah restock (tanpa alur PO supplier penuh).
