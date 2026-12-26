@@ -50,7 +50,8 @@
   .item svg { flex: none; }
   .item:hover { background: #e6eeec; color: var(--ink); }
   .item[aria-current] { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--edge); }
-  .badge { min-width: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--mint); color: var(--navy); font-size: 13px; line-height: 20px; text-align: center; }
+  /* Angka Funnel duduk agak rendah di barisnya; 1px di bawah membuatnya tepat di tengah lingkaran. */
+  .badge { min-width: 21px; margin-left: auto; padding: 0 6px 1px; border-radius: 11px; background: var(--mint); color: var(--navy); font-size: 13px; line-height: 20px; text-align: center; }
   /* Jalur deal: setipis ikonnya, dan menebal dari Deal sampai tahap yang ditunjuk. */
   .track { --row: 34px; --to: var(--at); position: relative; margin-bottom: 6px; }
   .track:has(li:nth-child(1) a:is(:hover, :focus-visible)) { --to: 1; }
@@ -70,8 +71,8 @@
   .track .is-empty .node { border-color: #80918d; background: var(--paper); }
   .track .is-owner:not(.is-empty) .node { width: 13px; height: 13px; margin: -6.5px; background: var(--mint); }
   .track a:is(:hover, [aria-current]) .node { border-color: var(--navy); transform: scale(1.25); }
-  .count { min-width: 20px; margin-left: auto; font-size: 13px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-  .track .is-owner:not(.is-empty) .count { padding: 0 6px; border-radius: 10px; background: var(--mint); color: var(--navy); font-weight: 600; }
+  .count { min-width: 21px; margin-left: auto; font-size: 13px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .track .is-owner:not(.is-empty) .count { padding: 0 6px 1px; border-radius: 11px; background: var(--mint); color: var(--navy); font-weight: 600; }
   @media (prefers-reduced-motion: no-preference) { .count { animation: node .45s var(--spring); } }
   @media (prefers-reduced-motion: reduce) { .track :is(path, .node), .track-lit { transition: none; } }
   .side-foot { padding-top: 10px; border-top: 1px solid var(--edge); }
@@ -153,7 +154,7 @@
   .kanban + .panel { margin-top: 24px; }
   .lane { min-height: 300px; padding: 14px 10px 12px; border-radius: 16px; background: #e7efed; }
   .lane h2 { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; font-size: 15px; font-weight: 600; }
-  .lane h2 span { min-width: 24px; padding: 0 7px; border-radius: 12px; background: var(--bg); font-size: 13px; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+  .lane h2 span { min-width: 25px; padding: 0 7px 1px; border-radius: 13px; background: var(--bg); font-size: 13px; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
   .lane.is-owner h2 span { background: var(--mint); color: var(--navy); }
   .lane-sum, .lane-empty { padding: 0 6px; color: var(--muted); font-size: 14px; }
   .lane-empty { margin-top: 10px; }
