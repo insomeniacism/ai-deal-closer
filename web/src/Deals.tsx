@@ -15,11 +15,11 @@ export function Deals({ state, sku, act }: { state: State; sku: Sku; act: Act })
   const preset = state.demands.filter((d) => d.conversation_id === null).length >= 4;
 
   return (
-    <section aria-labelledby="deal" className="rounded-lg bg-white p-4 sm:p-5">
-      <h2 id="deal">Siapa yang layak dapat stok</h2>
+    <section aria-labelledby="deal" className="card p-4 sm:p-6">
+      <h2 id="deal" className="font-display text-[28px] font-normal">Deal yang sedang berjalan</h2>
       {demands.length === 0 ? (
         <p className="mt-2 max-w-prose text-soft">
-          Belum ada permintaan. Jalankan skenario demo untuk melihat empat buyer berebut {sku.physical_stock} unit, atau mulai chat sebagai buyer.
+          Belum ada permintaan. Jalankan skenario demo untuk melihat agen menutup transaksi dengan {sku.physical_stock} unit yang tersedia, atau mulai chat sebagai buyer.
         </p>
       ) : (
         <>
@@ -33,7 +33,7 @@ export function Deals({ state, sku, act }: { state: State; sku: Sku; act: Act })
             ))}
           </ul>
           {preset && compare && (
-            <p className="mt-3 max-w-prose rounded-md bg-page px-4 py-3">
+            <p className="mt-3 max-w-prose rounded-2xl border border-line bg-page px-4 py-3">
               Kalau dua unit ini diberikan ke harga tertinggi, sisanya {rupiah(compare.naive.contribution)}. Pilihan mesin menyisakan{" "}
               <strong className="text-keep">{rupiah(compare.engine.contribution)}</strong>, lebih sehat {rupiah(compare.engine.contribution - compare.naive.contribution)} walau
               omzetnya {rupiah(compare.naive.revenue - compare.engine.revenue)} lebih rendah.

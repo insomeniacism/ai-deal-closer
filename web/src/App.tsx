@@ -59,8 +59,9 @@ export function App({ session, onExit }: { session: Session; onExit: () => void 
     <div className="mx-auto max-w-[1560px] p-4 lg:p-6">
       <header className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="mr-auto">
-          <h1 className="text-2xl">AI Deal Closer</h1>
-          <p className="text-soft">Stok terakhir untuk deal yang paling sehat, bukan yang harganya paling tinggi.</p>
+          <p className="eyebrow">Dashboard owner</p>
+          <h1 className="mt-1 font-display text-4xl font-normal">AI Deal Closer</h1>
+          <p className="text-soft">Menutup transaksi sampai terbayar, di dalam mandat Anda.</p>
         </div>
         <p className="text-soft">
           {session.guest ? "Toko demo Anda, tidak terlihat pengunjung lain." : session.store_name}{" "}
@@ -114,7 +115,7 @@ export function App({ session, onExit }: { session: Session; onExit: () => void 
 
 function Notice({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-md border-l-4 border-short bg-white px-4 py-3">
+    <div className="mb-4 flex items-center gap-3 rounded-2xl border border-line border-l-4 border-l-short bg-white px-4 py-3">
       <p className="mr-auto">{children}</p>
       {onClose && <button className="font-semibold text-brand underline" onClick={onClose}>Tutup</button>}
     </div>

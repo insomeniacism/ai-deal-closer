@@ -18,15 +18,15 @@ export function Shelf({ state, sku }: { state: State; sku: Sku }) {
   return (
     <section aria-labelledby="rak">
       <div className="flex flex-wrap items-baseline gap-x-4">
-        <h2 id="rak">{sku.name}</h2>
+        <h2 id="rak" className="font-display text-[28px] font-normal">{sku.name}</h2>
         <p className="text-soft">
           {sku.physical_stock} di gudang, {sku.available} bebas dijual{sold > 0 && `, ${sold} terjual`}. Harga normal {rupiah(sku.list_price)}.
         </p>
       </div>
-      <ul className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2 border-b-[6px] border-brand">
+      <ul className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2">
         {boxes.map((h, i) => (
-          <li key={i} className={`relative min-h-24 rounded-t-md px-4 pt-5 pb-3 ${h ? "bg-brand text-white" : "bg-white"}`}>
-            <span className={`absolute inset-x-0 top-0 h-2.5 rounded-t-md ${h ? "bg-white/25" : "bg-line"}`} aria-hidden />
+          <li key={i} className={`relative min-h-24 rounded-[16px] border border-line px-4 pt-5 pb-3 ${h ? "bg-brand text-white" : "bg-white"}`}>
+            <span className={`absolute inset-x-0 top-0 h-2.5 rounded-t-[16px] ${h ? "bg-mint/70" : "bg-panel"}`} aria-hidden />
             {h ? (
               <>
                 <p className="text-lg leading-tight font-semibold">{h.buyer}</p>
