@@ -14,7 +14,6 @@ import (
 	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
-	"ai-deal-closer/internal/modules/reports"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -36,21 +35,25 @@ var Channels = []string{"whatsapp", "shopify", "shopee", "tokopedia"}
 // langsung di kanal ini. Marketplace dan Shopify memakai checkout kanalnya.
 func DirectChannel(name string) bool { return name == "whatsapp" }
 
-// QuoteCosts mengembalikan biaya per unit untuk kanal dan metode pembayaran.
-// ok bernilai false bila kombinasinya tidak didukung.
-func QuoteCosts(channel string, pay domain.PaymentMethod) (c domain.Costs, ok bool) {
-	switch {
-	case channel == "whatsapp" && pay == domain.PaymentTransfer:
-		return domain.Costs{Packing: 8_000, ShippingSubsidy: 15_000, PaymentFee: TransferFee}, true
-	case channel == "whatsapp" && pay == domain.PaymentCOD:
-		return domain.Costs{PaymentFee: 15_000, ShippingSubsidy: 25_000, Packing: 8_000,
-			ExpectedLoss: domain.ExpectedLoss(17, 300_000)}, true
-	case channel == "shopify" && pay == domain.PaymentChannel:
-		return domain.Costs{PaymentFee: 12_000, ShippingSubsidy: 20_000, Packing: 8_000, Promo: 7_000}, true
-	case (channel == "shopee" || channel == "tokopedia") && pay == domain.PaymentChannel:
-		return domain.Costs{ChannelFee: 40_000, Promo: 15_000, ShippingSubsidy: 13_000, Packing: 8_000}, true
+// Rates adalah angka awal biaya tiap cara jual, sampai owner mengisi angkanya
+// sendiri di Pengaturan.
+var Rates = []deals.Rate{
+	{Channel: "whatsapp", Payment: domain.PaymentTransfer, Active: true, Packing: 8_000, ShippingSubsidy: 15_000, PaymentFee: TransferFee},
+	{Channel: "whatsapp", Payment: domain.PaymentCOD, Active: true, PaymentFee: 15_000, ShippingSubsidy: 25_000, Packing: 8_000,
+		ExpectedLoss: domain.ExpectedLoss(17, 300_000)},
+	{Channel: "shopify", Payment: domain.PaymentChannel, Active: true, PaymentFee: 12_000, ShippingSubsidy: 20_000, Packing: 8_000, Promo: 7_000},
+	{Channel: "shopee", Payment: domain.PaymentChannel, Active: true, ChannelFeeBPS: 800, Promo: 15_000, ShippingSubsidy: 13_000, Packing: 8_000},
+	{Channel: "tokopedia", Payment: domain.PaymentChannel, Active: true, ChannelFeeBPS: 800, Promo: 15_000, ShippingSubsidy: 13_000, Packing: 8_000},
+}
+
+// QuoteCosts menghitung biaya satu barang dengan angka awal.
+func QuoteCosts(channel string, pay domain.PaymentMethod, price domain.Rupiah) domain.Costs {
+	for _, r := range Rates {
+		if r.Channel == channel && r.Payment == pay {
+			return r.Costs(catalog.Goods, price)
+		}
 	}
-	return c, false
+	return domain.Costs{}
 }
 
 // Demands mengembalikan empat permintaan: WhatsApp, Shopify, Shopee, COD.
@@ -63,21 +66,9 @@ func Demands(skuID int64) []domain.Demand {
 	}
 	for i := range ds {
 		ds[i].SKUID, ds[i].Qty = skuID, 1
-		ds[i].Costs, _ = QuoteCosts(ds[i].Channel, ds[i].Payment)
+		ds[i].Costs = QuoteCosts(ds[i].Channel, ds[i].Payment, ds[i].Price)
 	}
 	return ds
-}
-
-// Costs adalah daftar biaya semua cara jual yang didukung, untuk dilihat owner.
-func Costs() (out []reports.ChannelCost) {
-	for _, ch := range Channels {
-		for _, pay := range []domain.PaymentMethod{domain.PaymentTransfer, domain.PaymentCOD, domain.PaymentChannel} {
-			if c, ok := QuoteCosts(ch, pay); ok {
-				out = append(out, reports.ChannelCost{Channel: ch, Payment: pay, Costs: c})
-			}
-		}
-	}
-	return out
 }
 
 // Reset mengosongkan data satu toko, lalu mengisi SKU dan pemetaan kanal demo.

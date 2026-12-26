@@ -20,30 +20,25 @@ type Snapshot struct {
 	deals.Views
 	conversations.Activity
 	Restock deals.Restock `json:"restock"`
-	Costs   []ChannelCost `json:"costs"`
+	Costs   []deals.Rate  `json:"costs"`
 	// Defaults mengisi formulir produk baru.
 	Defaults catalog.Defaults `json:"defaults"`
-}
-
-// ChannelCost adalah biaya per unit yang dipakai agen untuk satu cara jual.
-type ChannelCost struct {
-	Channel string               `json:"channel"`
-	Payment domain.PaymentMethod `json:"payment"`
-	domain.Costs
 }
 
 type Reports struct {
 	DB     *sql.DB
 	Store  domain.StoreID
-	Costs  []ChannelCost
+	Rates  deals.Rates
 	Events *httpapi.Hub
 }
 
 // State membaca semuanya dalam satu transaksi, supaya angkanya saling cocok.
 func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
-	s.Costs = append([]ChannelCost{}, h.Costs...)
 	err = database.Tx(ctx, h.DB, func(tx *sql.Tx) error {
 		if s.SKUs, err = catalog.SKUViews(ctx, tx, h.Store); err != nil {
+			return err
+		}
+		if s.Costs, err = h.Rates.Load(ctx, tx); err != nil {
 			return err
 		}
 		free, err := deals.LevelsIn(ctx, tx, h.Store)

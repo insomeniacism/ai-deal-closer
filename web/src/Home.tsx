@@ -62,7 +62,7 @@ function Ask({ deal, rest }: { deal: Deal; rest: Deal[] }) {
     <div className="ask-body">
       <h2 className="t-xl">{a ? `${deal.buyer} minta ${rupiah(a.price)}` : `${deal.buyer} menunggu Anda`}</h2>
       <p className="ask-why">
-        {a ? `${deal.sku.name}${a.qty > 1 ? `, ${a.qty} unit` : ""}, ${paymentName[a.payment]}. ${deal.now}, jadi agen berhenti dan bertanya ke Anda.` : `${deal.now}.`}
+        {a ? `${deal.sku!.name}${a.qty > 1 ? `, ${a.qty} unit` : ""}, ${paymentName[a.payment]}. ${deal.now}, jadi agen berhenti dan bertanya ke Anda.` : `${deal.now}.`}
       </p>
       {said && <blockquote>“{said}” <span>{ago(deal.at)}</span></blockquote>}
       <Button tone="mint" href={deal.href}>{a ? "Lihat dan putuskan" : "Buka deal"}</Button>

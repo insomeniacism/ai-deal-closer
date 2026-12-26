@@ -68,12 +68,20 @@ func New(o Options) (*App, error) {
 }
 
 // NewDemoStore membuat toko demo tanpa HTTP dan tanpa login. Dipakai eval.
-func NewDemoStore(ctx context.Context, db *sql.DB, model llm.Model) (*agent.Engine, int64, error) {
+// many mengisi katalog contoh, dan ID produknya 0 karena buyer belum memilih.
+func NewDemoStore(ctx context.Context, db *sql.DB, model llm.Model, many bool) (*agent.Engine, int64, error) {
 	store, err := identity.CreateStore(ctx, db, "Eval", false, time.Now())
 	if err != nil {
 		return nil, 0, err
 	}
 	sku, err := demo.Reset(ctx, db, store)
+	if many {
+		sku = 0
+		for _, s := range demo.SampleCatalog {
+			_, e := demo.AddSKU(ctx, db, store, s)
+			err = errors.Join(err, e)
+		}
+	}
 	return newEngine(db, store, deals.New(db, store, nil), config.Demo, model, nil, func(agent.Trace) {}), sku, err
 }
 
@@ -86,12 +94,13 @@ func deleteStore(ctx context.Context, db *sql.DB, id domain.StoreID) error {
 	})
 }
 
-// quote: biaya demo hanya ilustrasi, jadi tidak pernah dipakai di production.
-func quote(env config.Env) func(string, domain.PaymentMethod) (domain.Costs, bool) {
+// rates: angka awal hanya ilustrasi, jadi tidak pernah dipakai di production.
+func rates(db *sql.DB, store domain.StoreID, env config.Env) deals.Rates {
+	r := deals.Rates{DB: db, Store: store}
 	if env.Simulated() {
-		return demo.QuoteCosts
+		r.Base = demo.Rates
 	}
-	return func(string, domain.PaymentMethod) (domain.Costs, bool) { return domain.Costs{}, false }
+	return r
 }
 
 // Routes adalah daftar lengkap rute yang dipasang pada mode ini.
@@ -110,7 +119,7 @@ func (a *App) Routes() []httpapi.Route {
 		}
 		return t.deals(), nil
 	}}.Routes()...)
-	out = append(out, channels.HTTP{Secret: a.secret, Quote: quote(a.env), Open: func(ctx context.Context, id domain.StoreID) (channels.Shop, error) {
+	out = append(out, channels.HTTP{Secret: a.secret, Open: func(ctx context.Context, id domain.StoreID) (channels.Shop, error) {
 		t, err := a.tenant(ctx, id)
 		if err != nil {
 			return channels.Shop{}, err

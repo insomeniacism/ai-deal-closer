@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/catalog"
 )
 
 // Rules adalah negosiator berbasis aturan yang memakai kontrak yang sama dengan
@@ -24,6 +26,9 @@ var (
 	qtyRe    = regexp.MustCompile(`(?i)\b(\d{1,3})\s*(pcs|unit|pasang|buah)\b`)
 	codRe    = regexp.MustCompile(`(?i)\bcod\b`)
 	bankRe   = regexp.MustCompile(`(?i)\btransfer\b`)
+	// Buyer mungkin menanyakan produk lain, bukan sekadar menyebut kata yang sama.
+	switchRe = regexp.MustCompile(`(?i)\b(kalau|kalo|ganti|cari|jual|ada|lihat|yang|yg|mau|sepertinya)\b`)
+	detailRe = regexp.MustCompile(`(?i)\b(detail|info|spesifikasi|spek|deskripsi|jelaskan|keterangan|kondisi\w*|seperti apa|tentang)\b`)
 )
 
 func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
@@ -75,7 +80,26 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	}
 	switch last.Name {
 	case "get_deal_context":
-		return decide(d.dealView, lastInbound(r.Messages)), nil
+		in := lastInbound(r.Messages)
+		if in.From != "sistem" && (d.ProductID == 0 || d.OtherProducts > 0 && switchRe.MatchString(in.Text)) {
+			return use("search_products", map[string]any{"query": in.Text}), nil
+		}
+		return decide(d.dealView, in), nil
+	case "search_products":
+		var found searchResult
+		if err := json.Unmarshal(res.Data, &found); err != nil {
+			return llm.Message{}, err
+		}
+		return afterSearch(r.Messages, found), nil
+	case "choose_product":
+		in := lastInbound(r.Messages)
+		if lastContext(r.Messages).ProductID == 0 {
+			in.Text = buyerTexts(r.Messages) // harganya mungkin sudah disebut sebelum produknya jelas
+		}
+		if len(domain.ParseAmounts(in.Text)) == 0 && !codRe.MatchString(in.Text) && !qtyRe.MatchString(in.Text) {
+			return describe(d.dealView, in.Text), nil // baru memilih produk, belum memesan
+		}
+		return decide(d.dealView, in), nil
 	case "submit_offer":
 		switch {
 		case d.WithinMandate:
@@ -107,6 +131,120 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	return llm.Message{}, fmt.Errorf("aturan untuk tool %q belum ada", last.Name)
 }
 
+// afterSearch memilih produk bila sudah pasti, dan bertanya bila belum.
+func afterSearch(ms []llm.Message, res searchResult) llm.Message {
+	now, in := lastContext(ms), lastInbound(ms)
+	if res.Clear && res.Matches[0].ProductID != now.ProductID {
+		return use("choose_product", map[string]any{"product_id": res.Matches[0].ProductID})
+	}
+	same := slices.ContainsFunc(res.Matches, func(p productView) bool { return p.ProductID == now.ProductID })
+	if now.ProductID != 0 && (same || res.Total == 0) {
+		return decide(now, in)
+	}
+	if all := buyerTexts(ms); now.ProductID == 0 && !res.Clear && all != in.Text && searches(ms) == 1 {
+		return use("search_products", map[string]any{"query": all}) // "yang 41" menyambung pesan sebelumnya
+	}
+	var names []string
+	for _, p := range res.Matches[:min(len(res.Matches), 4)] {
+		n := fmt.Sprintf("%s (%s)", p.Name, p.ListPrice)
+		if p.Available != nil && *p.Available == 0 {
+			n = fmt.Sprintf("%s (sedang habis)", p.Name)
+		}
+		names = append(names, n)
+	}
+	sold := strings.Join(res.Categories, ", ")
+	switch {
+	case len(names) > 0 && res.Total > len(names):
+		return say(fmt.Sprintf("Ada %d pilihan, di antaranya %s. Kakak cari yang seperti apa?", res.Total, strings.Join(names, ", ")))
+	case len(names) == 1:
+		return say(fmt.Sprintf("Yang mendekati ada %s. Mau yang itu?", names[0]))
+	case len(names) > 1:
+		return say(fmt.Sprintf("Kami punya %s. Kakak mau yang mana?", strings.Join(names, ", ")))
+	case len(res.Unmatched) > 0 && sold != "":
+		return say(fmt.Sprintf("Maaf, produk itu belum ada di toko kami. Yang kami jual: %s. Ada yang Kakak cari?", sold))
+	case len(res.Unmatched) > 0:
+		return say("Maaf, produk itu belum ada di toko kami. Ada produk lain yang Kakak cari?")
+	case sold != "":
+		return say(fmt.Sprintf("Halo Kak, mau cari produk apa? Kami menjual %s.", sold))
+	}
+	return say("Halo Kak, mau cari produk apa?")
+}
+
+// lastContext adalah hasil get_deal_context terakhir di run ini.
+func lastContext(ms []llm.Message) (v dealView) {
+	for _, m := range slices.Backward(ms) {
+		if m.Role == llm.Tool && m.Name == "get_deal_context" {
+			var res struct {
+				Data *dealView `json:"data"`
+			}
+			res.Data = &v
+			_ = json.Unmarshal([]byte(m.Text), &res) // ditulis toolResult, selalu JSON
+			return v
+		}
+	}
+	return v
+}
+
+func searches(ms []llm.Message) (n int) {
+	for _, m := range slices.Backward(ms) {
+		if m.Role == llm.User {
+			break
+		}
+		if m.Role == llm.Tool && m.Name == "search_products" {
+			n++
+		}
+	}
+	return n
+}
+
+// buyerTexts menggabungkan pesan buyer, terbaru lebih dulu.
+func buyerTexts(ms []llm.Message) string {
+	var out []string
+	for _, m := range slices.Backward(ms) {
+		var in inbound
+		if m.Role == llm.User && json.Unmarshal([]byte(m.Text), &in) == nil && in.From == "buyer" {
+			out = append(out, in.Text)
+		}
+	}
+	return strings.Join(out, " \n ")
+}
+
+// describe menjawab dari keterangan yang ditulis owner di katalog.
+func describe(v dealView, asked string) llm.Message {
+	low := strings.ToLower(asked)
+	var facts []string
+	for _, a := range v.Attributes {
+		if strings.Contains(low, strings.ToLower(a.Name)) || detailRe.MatchString(asked) {
+			facts = append(facts, a.Name+": "+a.Value)
+		}
+	}
+	if len(facts) > 0 || detailRe.MatchString(asked) {
+		text := v.Product + ". "
+		if detailRe.MatchString(asked) && v.Description != "" {
+			text += strings.TrimRight(v.Description, ". ") + ". "
+		}
+		if len(facts) > 0 {
+			text += strings.Join(facts, ", ") + ". "
+		}
+		return say(text + fmt.Sprintf("Harga normalnya %s.", v.ListPrice))
+	}
+	if v.Available != nil && *v.Available == 0 {
+		return say(fmt.Sprintf("%s sedang habis dipesan. Sebutkan jumlah dan harga yang diinginkan untuk masuk daftar tunggu.", v.Product))
+	}
+	ask := "Mau pesan berapa, dan bayar " + payWords(v.Payments) + "?"
+	if v.Kind != catalog.Goods {
+		ask = "Kakak berminat? Pembayarannya lewat " + payWords(v.Payments) + "."
+	}
+	return say(fmt.Sprintf("%s tersedia, harga normalnya %s. %s", v.Product, v.ListPrice, ask))
+}
+
+func payWords(ps []domain.PaymentMethod) string {
+	if slices.Contains(ps, domain.PaymentCOD) {
+		return "transfer atau COD"
+	}
+	return "transfer"
+}
+
 func decide(v dealView, in inbound) llm.Message {
 	if in.From == "sistem" {
 		if v.OpenOffer != nil {
@@ -116,6 +254,9 @@ func decide(v dealView, in inbound) llm.Message {
 			return use("reserve_stock", nil)
 		}
 		return say("Maaf, owner belum bisa menyetujui syarat itu.")
+	}
+	if codRe.MatchString(in.Text) && !slices.Contains(v.Payments, domain.PaymentCOD) {
+		return say(fmt.Sprintf("Maaf, %s tidak bisa dibayar COD. Pembayarannya lewat transfer, ya.", v.Product))
 	}
 	qty, price, pay := 1, v.ListPrice, domain.PaymentTransfer
 	if v.Deal != nil {
@@ -145,10 +286,8 @@ func decide(v dealView, in inbound) llm.Message {
 		return use("submit_offer", map[string]any{"qty": qty, "price": price, "payment": pay})
 	case v.OpenOffer != nil:
 		return say(fmt.Sprintf("Tawaran kami masih berlaku: %s dengan pembayaran %s. Setuju?", v.OpenOffer.Price, v.OpenOffer.Payment))
-	case v.Available == 0:
-		return say(fmt.Sprintf("%s sedang habis dipesan. Sebutkan jumlah dan harga yang diinginkan untuk masuk daftar tunggu.", v.Product))
 	}
-	return say(fmt.Sprintf("%s tersedia, harga normalnya %s. Mau pesan berapa, dan bayar transfer atau COD?", v.Product, v.ListPrice))
+	return describe(v, in.Text)
 }
 
 func lastInbound(ms []llm.Message) (in inbound) {

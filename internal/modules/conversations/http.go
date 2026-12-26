@@ -32,7 +32,7 @@ func (h HTTP) Routes() []httpapi.Route {
 
 func (h HTTP) start(r *http.Request) (any, error) {
 	var in struct {
-		SKUID   int64  `json:"sku_id"` // boleh kosong bila produknya hanya satu
+		SKUID   int64  `json:"sku_id"` // boleh kosong: agen mencari produknya dari pesan buyer
 		Channel string `json:"channel"`
 		Buyer   string `json:"buyer"`
 		Text    string `json:"text"`

@@ -75,7 +75,7 @@ func AddSampleOwner(ctx context.Context, db *sql.DB, env config.Env, email, pass
 
 func playSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, chats *conversations.Store, sku int64, ref string, d demo.SampleDeal, wait func(time.Duration)) error {
 	if d.Channel != "" {
-		costs, _ := demo.QuoteCosts(d.Channel, domain.PaymentChannel)
+		costs := demo.QuoteCosts(d.Channel, domain.PaymentChannel, d.Price)
 		order := domain.Demand{SKUID: sku, Channel: d.Channel, Buyer: d.Buyer, Qty: 1, Price: d.Price, Payment: domain.PaymentChannel, Costs: costs}
 		_, err := e.Do(ctx, "channel", "order_confirmed", map[string]string{"order_id": ref}, func(ctx context.Context) (any, error) {
 			return l.CommitOrder(ctx, order, ref)
@@ -95,7 +95,7 @@ func playSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, chats *co
 	if d.Ending == demo.Open {
 		return nil
 	}
-	demand, err := l.ChatDemand(ctx, conv)
+	demand, err := l.ChatDemand(ctx, conv, sku)
 	if err != nil {
 		return err
 	}

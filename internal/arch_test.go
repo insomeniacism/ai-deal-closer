@@ -117,7 +117,7 @@ func TestArahDependensi(t *testing.T) {
 var owners = map[string]string{
 	"skus": "catalog", "mandates": "catalog", "mandate_defaults": "catalog", "product_photos": "catalog", "channel_mappings": "catalog",
 	"demands": "deals", "cost_components": "deals", "allocations": "deals", "promises": "deals",
-	"approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
+	"channel_costs": "deals", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",
 	"agent_tasks": "conversations", "audit_traces": "conversations",
 	"stores": "identity", "users": "identity", "store_members": "identity", "sessions": "identity",

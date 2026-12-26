@@ -30,7 +30,8 @@ func New(db *sql.DB, store domain.StoreID, clock func() time.Time) *Store {
 }
 
 type Conversation struct {
-	ID, SKUID      int64
+	ID             int64
+	SKUID          int64 // 0: buyer belum menyebut produknya
 	Channel, Buyer string
 	OwnerHandles   bool // owner membalas sendiri, agen diam
 }
@@ -57,7 +58,7 @@ type Run struct {
 func (s *Store) now() int64 { return s.clock().UnixMilli() }
 
 func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO conversations (store_id, sku_id, channel, buyer, created_at) VALUES (?,?,?,?,?)`,
+	res, err := s.db.ExecContext(ctx, `INSERT INTO conversations (store_id, sku_id, channel, buyer, created_at) VALUES (?,nullif(?, 0),?,?,?)`,
 		s.id, skuID, channel, buyer, s.now())
 	if err != nil {
 		return 0, err
@@ -67,8 +68,17 @@ func (s *Store) Open(ctx context.Context, skuID int64, channel, buyer string) (i
 
 func (s *Store) Load(ctx context.Context, id int64) (Conversation, error) {
 	c := Conversation{ID: id}
-	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer, &c.OwnerHandles}, `SELECT sku_id, channel, buyer, owner_handles FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
+	err := database.One(ctx, s.db, []any{&c.SKUID, &c.Channel, &c.Buyer, &c.OwnerHandles}, `SELECT coalesce(sku_id, 0), channel, buyer, owner_handles FROM conversations WHERE id = ? AND store_id = ?`, id, s.id)
 	return c, err
+}
+
+// SetProduct mencatat produk yang dibicarakan. Saat buyer pindah produk, harga
+// yang ia sebut sebelum pesan terakhirnya tidak berlaku lagi.
+func (s *Store) SetProduct(ctx context.Context, convID, skuID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE conversations SET sku_id = ?1, terms_from = CASE WHEN sku_id IS NULL THEN 0 ELSE
+		(SELECT coalesce(max(m.id), 0) FROM messages m WHERE m.conversation_id = ?2 AND m.sender = 'buyer') END
+		WHERE id = ?2 AND store_id = ?3 AND sku_id IS NOT ?1`, skuID, convID, s.id)
+	return err
 }
 
 // StartRun menyimpan pesan masuk, menggantikan run lama yang belum selesai, dan
@@ -181,10 +191,11 @@ func (s *Store) AddMessage(ctx context.Context, convID int64, sender, text strin
 	return err
 }
 
-// Said mengembalikan semua pesan satu pihak, terbaru lebih dulu.
+// Said mengembalikan pesan satu pihak tentang produk yang sekarang, terbaru lebih dulu.
 func (s *Store) Said(ctx context.Context, convID int64, sender string) ([]string, error) {
 	return database.List(ctx, s.db, database.Scalar[string],
-		`SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender = ? ORDER BY id DESC`, convID, s.id, sender)
+		`SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender = ?
+		AND id >= (SELECT c.terms_from FROM conversations c WHERE c.id = conversation_id) ORDER BY id DESC`, convID, s.id, sender)
 }
 
 // LastSaid mengembalikan pesan terbaru satu pihak, atau domain.ErrNotFound.

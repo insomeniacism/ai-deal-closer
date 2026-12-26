@@ -112,6 +112,7 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
 | `POST /api/demo/reset` | Kembalikan data contoh (hanya toko demo) |
 | `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, dan batas agen bawaan untuk produk baru |
+| `POST /api/settings/costs` | Biaya per cara jual (`costs`): potongan kanal, biaya pembayaran, ongkir, kemasan, promo, risiko COD, dan apakah COD diterima |
 | `POST /api/products`, `POST /api/products/{id}` | Tambah atau ubah produk; isian yang tidak disebut tidak berubah |
 | `POST /api/products/{id}/archive` | Berhenti menjual atau menjual lagi: `archived` |
 | `GET`, `POST /api/products/{id}/photo` | Foto produk; `data` base64, kosong untuk menghapus |
@@ -119,7 +120,7 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `demo`
 | `POST /api/demands` | Permintaan buyer dari simulator: `channel`, `buyer`, `qty`, `price`, `payment`, dan `sku_id` bila produknya lebih dari satu |
 | `POST /api/demands/{id}/accept-offer` | Buyer menerima tawaran balik agen |
 | `POST /api/approvals/{id}` | Keputusan owner: `approve`, `note`; penolakan boleh membawa `counter` (`price`, `payment`) |
-| `POST /api/conversations` | Buka chat buyer (kanal langsung saja): `channel`, `buyer`, `text`, dan `sku_id` bila produknya lebih dari satu |
+| `POST /api/conversations` | Buka chat buyer (kanal langsung saja): `channel`, `buyer`, `text`. Tanpa `sku_id`, agen mencari produknya dari pesan buyer |
 | `POST /api/conversations/{id}/messages` | Pesan buyer berikutnya: `text` |
 | `POST /api/conversations/{id}/takeover`, `/release` | Owner mengambil alih chat / mengembalikannya ke agen |
 | `POST /api/conversations/{id}/replies` | Balasan owner di chat yang diambil alih: `text` |
@@ -134,6 +135,7 @@ Semua kanal adalah simulator.
 ### Agen
 
 - **Alokasi antar-permintaan** (`internal/agent/agent.go`) deterministik.
+- **Mencari produk** (`internal/modules/catalog/search.go`): agen mencari di katalog dari kata buyer, bertanya bila beberapa cocok, dan menutup tawaran lama saat buyer pindah produk. Keterangan produk hanya dijawab dari isi katalog.
 - **Percakapan buyer** (`internal/agent/loop.go`) dijalankan model lewat tool, maksimal 12 langkah per run. Run disimpan tiap langkah, berhenti saat butuh approval owner, dan bisa diteruskan setelah restart.
 - **Rencana kerja:** agen memecah deal menjadi tahap (cek, nego, approval, reservasi, bayar). Kemajuannya ditandai server dari hasil tool, bukan dari pengakuan model.
 - **Sub-agent** (`internal/agent/subagents.go`), dipisah menurut hak akses:

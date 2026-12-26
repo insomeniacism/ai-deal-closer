@@ -300,6 +300,22 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /api/settings/costs:
+    post:
+      operationId: saveCosts
+      summary: Simpan biaya dan cara bayar yang dipakai agen; deal yang sudah berjalan tidak berubah
+      x-access: owner
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [costs], properties: { costs: { type: array, items: { $ref: '#/components/schemas/ChannelCost' } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/conversations/{id}/takeover:
     post:
       operationId: takeOverChat
@@ -668,7 +684,7 @@ components:
       required: [id, sku_id, channel, buyer, plan, created_at, owner_handles]
       properties:
         id: { type: integer, format: int64 }
-        sku_id: { type: integer, format: int64 }
+        sku_id: { type: integer, format: int64, nullable: true, description: 'null: buyer belum jelas ingin produk yang mana' }
         channel: { type: string }
         buyer: { type: string }
         plan: { type: string, description: 'JSON [{stage,title,status}]' }
@@ -738,13 +754,14 @@ components:
         contribution: { $ref: '#/components/schemas/Rupiah' }
     ChannelCost:
       type: object
-      description: Biaya per unit yang dipakai agen untuk satu cara jual
+      description: Biaya per unit yang dipakai agen untuk satu cara jual. Ongkir, kemasan, dan risiko COD hanya berlaku untuk barang
       additionalProperties: false
-      required: [channel, payment, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss]
+      required: [channel, payment, active, channel_fee_bps, payment_fee, shipping_subsidy, promo, packing, expected_loss]
       properties:
         channel: { type: string }
         payment: { $ref: '#/components/schemas/Payment' }
-        channel_fee: { $ref: '#/components/schemas/Rupiah' }
+        active: { type: boolean, description: Hanya COD yang bisa dimatikan }
+        channel_fee_bps: { type: integer, minimum: 0, maximum: 5000, description: 'Potongan kanal dari harga; 100 = 1%. Hanya untuk checkout di kanal' }
         payment_fee: { $ref: '#/components/schemas/Rupiah' }
         shipping_subsidy: { $ref: '#/components/schemas/Rupiah' }
         promo: { $ref: '#/components/schemas/Rupiah' }
@@ -878,6 +895,7 @@ components:
       type: object
       required: [qty, price, payment]
       properties:
+        sku_id: { type: integer, format: int64, description: Wajib bila produk di chat ini belum jelas }
         qty: { type: integer }
         price: { $ref: '#/components/schemas/Rupiah' }
         payment: { $ref: '#/components/schemas/Payment' }
@@ -903,7 +921,7 @@ components:
       type: object
       required: [channel, buyer, text]
       properties:
-        sku_id: { type: integer, format: int64, description: Boleh kosong bila produknya hanya satu }
+        sku_id: { type: integer, format: int64, description: 'Boleh kosong: agen mencari produknya dari pesan buyer' }
         channel: { type: string }
         buyer: { type: string, minLength: 1, maxLength: 80 }
         text: { type: string, minLength: 1, maxLength: 1000 }

@@ -89,7 +89,7 @@ func (w *world) restart(m llm.Model) {
 		chs = append(chs, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}
 	w.Engine = agent.New(agent.Config{Deals: w.l, Catalog: catalog.New(w.db, w.store), Chats: conversations.New(w.db, w.store, nil),
-		TransferFee: demo.TransferFee, Quote: demo.QuoteCosts, Model: m,
+		Rates: deals.Rates{DB: w.db, Store: w.store, Base: demo.Rates}, Model: m,
 		Notify: func(agent.Trace) {}}, chs...)
 }
 

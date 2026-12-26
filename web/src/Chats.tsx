@@ -26,7 +26,7 @@ export function Chats({ id, deals, act, simulated }: { id: number; deals: Deal[]
               <a className="link inbox-back" href="#/chat">Semua chat</a>
               <p><b>{open.buyer}</b><span className={`stage is-${open.stage}`}>{stageName[open.stage]}</span></p>
               <a className="link" href={open.href}>Buka deal</a>
-              <small className="muted">{open.sku.name}. {open.now}</small>
+              <small className="muted">{open.sku && `${open.sku.name}. `}{open.now}</small>
             </header>
             <Talk key={open.chat!.id} deal={open} act={act} simulated={simulated} />
           </div>

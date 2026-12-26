@@ -138,6 +138,7 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.post("/api/settings/store", `{"name":"Toko Baru"}`, 200)
 	c.post("/api/settings/password", `{"current":"kata-sandi-panjang","next":"kata-sandi-lain-lagi"}`, 200)
 	c.post("/api/settings/limits", limitsBody, 200)
+	c.post("/api/settings/costs", costBody, 200)
 	p := fmt.Sprintf("/api/products/%d", c.post("/api/products", productBody, 200).SKUs[0].ID)
 	c.post(p, `{"category":"Baju"}`, 200)
 	c.post(p+"/photo", photoBody(t), 200)

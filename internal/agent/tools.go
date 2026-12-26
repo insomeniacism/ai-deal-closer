@@ -79,7 +79,11 @@ func (e *Engine) counteroffer(ctx context.Context, a demandArg) (domain.Offer, e
 	if !ch.Policy().DirectNegotiation {
 		return domain.Offer{}, fmt.Errorf("%w: nego langsung tidak diizinkan di %s", domain.ErrInvalidState, d.Channel)
 	}
-	o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
+	fee, err := e.cfg.Rates.TransferFee(ctx, d.Channel)
+	if err != nil {
+		return domain.Offer{}, err
+	}
+	o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, fee)
 	if err != nil {
 		return o, err
 	}

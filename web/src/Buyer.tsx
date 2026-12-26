@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Act } from "./App";
-import type { Message, State } from "./api";
+import type { Message, Sku, State } from "./api";
 import type { Deal } from "./deals";
 import { rupiah, when } from "./format";
 import { Button } from "./ui/ui";
@@ -11,14 +11,12 @@ export function Buyer({ id, store, state, deals, act, refresh }: {
 }) {
   const chat = state.conversations.find((c) => c.id === id);
   const deal = deals.find((d) => d.chat?.id === id);
-  const selling = state.skus.filter((s) => !s.archived);
-  const [choice, setChoice] = useState(() => selling.find((s) => s.available > 0)?.id ?? selling[0]?.id);
-  const sku = state.skus.find((s) => s.id === (chat?.sku_id ?? choice)) ?? state.skus[0]!;
+  const sku = state.skus.find((s) => s.id === chat?.sku_id);
   const [buyer, setBuyer] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState("");
   const log = useRef<HTMLOListElement>(null);
-  const openers = ["Masih ada?", `Bisa ${short(sku.list_price * 0.86)}? Bayar transfer`, ...(sku.kind === "goods" ? ["Mau 1, COD ya"] : [])];
+  const openers = suggestions(state.skus);
   const messages = chat ? state.messages.filter((m) => m.conversation_id === id).reverse() : [];
   const typing = !chat?.owner_handles && (sending !== "" || deal?.run?.status === "running");
   // Pesan yang baru dikirim tampil dulu sampai server mengembalikannya.
@@ -36,7 +34,7 @@ export function Buyer({ id, store, state, deals, act, refresh }: {
     let ok: unknown;
     if (chat) ok = await act(`/api/conversations/${id}/messages`, { text: body });
     else {
-      const started = await act("/api/conversations", { sku_id: sku.id, channel: "whatsapp", buyer: name, text: body });
+      const started = await act("/api/conversations", { channel: "whatsapp", buyer: name, text: body });
       ok = started;
       const made = started?.conversations.find((c) => !known.has(c.id));
       if (made) location.hash = `#/beli/${made.id}`;
@@ -66,17 +64,12 @@ export function Buyer({ id, store, state, deals, act, refresh }: {
       </div>
 
       <section aria-label="HP buyer" className="phone">
-        <header><b>{store}</b><span>{sku.name}</span></header>
+        <header><b>{store}</b><span>{sku ? sku.name : chat ? "Belum memilih produk" : "Chat baru"}</span></header>
         <ol ref={log} tabIndex={0} aria-live="polite" aria-label="Isi chat">
           {!chat && !sending && (
             <li className="phone-start">
-              {selling.length > 1 && (
-                <label>Produk yang ditanyakan
-                  <select value={sku.id} onChange={(e) => setChoice(Number(e.target.value))}>{selling.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-                </label>
-              )}
               <label>Nama buyer<input maxLength={60} placeholder="Buyer baru" value={buyer} onChange={(e) => setBuyer(e.target.value)} /></label>
-              <p>Tulis tawaran sendiri, atau mulai dengan:</p>
+              <p>Tulis pesan sendiri, atau mulai dengan:</p>
               <div>{openers.map((o) => <button key={o} onClick={() => send(o)}>{o}</button>)}</div>
             </li>
           )}
@@ -91,6 +84,20 @@ export function Buyer({ id, store, state, deals, act, refresh }: {
       </section>
     </main>
   );
+}
+
+/** Contoh pesan dari isi katalog, supaya langsung cocok dengan toko ini. */
+function suggestions(skus: Sku[]) {
+  const ready = skus.filter((s) => !s.archived && s.available > 0);
+  const first = ready[0] ?? skus.find((s) => !s.archived);
+  if (!first) return ["Halo, jual apa saja?"];
+  const group = ready.map((s) => s.category).find((c, i, all) => c && all.indexOf(c) !== i);
+  const other = ready.find((s) => s.kind !== "goods" && s.attributes.length > 0) ?? ready.find((s) => s.category !== first.category);
+  return [
+    group ? `Ada ${group.toLowerCase()} apa saja?` : `${first.name} masih ada?`,
+    `${first.name} bisa ${short(first.list_price * 0.86)}? Transfer`,
+    ...(other ? [other.attributes[0] ? `${other.name}, ${other.attributes[0].name.toLowerCase()} berapa?` : `Kalau ${other.name.toLowerCase()} ada?`] : []),
+  ];
 }
 
 /** Nominal seperti ditulis orang di chat: 430rb, 1,2 juta. */

@@ -122,9 +122,13 @@ func (e *Engine) dealEconomics(ctx context.Context, approvalID int64) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	fee, err := e.cfg.Rates.TransferFee(ctx, d.Channel)
+	if err != nil {
+		return nil, err
+	}
 	c := domain.Contribution(d.Price, cogs, d.Costs)
 	return economics{d.Channel, d.Buyer, reason, d.Qty, d.Price, d.Payment, cogs, d.Costs, c, m.MinContribution,
-		max(0, m.MinContribution-c), m.ListPrice, m.MinPrice, domain.Counter(d, cogs, m, e.cfg.TransferFee, 1)}, nil
+		max(0, m.MinContribution-c), m.ListPrice, m.MinPrice, domain.Counter(d, cogs, m, fee, 1)}, nil
 }
 
 func (e *Engine) stockPosition(ctx context.Context, approvalID int64) (any, error) {
@@ -353,6 +357,14 @@ func (e *Engine) review(ctx context.Context, c conversation, r *run, text string
 	if err != nil {
 		return verdict{}, err
 	}
+	// Kalimat yang ditulis owner sendiri di katalog bukan janji kosong.
+	own := strings.ReplaceAll(text, facts.Description, "")
+	for _, a := range facts.Attributes {
+		own = strings.ReplaceAll(own, a.Name+": "+a.Value, "")
+	}
+	if !risky(own) {
+		return verdict{OK: true}, nil
+	}
 	b, err := json.Marshal(map[string]any{"jawaban": text, "fakta": facts})
 	if err != nil {
 		return verdict{}, err
@@ -449,7 +461,7 @@ func (e *Engine) setPlan(ctx context.Context, convID int64, steps []planStep) (a
 func (e *Engine) progress(ctx context.Context, convID int64, tool string, result any) error {
 	var stage, status string
 	switch tool {
-	case "get_deal_context":
+	case "get_deal_context", "choose_product":
 		stage, status = "cek", "done"
 	case "submit_offer":
 		stage, status = "nego", "active"

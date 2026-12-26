@@ -328,6 +328,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simpan biaya dan cara bayar yang dipakai agen; deal yang sudah berjalan tidak berubah */
+        post: operations["saveCosts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{id}/takeover": {
         parameters: {
             query?: never;
@@ -690,8 +707,11 @@ export interface components {
         Conversation: {
             /** Format: int64 */
             id: number;
-            /** Format: int64 */
-            sku_id: number;
+            /**
+             * Format: int64
+             * @description null: buyer belum jelas ingin produk yang mana
+             */
+            sku_id: number | null;
             channel: string;
             buyer: string;
             /** @description JSON [{stage,title,status}] */
@@ -766,11 +786,14 @@ export interface components {
             buyers: number;
             contribution: components["schemas"]["Rupiah"];
         };
-        /** @description Biaya per unit yang dipakai agen untuk satu cara jual */
+        /** @description Biaya per unit yang dipakai agen untuk satu cara jual. Ongkir, kemasan, dan risiko COD hanya berlaku untuk barang */
         ChannelCost: {
             channel: string;
             payment: components["schemas"]["Payment"];
-            channel_fee: components["schemas"]["Rupiah"];
+            /** @description Hanya COD yang bisa dimatikan */
+            active: boolean;
+            /** @description Potongan kanal dari harga; 100 = 1%. Hanya untuk checkout di kanal */
+            channel_fee_bps: number;
             payment_fee: components["schemas"]["Rupiah"];
             shipping_subsidy: components["schemas"]["Rupiah"];
             promo: components["schemas"]["Rupiah"];
@@ -877,6 +900,11 @@ export interface components {
             text: string;
         };
         OwnerDeal: {
+            /**
+             * Format: int64
+             * @description Wajib bila produk di chat ini belum jelas
+             */
+            sku_id?: number;
             qty: number;
             price: components["schemas"]["Rupiah"];
             payment: components["schemas"]["Payment"];
@@ -900,7 +928,7 @@ export interface components {
         NewConversation: {
             /**
              * Format: int64
-             * @description Boleh kosong bila produknya hanya satu
+             * @description Boleh kosong: agen mencari produknya dari pesan buyer
              */
             sku_id?: number;
             channel: string;
@@ -1375,6 +1403,30 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Defaults"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    saveCosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    costs: components["schemas"]["ChannelCost"][];
+                };
             };
         };
         responses: {

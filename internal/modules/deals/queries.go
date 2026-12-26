@@ -31,9 +31,10 @@ func (l *Ledger) PendingApprovals(ctx context.Context) ([]int64, error) {
 	return database.List(ctx, l.db, database.Scalar[int64], `SELECT id FROM approvals WHERE store_id = ? AND status = 'pending' ORDER BY id`, l.store)
 }
 
-// ChatDemand adalah permintaan terbaru satu percakapan, atau domain.ErrNotFound.
-func (l *Ledger) ChatDemand(ctx context.Context, convID int64) (domain.Demand, error) {
-	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? ORDER BY d.id DESC LIMIT 1`, convID)
+// ChatDemand adalah permintaan terbaru satu percakapan untuk satu produk, atau
+// domain.ErrNotFound.
+func (l *Ledger) ChatDemand(ctx context.Context, convID, skuID int64) (domain.Demand, error) {
+	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? AND d.sku_id = ? ORDER BY d.id DESC LIMIT 1`, convID, skuID)
 	if err != nil {
 		return domain.Demand{}, err
 	}
@@ -154,5 +155,5 @@ func StoresWithPendingApproval(ctx context.Context, q database.Querier) ([]domai
 
 // Clear mengosongkan data satu toko.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
-	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demands")
+	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demands", "channel_costs")
 }

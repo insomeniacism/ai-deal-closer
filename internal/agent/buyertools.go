@@ -16,6 +16,7 @@ import (
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
 )
@@ -30,7 +31,13 @@ var buyerToolDefs = []llm.ToolDef{
 		Parameters: json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object",` +
 			`"properties":{"stage":{"type":"string","enum":["cek","nego","approval","reservasi","bayar"]},"title":{"type":"string"}},` +
 			`"required":["stage","title"],"additionalProperties":false}}},"required":["steps"],"additionalProperties":false}`)},
-	{Name: "get_deal_context", Description: "Produk, harga normal, stok tersedia, dan status deal buyer ini.", Parameters: json.RawMessage(noArgs)},
+	{Name: "search_products", Description: "Cari produk toko dari kata-kata buyer: nama, warna, ukuran, atau jenis. Query kosong menampilkan kategori yang dijual.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Ciri produk yang disebut buyer, mis. sepatu hitam 41"}},` +
+			`"required":["query"],"additionalProperties":false}`)},
+	{Name: "choose_product", Description: "Tetapkan produk yang dibicarakan, setelah jelas mana yang dimaksud buyer. Hasilnya data lengkap produk itu.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"product_id":{"type":"integer","description":"product_id dari search_products"}},` +
+			`"required":["product_id"],"additionalProperties":false}`)},
+	{Name: "get_deal_context", Description: "Produk yang dibicarakan beserta keterangannya, harga normal, stok tersedia, cara bayar, dan status deal buyer ini.", Parameters: json.RawMessage(noArgs)},
 	{Name: "submit_offer", Description: "Catat permintaan buyer (jumlah, harga per unit, metode bayar) dan periksa terhadap mandat owner.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
 			`"qty":{"type":"integer","minimum":1},` +
@@ -47,14 +54,21 @@ var buyerToolDefs = []llm.ToolDef{
 }
 
 type dealView struct {
-	Product   string        `json:"product"`
-	ListPrice domain.Rupiah `json:"list_price"`
-	Available int           `json:"available"`
-	Deal      *deal         `json:"deal,omitempty"`
-	OpenOffer *offerView    `json:"open_offer,omitempty"`
-	LinkSent  bool          `json:"payment_link_sent"`
-	HasPlan   bool          `json:"has_plan"`
-	Hint      string        `json:"hint"` // langkah yang masuk akal dari keadaan ini
+	// ProductID 0: buyer belum jelas ingin produk yang mana.
+	ProductID     int64                  `json:"product_id"`
+	Product       string                 `json:"product,omitempty"`
+	Kind          catalog.Kind           `json:"kind,omitempty"`
+	Description   string                 `json:"description,omitempty"`
+	Attributes    []catalog.Attribute    `json:"attributes,omitempty"`
+	ListPrice     domain.Rupiah          `json:"list_price,omitempty"`
+	Available     *int                   `json:"available,omitempty"` // kosong untuk jasa
+	Payments      []domain.PaymentMethod `json:"payment_methods,omitempty"`
+	OtherProducts int                    `json:"other_products"` // produk lain yang juga dijual
+	Deal          *deal                  `json:"deal,omitempty"`
+	OpenOffer     *offerView             `json:"open_offer,omitempty"`
+	LinkSent      bool                   `json:"payment_link_sent"`
+	HasPlan       bool                   `json:"has_plan"`
+	Hint          string                 `json:"hint"` // langkah yang masuk akal dari keadaan ini
 }
 
 type deal struct {
@@ -99,12 +113,14 @@ func (e *Engine) callBuyerTool(ctx context.Context, c conversation, call llm.Cal
 		return m, 0, err
 	} else if now.OwnerHandles {
 		return m, 0, conversations.ErrRunClosed
+	} else {
+		c = now // produknya bisa berganti di tengah run
 	}
 	start := time.Now()
 	var v any
 	var terr error
 	// get_deal_context wajar diulang setelah keadaan berubah.
-	if times > maxRepeats && call.Name != "get_deal_context" {
+	if times > maxRepeats && !slices.Contains([]string{"get_deal_context", "choose_product"}, call.Name) {
 		terr = fmt.Errorf("%w: panggilan yang sama sudah diulang %d kali, ganti cara atau jawab buyer", domain.ErrInvalidState, times)
 	} else {
 		v, terr = e.buyerTool(ctx, c, call)
@@ -169,12 +185,22 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 			Title string `json:"title"`
 		} `json:"steps"`
 	}
+	var search struct {
+		Query string `json:"query"`
+	}
+	var choice struct {
+		ProductID int64 `json:"product_id"`
+	}
 	var target any = &struct{}{}
 	switch tc.Name {
 	case "submit_offer":
 		target = &in
 	case "request_approval":
 		target = &why
+	case "search_products":
+		target = &search
+	case "choose_product":
+		target = &choice
 	case "set_plan":
 		target = &plan
 	case "get_deal_context", "counteroffer", "accept_offer", "reserve_stock", "create_payment_link":
@@ -184,8 +210,13 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	if err := decodeArgs(tc.Args, target); err != nil {
 		return nil, err
 	}
-	if tc.Name == "get_deal_context" {
+	switch tc.Name {
+	case "get_deal_context":
 		return e.dealContext(ctx, c)
+	case "search_products":
+		return e.searchProducts(ctx, search.Query)
+	case "choose_product":
+		return e.chooseProduct(ctx, c, choice.ProductID)
 	}
 	if tc.Name == "set_plan" {
 		var steps []planStep
@@ -194,7 +225,10 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		}
 		return e.setPlan(ctx, c.ID, steps)
 	}
-	d, err := e.currentDemand(ctx, c.ID)
+	if c.SKUID == 0 {
+		return nil, fmt.Errorf("%w: produknya belum jelas, gunakan search_products lalu choose_product dulu", domain.ErrInvalidState)
+	}
+	d, err := e.currentDemand(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +249,11 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	}
 	switch tc.Name {
 	case "counteroffer":
-		o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, e.cfg.TransferFee)
+		fee, err := e.cfg.Rates.TransferFee(ctx, c.Channel)
+		if err != nil {
+			return nil, err
+		}
+		o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, fee)
 		return offerView{o.Price, o.Payment, o.Final}, err
 	case "accept_offer":
 		if err := e.checkOfferSeen(ctx, c, d); err != nil {
@@ -334,7 +372,7 @@ func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.
 // unrecordedPrice melaporkan bahwa pesan terakhir buyer berisi harga baru yang
 // belum dicatat, sehingga jawaban model pasti memakai syarat lama.
 func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, error) {
-	d, err := e.currentDemand(ctx, c.ID)
+	d, err := e.currentDemand(ctx, c)
 	if err != nil || d == nil || d.Status != "new" {
 		return false, err
 	}
@@ -377,10 +415,94 @@ func (e *Engine) saidAmounts(ctx context.Context, convID int64, sender string) (
 	return out, nil
 }
 
+type productView struct {
+	ProductID   int64               `json:"product_id"`
+	Name        string              `json:"name"`
+	Kind        catalog.Kind        `json:"kind"`
+	Category    string              `json:"category,omitempty"`
+	Description string              `json:"description,omitempty"`
+	Attributes  []catalog.Attribute `json:"attributes,omitempty"`
+	ListPrice   domain.Rupiah       `json:"list_price"`
+	Available   *int                `json:"available,omitempty"` // kosong untuk jasa
+}
+
+type searchResult struct {
+	Matches []productView `json:"matches"`
+	Total   int           `json:"total"` // jumlah semua yang cocok, matches hanya sebagian
+	// Clear: hanya satu produk yang cocok, jadi tidak perlu bertanya lagi.
+	Clear      bool     `json:"clear"`
+	Unmatched  []string `json:"unmatched_words,omitempty"`
+	Categories []string `json:"categories,omitempty"`
+	Hint       string   `json:"hint"`
+}
+
+const maxMatches = 6
+
+func (e *Engine) searchProducts(ctx context.Context, query string) (any, error) {
+	if len(query) > maxText {
+		return nil, fmt.Errorf("%w: query terlalu panjang", errArgs)
+	}
+	f, err := e.cfg.Catalog.Search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	free, err := e.cfg.Deals.Levels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := searchResult{Matches: []productView{}, Total: len(f.Matches), Clear: f.Clear, Unmatched: f.Unmatched}
+	if !f.Clear {
+		// Yang masih ada stoknya ditawarkan lebih dulu.
+		slices.SortStableFunc(f.Matches, func(a, b catalog.SKU) int { return min(free[b.ID], 1) - min(free[a.ID], 1) })
+	}
+	for _, s := range f.Matches[:min(len(f.Matches), maxMatches)] {
+		p := productView{s.ID, s.Name, s.Kind, s.Category, s.Description, s.Attributes, s.Mandate.ListPrice, nil}
+		if d := []rune(p.Description); len(d) > 200 {
+			p.Description = string(d[:200])
+		}
+		if n := free[s.ID]; s.Kind != catalog.Service {
+			p.Available = &n
+		}
+		r.Matches = append(r.Matches, p)
+	}
+	switch {
+	case r.Clear:
+		r.Hint = "Hanya satu yang cocok. Panggil choose_product."
+	case r.Total > 0:
+		r.Hint = "Belum jelas yang mana. Sebutkan pilihannya dan tanyakan, jangan menebak."
+	default:
+		r.Hint = "Tidak ada yang cocok. Katakan apa adanya, lalu tawarkan kategori yang dijual."
+		r.Categories = f.Categories[:min(len(f.Categories), 8)]
+	}
+	return r, nil
+}
+
+// chooseProduct menetapkan produk percakapan. Permintaan atas produk lama yang
+// belum sepakat ditutup, supaya agen tidak menahan stok yang tidak jadi dibeli.
+func (e *Engine) chooseProduct(ctx context.Context, c conversation, id int64) (any, error) {
+	if id != c.SKUID {
+		s, err := e.cfg.Catalog.Load(ctx, id)
+		if errors.Is(err, domain.ErrNotFound) || err == nil && s.Archived {
+			return nil, fmt.Errorf("%w: product_id %d tidak dijual, pakai hasil search_products", domain.ErrInvalidInput, id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := errors.Join(e.cfg.Deals.LeaveProducts(ctx, c.ID, id), e.cfg.Chats.SetProduct(ctx, c.ID, id)); err != nil {
+			return nil, err
+		}
+		c.SKUID = id
+	}
+	return e.dealContext(ctx, c)
+}
+
 func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Demand, qty int, price domain.Rupiah, pay domain.PaymentMethod) (any, error) {
-	costs, ok := e.cfg.Quote(c.Channel, pay)
-	if !ok || qty < 1 || qty > 1_000 || price > 1_000_000_000 {
-		return nil, fmt.Errorf("%w: jumlah, harga, atau metode bayar tidak didukung", domain.ErrInvalidInput)
+	if qty < 1 || qty > 1_000 || price > 100_000_000_000 {
+		return nil, fmt.Errorf("%w: jumlah atau harga tidak didukung", domain.ErrInvalidInput)
+	}
+	costs, err := e.cfg.Rates.Quote(ctx, c.Channel, pay, c.SKUID, price)
+	if err != nil {
+		return nil, err
 	}
 	var id int64
 	switch {
@@ -394,7 +516,6 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 			}
 		}
 	default: // belum ada, atau deal sebelumnya sudah selesai
-		var err error
 		id, err = e.cfg.Deals.AddDemand(ctx, domain.Demand{SKUID: c.SKUID, Channel: c.Channel, Buyer: c.Buyer,
 			Qty: qty, Price: price, Payment: pay, Costs: costs, ConversationID: c.ID})
 		if err != nil {
@@ -464,13 +585,32 @@ func (e *Engine) linkForChat(ctx context.Context, d *domain.Demand) (any, error)
 }
 
 func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, err error) {
+	if v.OtherProducts, err = e.cfg.Catalog.Selling(ctx); err != nil {
+		return v, err
+	}
+	if c.SKUID == 0 {
+		p, err := e.loadPlan(ctx, c.ID)
+		v.HasPlan = len(p) > 0
+		v.Hint = "Produknya belum jelas. Panggil search_products dengan ciri yang disebut buyer. Bila buyer hanya menyapa, tanyakan ia mencari apa."
+		return v, err
+	}
 	s, err := e.cfg.Catalog.Load(ctx, c.SKUID)
 	if err != nil {
 		return v, err
 	}
-	v.Product, v.ListPrice = s.Name, s.Mandate.ListPrice
-	if v.Available, err = e.cfg.Deals.Available(ctx, c.SKUID); err != nil {
+	if !s.Archived {
+		v.OtherProducts--
+	}
+	v.ProductID, v.Product, v.Kind, v.Description, v.Attributes, v.ListPrice = s.ID, s.Name, s.Kind, s.Description, s.Attributes, s.Mandate.ListPrice
+	if v.Payments, err = e.cfg.Rates.Payments(ctx, c.Channel, s.Kind); err != nil {
 		return v, err
+	}
+	free, err := e.cfg.Deals.Available(ctx, c.SKUID)
+	if err != nil {
+		return v, err
+	}
+	if s.Kind != catalog.Service {
+		v.Available = &free
 	}
 	p, err := e.loadPlan(ctx, c.ID)
 	if err != nil {
@@ -478,7 +618,7 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	}
 	v.HasPlan = len(p) > 0
 	v.Hint = "Bila buyer menyebut harga atau ingin membeli, panggil submit_offer. Bila hanya bertanya, jawab saja."
-	d, err := e.currentDemand(ctx, c.ID)
+	d, err := e.currentDemand(ctx, c)
 	if err != nil || d == nil {
 		return v, err
 	}
@@ -505,9 +645,10 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	return v, nil
 }
 
-// currentDemand adalah permintaan terbaru percakapan ini, atau nil.
-func (e *Engine) currentDemand(ctx context.Context, convID int64) (*domain.Demand, error) {
-	d, err := e.cfg.Deals.ChatDemand(ctx, convID)
+// currentDemand adalah permintaan terbaru percakapan ini untuk produk yang
+// sedang dibicarakan, atau nil.
+func (e *Engine) currentDemand(ctx context.Context, c conversation) (*domain.Demand, error) {
+	d, err := e.cfg.Deals.ChatDemand(ctx, c.ID, c.SKUID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil
 	}

@@ -163,7 +163,7 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 ### Opsional (Hanya Jika Core Selesai Sebelum 2 Januari 2027)
 
 - Notifikasi & tombol approval nyata melalui **Telegram Bot** (webhook/long-polling).
-- Integrasi nyata **Payment Gateway Sandbox** (Midtrans/Xendit) atau **Shopify Development Store**.
+- Integrasi nyata **Payment Gateway Sandbox** (DOKU Checkout) atau **Shopify Development Store**.
 
 ### Sengaja Di Luar Scope MVP (Masuk Roadmap Proposal)
 

@@ -14,12 +14,13 @@ import (
 type Shop struct {
 	Act     httpapi.Act
 	FindSKU func(ctx context.Context, channel, externalSKU string) (int64, error)
-	Commit  func(ctx context.Context, d domain.Demand, externalID string) (any, error)
+	// Quote menghitung biaya per unit untuk checkout di kanal.
+	Quote  func(ctx context.Context, channel string, pay domain.PaymentMethod, skuID int64, price domain.Rupiah) (domain.Costs, error)
+	Commit func(ctx context.Context, d domain.Demand, externalID string) (any, error)
 }
 
 // HTTP menerima kejadian dari kanal penjualan.
 type HTTP struct {
-	Quote  func(channel string, pay domain.PaymentMethod) (domain.Costs, bool)
 	Open   func(context.Context, domain.StoreID) (Shop, error)
 	Secret []byte
 }
@@ -44,10 +45,6 @@ func (h HTTP) order(r *http.Request) (any, error) {
 	if err := httpapi.ReadSigned(r, h.Secret, &in); err != nil {
 		return nil, err
 	}
-	costs, ok := h.Quote(in.Channel, domain.PaymentChannel)
-	if !ok {
-		return nil, fmt.Errorf("%w: kanal %q tidak menerima checkout", domain.ErrInvalidInput, in.Channel)
-	}
 	shop, err := h.Open(r.Context(), in.StoreID)
 	if err != nil {
 		return nil, err
@@ -57,6 +54,10 @@ func (h HTTP) order(r *http.Request) (any, error) {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, fmt.Errorf("%w: SKU kanal %q belum dipetakan", err, in.ExternalSKU)
 		}
+		if err != nil {
+			return nil, err
+		}
+		costs, err := shop.Quote(ctx, in.Channel, domain.PaymentChannel, sku, in.Price)
 		if err != nil {
 			return nil, err
 		}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -35,21 +36,30 @@ func (t *tenant) handover(r *http.Request, convID int64, owner bool) (any, error
 
 func (t *tenant) reply(r *http.Request, convID int64, text string) (any, error) {
 	return t.act(r, "owner", "owner_replied", map[string]any{"conversation_id": convID, "text": text}, func(ctx context.Context) (any, error) {
-		if _, err := t.ownedChat(ctx, convID); err != nil {
+		if _, err := t.ownedChat(ctx, convID, 0); err != nil {
 			return nil, err
 		}
 		return nil, t.chats.AddMessage(ctx, convID, "owner", text)
 	})
 }
 
-// ownedChat mengembalikan pihak-pihak di chat yang sedang dipegang owner.
-func (t *tenant) ownedChat(ctx context.Context, convID int64) (domain.Demand, error) {
+// ownedChat mengembalikan pihak-pihak di chat yang sedang dipegang owner. skuID
+// tidak nol mengganti produk yang dibicarakan.
+func (t *tenant) ownedChat(ctx context.Context, convID, skuID int64) (domain.Demand, error) {
 	c, err := t.chats.Load(ctx, convID)
 	if err != nil {
 		return domain.Demand{}, err
 	}
 	if !c.OwnerHandles {
 		return domain.Demand{}, fmt.Errorf("%w: ambil alih chat ini dulu", domain.ErrInvalidState)
+	}
+	if skuID != 0 && skuID != c.SKUID {
+		if c.SKUID, err = t.catalog.Pick(ctx, skuID); err != nil {
+			return domain.Demand{}, err
+		}
+		if err := errors.Join(t.chats.SetProduct(ctx, convID, skuID), t.ledger.LeaveProducts(ctx, convID, skuID)); err != nil {
+			return domain.Demand{}, err
+		}
 	}
 	return domain.Demand{SKUID: c.SKUID, Channel: c.Channel, Buyer: c.Buyer, ConversationID: c.ID}, nil
 }

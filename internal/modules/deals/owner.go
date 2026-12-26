@@ -96,13 +96,13 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 		return p, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		last, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? ORDER BY d.id DESC LIMIT 1`, d.ConversationID)
+		last, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND d.sku_id = ? ORDER BY d.id DESC LIMIT 1`, d.ConversationID, d.SKUID)
 		if err != nil {
 			return err
 		}
 		switch {
 		case len(last) > 0 && last[0].Status == "reserved":
-			return fmt.Errorf("%w: deal di chat ini masih menunggu pembayaran", domain.ErrInvalidState)
+			return fmt.Errorf("%w: deal produk ini masih menunggu pembayaran", domain.ErrInvalidState)
 		case len(last) > 0 && (last[0].Status == "new" || last[0].Status == "waitlisted" || last[0].Status == "needs_approval"):
 			d.ID = last[0].ID
 			err = l.changeTerms(ctx, tx, d.ID, d.Qty, d.Price, d.Payment, d.Costs)

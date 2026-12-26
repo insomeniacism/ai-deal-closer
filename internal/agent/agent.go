@@ -22,15 +22,13 @@ import (
 )
 
 type Config struct {
-	Deals       Deals
-	Catalog     Catalog
-	Chats       Chats
-	TransferFee domain.Rupiah
-	// Quote menghitung biaya per unit; false bila kombinasinya tidak didukung.
-	Quote  func(channel string, pay domain.PaymentMethod) (domain.Costs, bool)
-	Model  llm.Model
-	Notify func(Trace)      // dipanggil untuk setiap jejak audit
-	Now    func() time.Time // boleh nil
+	Deals   Deals
+	Catalog Catalog
+	Chats   Chats
+	Rates   Rates
+	Model   llm.Model
+	Notify  func(Trace)      // dipanggil untuk setiap jejak audit
+	Now     func() time.Time // boleh nil
 }
 
 type Engine struct {

@@ -9,7 +9,7 @@ import (
 
 type ConversationView struct {
 	ID        int64  `json:"id"`
-	SKUID     int64  `json:"sku_id"`
+	SKUID     *int64 `json:"sku_id"` // null: produknya belum jelas
 	Channel   string `json:"channel"`
 	Buyer     string `json:"buyer"`
 	Plan      string `json:"plan"` // JSON [{stage,title,status}]

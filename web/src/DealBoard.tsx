@@ -52,7 +52,7 @@ export function Rows({ deals, plain }: { deals: Deal[]; plain?: boolean }) {
       {deals.map((d) => (
         <li key={d.key}>
           <a href={d.href}>
-            <span className="rows-first"><Who d={d} /><small className="muted">{d.sku.name}</small></span>
+            <span className="rows-first"><Who d={d} /><small className="muted">{d.sku?.name ?? "Belum memilih produk"}</small></span>
             <span className="rows-price">{d.demand ? <>{d.demand.qty > 1 && `${d.demand.qty} × `}{rupiah(d.demand.price)}</> : "Belum menawar"}</span>
             {!plain && <span><span className={`stage is-${d.stage}`}>{stageName[d.stage]}</span></span>}
             <span className={d.problem ? "rows-now is-short" : "rows-now muted"}>{d.now}</span>
@@ -69,7 +69,7 @@ function Card({ d }: { d: Deal }) {
     <li>
       <a href={d.href}>
         <Who d={d} />
-        <small className="muted">{d.sku.name}</small>
+        <small className="muted">{d.sku?.name ?? "Belum memilih produk"}</small>
         {d.demand && <p className="card-price">{d.demand.qty > 1 && `${d.demand.qty} × `}{rupiah(d.demand.price)}</p>}
         <p className="muted">{d.now}</p>
         <time className="muted">{ago(d.at)}</time>

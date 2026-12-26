@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Act } from "./App";
 import type { Approval, Message, Payment, Sku, State, Task } from "./api";
-import { costFor, floorPrice, stageName, termsOf, totalCost, type Deal } from "./deals";
+import { floorPrice, ratesFor, stageName, termsOf, totalCost, type Deal } from "./deals";
 import { ago, channelName, costParts, modelName, parse, paymentName, rupiah, when } from "./format";
 import { Traces } from "./Traces";
 import { ChannelIcon } from "./ui/Icon";
@@ -21,9 +21,9 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
         <h1 className="t-xl">{title(deal)}</h1>
         <p>
           <span className={`stage is-${deal.stage}`}>{stageName[deal.stage]}</span>
-          <a className="link" href={`#/produk/${deal.sku.id}`}>{deal.sku.name}</a>
+          {deal.sku && <a className="link" href={`#/produk/${deal.sku.id}`}>{deal.sku.name}</a>}
           <span><ChannelIcon channel={deal.channel} size={14} />{channelName(deal.channel)}</span>
-          {d && <span>{deal.sku.kind === "goods" ? `${d.qty} unit, ` : ""}{paymentName[d.payment]}</span>}
+          {d && <span>{deal.sku?.kind === "goods" ? `${d.qty} unit, ` : ""}{paymentName[d.payment]}</span>}
           <span className={deal.problem ? "is-short" : ""}>{deal.now}</span>
         </p>
       </header>
@@ -114,7 +114,7 @@ function Bubble({ m, buyer, state, first }: { m: Message; buyer: string; state: 
 const advice: Record<string, string> = { approve: "menyarankan setuju", reject: "menyarankan tolak", counter: "menyarankan tawar balik" };
 
 function Decide({ a, deal, state, act }: Props & { a: Approval }) {
-  const { sku } = deal;
+  const sku = deal.sku!; // approval selalu menyangkut satu produk
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
   const gap = sku.min_contribution - a.contribution;
@@ -159,15 +159,27 @@ function Finding({ title, task }: { title: string; task?: Task }) {
 /** Owner memegang chat: setelah sepakat, ia mengunci sendiri syaratnya. */
 function Close({ deal, state, act }: Props) {
   const [busy, setBusy] = useState(false);
+  const selling = state.skus.filter((s) => !s.archived || s.id === deal.sku?.id);
+  const [choice, setChoice] = useState(deal.sku?.id ?? 0);
+  const sku = selling.find((s) => s.id === choice);
+  const known = sku && sku.id === deal.sku?.id ? deal.demand : undefined;
   return (
     <section aria-labelledby="kunci" className="decide">
       <h2 id="kunci" className="t-lg">Sudah sepakat dengan {deal.buyer}?</h2>
       <p>Isi syaratnya. Stok langsung ditahan dan tautan bayar terkirim ke chat.</p>
-      <TermsForm
-        state={state} sku={deal.sku} channel={deal.channel} busy={busy} submit="Kunci dan kirim tautan" withQty
-        price={deal.demand?.price} payment={deal.demand?.payment ?? "transfer"} qty={deal.demand?.qty}
-        onSubmit={async (t) => { setBusy(true); await act(`/api/conversations/${deal.chat!.id}/deal`, t); setBusy(false); }}
-      />
+      {selling.length > 1 && (
+        <label className="pick-product">Produk
+          <select value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
+            {!deal.sku && <option value={0}>Pilih produk</option>}
+            {selling.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      )}
+      {sku && <TermsForm
+        key={sku.id} state={state} sku={sku} channel={deal.channel} busy={busy} submit="Kunci dan kirim tautan" withQty={sku.kind !== "single"}
+        price={known?.price} payment={known?.payment ?? "transfer"} qty={known?.qty}
+        onSubmit={async (t) => { setBusy(true); await act(`/api/conversations/${deal.chat!.id}/deal`, { ...t, sku_id: sku.id }); setBusy(false); }}
+      />}
     </section>
   );
 }
@@ -177,8 +189,9 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
   price?: number; payment: Payment; qty?: number;
   onSubmit: (t: { qty: number; price: number; payment: Payment }) => void; onCancel?: () => void;
 }) {
-  const cost = (p: Payment) => { const c = costFor(state, channel, p); return c ? totalCost(c) : 0; };
-  const [payment, setPayment] = useState<Payment>(init.payment);
+  const ways = ratesFor(state, sku.kind).filter((c) => c.channel === channel);
+  const cost = (p: Payment) => { const c = ways.find((c) => c.payment === p); return c ? totalCost(c, sku.kind, sku.list_price) : 0; };
+  const [payment, setPayment] = useState<Payment>(ways.some((c) => c.payment === init.payment) ? init.payment : "transfer");
   const [price, setPrice] = useState(init.price ?? floorPrice(sku, cost(init.payment)));
   const [qty, setQty] = useState(init.qty ?? 1);
   const left = price - sku.cogs - cost(payment);
@@ -188,7 +201,7 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
       {withQty && <label className="is-qty">Jumlah<input type="number" min={1} max={1000} required value={qty} onChange={(e) => setQty(Number(e.target.value))} /></label>}
       <label>Cara bayar
         <select value={payment} onChange={(e) => setPayment(e.target.value as Payment)}>
-          {state.costs.filter((c) => c.channel === channel).map((c) => <option key={c.payment} value={c.payment}>{paymentName[c.payment]}</option>)}
+          {ways.map((c) => <option key={c.payment} value={c.payment}>{paymentName[c.payment]}</option>)}
         </select>
       </label>
       <p aria-live="polite">Toko menyimpan {rupiah(left)} per unit{left < sku.min_contribution && `, kurang ${rupiah(sku.min_contribution - left)} dari batas`}</p>
@@ -203,7 +216,7 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
 /* ---------- Hitungan dan riwayat ---------- */
 
 function Sums({ deal }: { deal: Deal }) {
-  const { sku } = deal;
+  const sku = deal.sku!;
   const d = deal.demand!;
   const gap = sku.min_contribution - d.contribution;
   return (

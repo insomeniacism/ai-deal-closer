@@ -4,7 +4,7 @@ import { Buyer } from "./Buyer";
 import { Chats } from "./Chats";
 import { DealPage } from "./DealPage";
 import { Deals } from "./DealBoard";
-import { dealsOf, stageName, type Stage } from "./deals";
+import { chatDeals, dealsOf, stageName, type Stage } from "./deals";
 import { Home } from "./Home";
 import { Catalog } from "./Catalog";
 import { ImportCsv } from "./ImportCsv";
@@ -86,9 +86,10 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
         break;
       case "deal": {
         if (!id || stage) return <Deals deals={deals} stage={stage} />;
-        const deal = deals.find((d) => d.href === `#/deal/${id}`);
+        // Alamat chat (c12) tetap berlaku setelah tawaran pertamanya tercatat sebagai deal.
+        const deal = deals.find((d) => d.href === `#/deal/${id}`) ?? chatDeals(deals).find((d) => id === `c${d.chat!.id}`);
         return deal
-          ? <DealPage key={deal.key} deal={deal} state={state} act={act} simulated={session.simulated} />
+          ? <DealPage key={id} deal={deal} state={state} act={act} simulated={session.simulated} />
           : <main className="page"><p>Deal ini tidak ada lagi. <a className="link" href="#/deal">Lihat semua deal</a></p></main>;
       }
     }

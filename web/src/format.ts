@@ -1,4 +1,4 @@
-import type { ChannelCost, Payment, Trace } from "./api";
+import type { Payment, Trace } from "./api";
 
 export const rupiah = (n: number) => `${n < 0 ? "-" : ""}Rp${Math.abs(n).toLocaleString("id-ID")}`;
 
@@ -7,9 +7,9 @@ export const channelName = (c: string) =>
 
 export const paymentName: Record<Payment, string> = { transfer: "transfer", cod: "COD", channel: "checkout kanal" };
 
-export const costParts: [Exclude<keyof ChannelCost, "channel" | "payment">, string][] = [
-  ["channel_fee", "Biaya kanal"], ["payment_fee", "Biaya pembayaran"], ["shipping_subsidy", "Subsidi ongkir"],
-  ["promo", "Promo"], ["packing", "Kemasan"], ["expected_loss", "Risiko gagal"],
+export const costParts: ["channel_fee" | "payment_fee" | "shipping_subsidy" | "promo" | "packing" | "expected_loss", string][] = [
+  ["channel_fee", "Biaya kanal"], ["payment_fee", "Biaya pembayaran"], ["shipping_subsidy", "Ongkir ditanggung toko"],
+  ["promo", "Promo"], ["packing", "Kemasan"], ["expected_loss", "Risiko paket kembali"],
 ];
 
 const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
@@ -59,6 +59,7 @@ const tools: Record<string, string> = {
   order_confirmed: "Pesanan masuk dari kanal",
   product_saved: "Produk dan batas disimpan",
   product_archived: "Status jual produk diubah",
+  costs_saved: "Biaya dan cara bayar disimpan",
   products_imported: "Produk diimpor dari CSV",
   chat_taken_over: "Chat diambil alih",
   chat_released: "Chat dikembalikan ke agen",

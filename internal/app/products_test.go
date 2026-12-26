@@ -65,7 +65,6 @@ func TestBanyakProdukTidakSalingMemakaiStok(t *testing.T) {
 	shirt, bag := skuOf(t, s, "Kemeja Flanel"), skuOf(t, s, "Tas")
 
 	start := `{"sku_id":%d,"channel":"whatsapp","buyer":%q,"text":"mau 1, 200rb transfer"}`
-	c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"halo"}`, 400) // produknya belum dipilih
 	c.post("/api/conversations", fmt.Sprintf(start, 999, "Ani"), 404)
 	s = c.post("/api/conversations", fmt.Sprintf(start, bag.ID, "Ani"), 200)
 	if b, k := skuOf(t, s, "Tas"), skuOf(t, s, "Kemeja Flanel"); b.Available != 0 || k.Available != 3 {

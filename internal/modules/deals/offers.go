@@ -145,3 +145,28 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 	})
 	return c, err
 }
+
+// LeaveProducts menutup permintaan yang belum sepakat atas produk selain keep,
+// karena buyer di chat ini memilih produk lain. Deal yang stoknya sudah ditahan
+// tetap berjalan sampai dibayar atau lewat waktu.
+func (l *Ledger) LeaveProducts(ctx context.Context, convID, keep int64) error {
+	return l.tx(ctx, func(tx *sql.Tx) error {
+		ds, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND d.sku_id <> ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, convID, keep)
+		if err != nil {
+			return err
+		}
+		for _, d := range ds {
+			if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'superseded', note = 'Buyer memilih produk lain', decided_at = ?
+				WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, l.now().UnixMilli(), d.ID, l.store); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE offers SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'open'`, d.ID, l.store); err != nil {
+				return err
+			}
+			if err := l.setStatus(ctx, tx, d.ID, "released"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

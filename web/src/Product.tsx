@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "reac
 import type { Act } from "./App";
 import type { Kind, ProductInput, Sku, State } from "./api";
 import { photoUrl } from "./Catalog";
-import { floorPrice, totalCost } from "./deals";
+import { floorPrice, ratesFor, totalCost } from "./deals";
 import { channelName, paymentName, rupiah } from "./format";
 import { kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
@@ -191,10 +191,10 @@ function Field({ label, hint, wide, children }: { label: string; hint?: string; 
 /** Akibat angka di formulir, dihitung selagi diketik. */
 function Effect({ f, state, sku }: { f: Form; state: State; sku?: Sku }) {
   // Rumah dan jasa hanya dijual lewat chat, tidak lewat marketplace.
-  const chat = state.costs.filter((c) => c.payment !== "channel");
-  const costs = f.kind === "goods" ? state.costs : chat;
+  const costs = ratesFor(state, f.kind);
+  const chat = costs.filter((c) => c.payment !== "channel");
   const transfer = chat.find((c) => c.payment === "transfer");
-  const low = floorPrice(f, transfer ? totalCost(transfer) : 0);
+  const low = floorPrice(f, transfer ? totalCost(transfer, f.kind, f.list_price) : 0);
   const ready = f.list_price > 0 && f.min_price > 0;
   return (
     <aside className="effect">
@@ -210,11 +210,11 @@ function Effect({ f, state, sku }: { f: Form; state: State; sku?: Sku }) {
           <thead><tr><th>Cara jual</th><th>Biaya</th><th>Sisa di harga normal</th></tr></thead>
           <tbody>
             {costs.map((c) => {
-              const left = f.list_price - f.cogs - totalCost(c);
+              const left = f.list_price - f.cogs - totalCost(c, f.kind, f.list_price);
               return (
                 <tr key={c.channel + c.payment}>
                   <td><span className="sell-way"><ChannelIcon channel={c.channel} size={14} /><span>{channelName(c.channel)}{c.payment !== "channel" && `, ${paymentName[c.payment]}`}</span></span></td>
-                  <td>{rupiah(totalCost(c))}</td>
+                  <td>{rupiah(totalCost(c, f.kind, f.list_price))}</td>
                   <td className={left < f.min_contribution ? "is-short" : ""}>{rupiah(left)}</td>
                 </tr>
               );
