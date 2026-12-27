@@ -925,6 +925,8 @@ export interface components {
             created_at: components["schemas"]["Millis"];
             /** @description Owner membalas sendiri, agen diam */
             owner_handles: boolean;
+            /** @description Pertanyaan buyer yang menunggu jawaban owner; kosong bila tidak ada */
+            question: string;
         };
         Message: {
             /** Format: int64 */

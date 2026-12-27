@@ -44,6 +44,7 @@ type row struct {
 	Synced        *int   `json:"synced_stock"`
 	Sender        string `json:"sender"`
 	OwnerHandles  bool   `json:"owner_handles"`
+	Question      string `json:"question"`
 	Price         int64  `json:"price"`
 	Number        string `json:"invoice_number"`
 	Total         int64  `json:"total"`

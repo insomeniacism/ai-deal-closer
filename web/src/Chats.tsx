@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Act } from "./App";
 import { photoUrl } from "./Catalog";
-import { chatDeals, stageName, type Deal } from "./deals";
+import { needsYou, chatDeals, stageName, type Deal } from "./deals";
 import { channelName, paymentName, rupiah, stamp } from "./format";
 import { kinds } from "./kinds";
 import { Avatar, Talk } from "./Talk";
@@ -15,7 +15,7 @@ export function Chats({ id, deals, act, simulated }: { id: number; deals: Deal[]
   const [mine, setMine] = useState(false);
   const picked = chats.find((d) => d.chat!.id === id);
   const open = picked ?? chats.at(0); // di layar lebar, chat terbaru langsung terbuka
-  const waiting = chats.filter((d) => d.stage === "owner");
+  const waiting = chats.filter(needsYou);
   const word = find.trim().toLowerCase();
   const shown = (mine ? waiting : chats).filter((d) => !word || [d.buyer, d.sku?.name, ...d.messages.map((m) => m.text)].some((t) => t?.toLowerCase().includes(word)));
 
@@ -97,7 +97,7 @@ export function ChatList({ chats, current }: { chats: Deal[]; current?: number }
               <b>{d.buyer}<span className="sr-only">, {channelName(d.channel)}</span></b>
               <time className="muted">{stamp(last?.created_at ?? d.at)}</time>
               <span className="chat-last">{d.run?.status === "running" ? <em>Agen sedang membalas…</em> : last ? who + last.text : "Belum ada pesan"}</span>
-              {d.stage === "owner" && <span className="dot"><span className="sr-only">Menunggu Anda</span></span>}
+              {needsYou(d) && <span className="dot"><span className="sr-only">Menunggu Anda</span></span>}
             </a>
           </li>
         );

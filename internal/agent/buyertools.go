@@ -31,7 +31,7 @@ var buyerToolDefs = []llm.ToolDef{
 		Parameters: json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object",` +
 			`"properties":{"stage":{"type":"string","enum":["cek","nego","approval","reservasi","bayar"]},"title":{"type":"string"}},` +
 			`"required":["stage","title"],"additionalProperties":false}}},"required":["steps"],"additionalProperties":false}`)},
-	{Name: "search_products", Description: "Cari produk toko dari kata-kata buyer: nama, warna, ukuran, atau jenis. Query kosong menampilkan kategori yang dijual.",
+	{Name: "search_products", Description: "Cari produk toko dari kata-kata buyer: nama, warna, ukuran, atau jenis. Pakai bila produknya tidak ada di daftar atau perlu keterangan beberapa produk sekaligus.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Ciri produk yang disebut buyer, mis. sepatu hitam 41"}},` +
 			`"required":["query"],"additionalProperties":false}`)},
 	{Name: "choose_product", Description: "Tetapkan produk yang dibicarakan, setelah jelas mana yang dimaksud buyer. Hasilnya data lengkap produk itu.",
@@ -434,6 +434,7 @@ type searchResult struct {
 	Clear      bool     `json:"clear"`
 	Unmatched  []string `json:"unmatched_words,omitempty"`
 	Categories []string `json:"categories,omitempty"`
+	Selling    []string `json:"selling,omitempty"` // beberapa produk yang dijual, bila tidak ada yang cocok
 	Hint       string   `json:"hint"`
 }
 
@@ -472,8 +473,11 @@ func (e *Engine) searchProducts(ctx context.Context, query string) (any, error) 
 	case r.Total > 0:
 		r.Hint = "Belum jelas yang mana. Sebutkan pilihannya dan tanyakan, jangan menebak."
 	default:
-		r.Hint = "Tidak ada yang cocok. Katakan apa adanya, lalu tawarkan kategori yang dijual."
+		r.Hint = "Tidak ada yang cocok. Katakan apa adanya, lalu sebut yang dijual."
 		r.Categories = f.Categories[:min(len(f.Categories), 8)]
+		for _, s := range f.Selling[:min(len(f.Selling), 8)] {
+			r.Selling = append(r.Selling, fmt.Sprintf("%s (%s)", s.Name, s.Mandate.ListPrice))
+		}
 	}
 	return r, nil
 }
@@ -599,7 +603,7 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	if c.SKUID == 0 {
 		p, err := e.loadPlan(ctx, c.ID)
 		v.HasPlan = len(p) > 0
-		v.Hint = "Produknya belum jelas. Panggil search_products dengan ciri yang disebut buyer. Bila buyer hanya menyapa, tanyakan ia mencari apa."
+		v.Hint = "Produknya belum jelas. Bila cocok dengan satu produk di daftar, panggil choose_product. Bila beberapa, tanyakan yang mana. Bila buyer hanya menyapa, sapa balik dan tanyakan ia mencari apa."
 		return v, err
 	}
 	s, err := e.cfg.Catalog.Load(ctx, c.SKUID)

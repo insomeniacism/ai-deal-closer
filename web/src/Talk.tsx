@@ -88,8 +88,10 @@ export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated
           </>
         ) : (
           <div className="talk-auto">
-            <p><b>Agen yang membalas chat ini</b><small className="muted">Ambil alih bila Anda ingin menjawab sendiri.</small></p>
-            <Button tone="light" disabled={busy} onClick={() => run("takeover")}>Ambil alih chat</Button>
+            {deal.question
+              ? <p><b>Agen menunggu jawaban Anda</b><small className="muted">“{deal.question}”</small></p>
+              : <p><b>Agen yang membalas chat ini</b><small className="muted">Ambil alih bila Anda ingin menjawab sendiri.</small></p>}
+            <Button tone="light" disabled={busy} onClick={() => run("takeover")}>{deal.question ? "Jawab sendiri" : "Ambil alih chat"}</Button>
           </div>
         )}
         {simulated && !chat.contact && <p className="muted"><a className="link" href={`#/beli/${chat.id}`}>Balas sebagai {deal.buyer}</a> (simulasi)</p>}

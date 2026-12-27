@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Session, State } from "./api";
 import { ChatList } from "./Chats";
 import { Rows } from "./DealBoard";
-import { chatDeals, countLabel, paidOf, sumOf, valueOf, type Deal, type Stage } from "./deals";
+import { needsYou, chatDeals, countLabel, paidOf, sumOf, valueOf, type Deal, type Stage } from "./deals";
 import { ago, paymentName, rupiah } from "./format";
 import { Head } from "./Shell";
 import { GradientCanvas } from "./ui/GradientCanvas";
@@ -14,7 +14,7 @@ export function Home({ deals, state, session }: { deals: Deal[]; state: State; s
   const selling = state.skus.filter((s) => !s.archived);
   if (selling.length === 0) return <Start session={session} state={state} />;
   const by = (s: Stage) => deals.filter((d) => d.stage === s);
-  const [first, ...rest] = by("owner").sort((a, b) => a.at - b.at); // yang paling lama menunggu didahulukan
+  const [first, ...rest] = deals.filter(needsYou).sort((a, b) => a.at - b.at); // yang paling lama menunggu didahulukan
   const [nego, pay, paid] = [by("nego"), by("pay"), by("paid")];
   const empty = selling.filter((s) => s.available === 0).length;
   const chats = chatDeals(deals).filter((d) => d.stage !== "paid" && d.stage !== "lost");
@@ -59,19 +59,19 @@ function Figure({ label, value, note, href }: { label: string; value: string; no
 }
 
 function Ask({ deal, rest }: { deal: Deal; rest: Deal[] }) {
-  const { approval: a } = deal;
-  const said = deal.messages.findLast((m) => m.sender === "buyer")?.text;
+  const { approval: a, question: q } = deal;
+  const said = q ?? deal.messages.findLast((m) => m.sender === "buyer")?.text;
   return (
     <div className="ask-body">
-      <h2 className="t-xl">{a ? `${deal.buyer} minta ${rupiah(a.price)}` : `${deal.buyer} menunggu Anda`}</h2>
+      <h2 className="t-xl">{a ? `${deal.buyer} minta ${rupiah(a.price)}` : q ? `${deal.buyer} bertanya ke Anda` : `${deal.buyer} menunggu Anda`}</h2>
       <p className="ask-why">
-        {a ? `${deal.sku!.name}${a.qty > 1 ? `, ${a.qty} unit` : ""}, ${paymentName[a.payment]}. ${deal.now}, jadi agen berhenti dan bertanya ke Anda.` : `${deal.now}.`}
+        {a ? `${deal.sku!.name}${a.qty > 1 ? `, ${a.qty} unit` : ""}, ${paymentName[a.payment]}. ${deal.now}, jadi agen berhenti dan bertanya ke Anda.` : q && deal.run?.status !== "failed" ? "Jawabannya belum ada di data toko, jadi agen bilang akan ditanyakan ke Anda." : `${deal.now}.`}
       </p>
       {said && <blockquote>“{said}” <span>{ago(deal.at)}</span></blockquote>}
-      <Button tone="mint" href={deal.href}>{a ? "Lihat dan putuskan" : "Buka deal"}</Button>
+      <Button tone="mint" href={!a && q ? `#/chat/${deal.chat!.id}` : deal.href}>{a ? "Lihat dan putuskan" : q ? "Jawab di chat" : "Buka deal"}</Button>
       {rest.length > 0 && (
         <ul aria-label="Juga menunggu Anda">
-          {rest.slice(0, 3).map((d) => <li key={d.key}><a href={d.href}><b>{d.buyer}</b><span>{d.now}</span><Icon name="chevronRight" size={16} /></a></li>)}
+          {rest.slice(0, 3).map((d) => <li key={d.key}><a href={d.href}><b>{d.buyer}</b><span>{d.question && !d.approval ? `“${d.question}”` : d.now}</span><Icon name="chevronRight" size={16} /></a></li>)}
           {rest.length > 3 && <li><a href="#/deal/owner"><b>{rest.length - 3} deal lain</b><Icon name="chevronRight" size={16} /></a></li>}
         </ul>
       )}

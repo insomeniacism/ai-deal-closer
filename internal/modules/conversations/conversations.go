@@ -179,7 +179,8 @@ func (s *Store) SetOwnerHandles(ctx context.Context, convID int64, on bool) erro
 			return errors.Join(err, domain.ErrNotFound)
 		}
 		if !on {
-			return nil
+			_, err := tx.ExecContext(ctx, `UPDATE conversations SET question = '' WHERE id = ? AND store_id = ?`, convID, s.id)
+			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE agent_runs SET status = 'superseded', updated_at = ?
 			WHERE conversation_id = ? AND store_id = ? AND status IN ('running', 'waiting_approval')`, s.now(), convID, s.id)
@@ -189,8 +190,22 @@ func (s *Store) SetOwnerHandles(ctx context.Context, convID int64, on bool) erro
 
 // AddMessage menyimpan pesan tanpa menjalankan agen, untuk chat yang dipegang owner.
 func (s *Store) AddMessage(ctx context.Context, convID int64, sender, text string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
-		s.id, convID, sender, text, s.now())
+	return database.Tx(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
+			s.id, convID, sender, text, s.now())
+		if err != nil || sender != "owner" {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE conversations SET question = '' WHERE id = ? AND store_id = ?`, convID, s.id)
+		return err
+	})
+}
+
+// AskOwner mencatat pertanyaan buyer yang harus dijawab owner. Pertanyaan lama
+// yang belum dijawab tidak tertimpa.
+func (s *Store) AskOwner(ctx context.Context, convID int64, question string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE conversations SET question = CASE WHEN question = '' THEN ?1
+		WHEN instr(question, ?1) > 0 THEN question ELSE substr(question || ' / ' || ?1, 1, 1000) END WHERE id = ?2 AND store_id = ?3`, question, convID, s.id)
 	return err
 }
 

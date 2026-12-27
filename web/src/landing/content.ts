@@ -300,5 +300,5 @@ export const footer = {
     { title: "Demo", links: [{ label: "Isi toko demo", href: "#demo" }, { label: "Contoh situasi", href: "#situasi" }] },
   ],
   legal:
-    "© 2026 Dealora. Semua kanal dan pembayaran di demo ini adalah simulasi, dan biayanya hanya asumsi. WhatsApp, Telegram, Shopee, Shopify, Tokopedia, dan TikTok Shop adalah merek milik pemiliknya masing-masing; produk ini tidak berafiliasi dengan mereka.",
+    "© 2026 Dealora. Kanal di toko demo adalah simulasi, pembayarannya memakai mode uji, dan biayanya hanya asumsi. WhatsApp, Telegram, Shopee, Shopify, Tokopedia, dan TikTok Shop adalah merek milik pemiliknya masing-masing; produk ini tidak berafiliasi dengan mereka.",
 };

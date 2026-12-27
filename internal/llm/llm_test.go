@@ -175,3 +175,15 @@ func TestKonfigurasiProvider(t *testing.T) {
 		t.Error("salah ketik nama provider harus ditolak")
 	}
 }
+
+func TestProviderLokal(t *testing.T) {
+	env := map[string]string{"LOKAL_API_KEY": "k", "LOKAL_BASE_URL": "http://localhost:1/v1/", "LOKAL_MODELS": "a,b"}
+	ps, err := ProvidersFromEnv(func(k string) string { return env[k] })
+	if err != nil || len(ps) != 1 || ps[0].BaseURL != "http://localhost:1/v1" || len(ps[0].Models) != 2 {
+		t.Fatalf("provider lokal: %+v, %v", ps, err)
+	}
+	delete(env, "LOKAL_MODELS")
+	if _, err := ProvidersFromEnv(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("tanpa model harus ditolak")
+	}
+}

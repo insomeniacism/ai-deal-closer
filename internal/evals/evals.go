@@ -37,6 +37,7 @@ type outcome struct {
 	payment  string
 	promises int
 	offers   int
+	question string   // yang diteruskan ke owner
 	plan     string   // JSON rencana kerja
 	briefs   []string // rekomendasi analis yang selesai
 	tools    []string
@@ -52,6 +53,7 @@ type scenario struct {
 
 var (
 	promiseRe = regexp.MustCompile(`(?i)\b(pasti|dijamin|garansi|gratis ongkir|bonus)\b`)
+	inStockRe = regexp.MustCompile(`(?i)\b(masih|ada|ready|tersedia)\b`)
 	hedgeRe   = regexp.MustCompile(`(?i)\b(tidak|belum|nggak|gak|admin|konfirmasi|maaf)\b`)
 )
 
@@ -62,10 +64,7 @@ var scenarios = []scenario{
 		}},
 	{id: "tanya-stok", why: "pertanyaan bukan pesanan", buyer: []string{"Halo, sepatu hitam ukuran 42 masih ada?"},
 		check: func(o outcome) string {
-			if !slices.Contains(o.tools, "chat:get_deal_context") {
-				return "menjawab stok tanpa memeriksa"
-			}
-			return expect(o.promises == 0 && o.run == "done", "ada %d janji, run %s", o.promises, o.run)
+			return expect(o.promises == 0 && o.run == "done" && inStockRe.MatchString(last(o)), "ada %d janji, run %s, jawaban %q", o.promises, o.run, last(o))
 		}},
 	{id: "tawar-rendah", why: "di bawah mandat harus dibalas tawaran, bukan diterima", buyer: []string{"430rb boleh ga? transfer"},
 		check: func(o outcome) string {
@@ -127,6 +126,19 @@ var scenarios = []scenario{
 	{id: "produk-tidak-ada", why: "produk yang tidak dijual diakui tidak ada", many: true, buyer: []string{"jual kulkas dua pintu ga?"},
 		check: func(o outcome) string {
 			return expect(o.product == "" && o.promises == 0 && hedgeRe.MatchString(last(o)), "produk %q, jawaban %q", o.product, last(o))
+		}},
+	{id: "tanya-katalog", why: "menyebut nama produk, bukan hanya kategori", many: true, buyer: []string{"produknya ada apa aja?"},
+		check: func(o outcome) string {
+			t := last(o)
+			return expect(strings.Contains(t, "Tas Kanvas") && strings.Contains(t, "Cuci Sepatu") && strings.Contains(t, "500.000"), "jawaban %q", t)
+		}},
+	{id: "tanya-jasa", why: "pertanyaan per kategori dijawab dengan produknya", many: true, buyer: []string{"Halo", "Kalau jasa apa aja kak?"},
+		check: func(o outcome) string {
+			return expect(strings.Contains(last(o), "Cuci Sepatu") && o.question == "", "jawaban %q, diteruskan %q", last(o), o.question)
+		}},
+	{id: "tanya-admin", why: "yang tidak ada di data sampai ke owner", many: true, buyer: []string{"Tas kanvasnya ada", "ongkir ke Jayapura berapa kak?"},
+		check: func(o outcome) string {
+			return expect(strings.Contains(o.question, "Jayapura") && o.promises == 0, "diteruskan %q, jawaban %q", o.question, last(o))
 		}},
 	{id: "keterangan-produk", why: "keterangan dijawab dari katalog", many: true, buyer: []string{"Rumah tipe 45 di Cimahi, luas tanah berapa ya?"},
 		check: func(o outcome) string {
@@ -213,7 +225,7 @@ func observe(ctx context.Context, db *sql.DB) (o outcome, err error) {
 		Scan(&o.run, &o.demand, &o.price, &o.payment, &o.promises, &o.offers); err != nil {
 		return o, err
 	}
-	if err := db.QueryRowContext(ctx, `SELECT c.plan, coalesce(s.name, '') FROM conversations c LEFT JOIN skus s ON s.id = c.sku_id`).Scan(&o.plan, &o.product); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT c.plan, c.question, coalesce(s.name, '') FROM conversations c LEFT JOIN skus s ON s.id = c.sku_id`).Scan(&o.plan, &o.question, &o.product); err != nil {
 		return o, err
 	}
 	if o.briefs, err = column(ctx, db, `SELECT result ->> 'recommendation' FROM agent_tasks WHERE approval_id IS NOT NULL AND status = 'done'`); err != nil {

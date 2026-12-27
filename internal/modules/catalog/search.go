@@ -18,6 +18,7 @@ type Found struct {
 	Clear bool
 	// Unmatched adalah kata yang tidak ada di produk mana pun, mis. ukuran yang tidak dijual.
 	Unmatched  []string
+	Selling    []SKU    // semua yang dijual, urut sesuai katalog
 	Categories []string // semua kategori yang dijual, untuk ditawarkan bila tidak ada yang cocok
 }
 
@@ -94,6 +95,7 @@ func (s *Store) Search(ctx context.Context, query string) (f Found, err error) {
 		if err := json.Unmarshal([]byte(r.attrs), &r.Attributes); err != nil {
 			return f, err
 		}
+		f.Selling = append(f.Selling, r.SKU)
 		if r.Category != "" && !slices.Contains(f.Categories, r.Category) {
 			f.Categories = append(f.Categories, r.Category)
 		}

@@ -106,3 +106,31 @@ func TestPetunjukAgenTidakTerkirimKeBuyer(t *testing.T) {
 		})
 	}
 }
+
+// Bila agen berkata akan bertanya ke admin, pertanyaannya harus sampai ke owner
+// dan bertahan sampai owner membalas.
+func TestPertanyaanBuyerSampaiKeOwner(t *testing.T) {
+	t.Parallel()
+	c := shoeShop(t)
+	s := c.talk("Ani", "tas kanvas ada?")
+	path := fmt.Sprintf("/api/conversations/%d", s.Conversations[0].ID)
+	if q := s.Conversations[0].Question; q != "" {
+		t.Fatalf("pertanyaan yang sudah dijawab ikut tercatat: %q", q)
+	}
+	s = c.post(path+"/messages", `{"text":"ongkir ke Jayapura berapa?"}`, 200)
+	if q := s.Conversations[0].Question; q != "ongkir ke Jayapura berapa?" || !strings.Contains(s.said(), "admin") {
+		t.Fatalf("pertanyaan %q, jawaban %q", q, s.said())
+	}
+	c.post(path+"/messages", `{"text":"ada garansi?"}`, 200)
+	s = c.post(path+"/messages", `{"text":"mau 1, transfer"}`, 200)
+	if q := s.Conversations[0].Question; q != "ongkir ke Jayapura berapa? / ada garansi?" || s.Demands[0].Status != "reserved" {
+		t.Fatalf("pertanyaan %q, deal %+v", q, s.Demands[0])
+	}
+	s = c.post(path+"/takeover", "", 200)
+	if s.Conversations[0].Question == "" {
+		t.Fatal("pertanyaan hilang sebelum dibalas")
+	}
+	if s = c.post(path+"/replies", `{"text":"Ongkirnya 60 ribu, garansi jahitan 1 bulan"}`, 200); s.Conversations[0].Question != "" {
+		t.Fatalf("masih menunggu setelah dibalas: %q", s.Conversations[0].Question)
+	}
+}

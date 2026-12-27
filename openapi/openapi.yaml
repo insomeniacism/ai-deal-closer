@@ -880,7 +880,7 @@ components:
     Conversation:
       type: object
       additionalProperties: false
-      required: [id, sku_id, channel, buyer, contact, plan, created_at, owner_handles]
+      required: [id, sku_id, channel, buyer, contact, plan, created_at, owner_handles, question]
       properties:
         id: { type: integer, format: int64 }
         sku_id: { type: integer, format: int64, nullable: true, description: 'null: buyer belum jelas ingin produk yang mana' }
@@ -890,6 +890,7 @@ components:
         plan: { type: string, description: 'JSON [{stage,title,status}]' }
         created_at: { $ref: '#/components/schemas/Millis' }
         owner_handles: { type: boolean, description: 'Owner membalas sendiri, agen diam' }
+        question: { type: string, description: 'Pertanyaan buyer yang menunggu jawaban owner; kosong bila tidak ada' }
     Message:
       type: object
       additionalProperties: false

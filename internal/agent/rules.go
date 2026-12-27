@@ -179,6 +179,9 @@ func afterSearch(ms []llm.Message, res searchResult) llm.Message {
 	if all := buyerTexts(ms); now.ProductID == 0 && !res.Clear && all != in.Text && searches(ms) == 1 {
 		return use("search_products", map[string]any{"query": all}) // "yang 41" menyambung pesan sebelumnya
 	}
+	if len(res.Matches) == 0 && offCatalogRe.MatchString(in.Text) {
+		return say(textAskOwner)
+	}
 	var names []string
 	for _, p := range res.Matches[:min(len(res.Matches), 4)] {
 		n := fmt.Sprintf("%s (%s)", p.Name, p.ListPrice)
@@ -187,7 +190,7 @@ func afterSearch(ms []llm.Message, res searchResult) llm.Message {
 		}
 		names = append(names, n)
 	}
-	sold := strings.Join(res.Categories, ", ")
+	sold := strings.Join(res.Selling, ", ")
 	switch {
 	case len(names) > 0 && res.Total > len(names):
 		return say(fmt.Sprintf("Ada %d pilihan, di antaranya %s. Kakak cari yang seperti apa?", res.Total, strings.Join(names, ", ")))
@@ -244,6 +247,11 @@ func buyerTexts(ms []llm.Message) string {
 	return strings.Join(out, " \n ")
 }
 
+// offCatalogRe: hal yang tidak pernah ada di katalog, jadi harus dijawab owner.
+var offCatalogRe = regexp.MustCompile(`(?i)\b(ongkir|ongkos kirim|garansi|retur|refund|alamat|lokasi|jam buka|buka jam|kapan sampai|sampai kapan|berapa hari)\b`)
+
+const textAskOwner = "Itu belum ada di data saya, Kak. Saya tanyakan dulu ke admin, ya."
+
 // describe menjawab dari keterangan yang ditulis owner di katalog.
 func describe(v dealView, asked string) llm.Message {
 	low := strings.ToLower(asked)
@@ -262,6 +270,9 @@ func describe(v dealView, asked string) llm.Message {
 			text += strings.Join(facts, ", ") + ". "
 		}
 		return say(text + fmt.Sprintf("Harga normalnya %s.", v.ListPrice))
+	}
+	if offCatalogRe.MatchString(asked) {
+		return say(textAskOwner)
 	}
 	if v.Available != nil && *v.Available == 0 {
 		return say(fmt.Sprintf("%s sedang habis dipesan. Sebutkan jumlah dan harga yang diinginkan untuk masuk daftar tunggu.", v.Product))

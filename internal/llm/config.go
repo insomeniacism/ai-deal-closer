@@ -8,7 +8,7 @@ import (
 
 // Urutan bawaan mengikuti Kokoa: Nemotron di NVIDIA lebih dulu, lalu model yang
 // sama lewat OpenRouter, baru keluarga model lain.
-const defaultOrder = "nvidia,openrouter,gemini,groq,cerebras"
+const defaultOrder = "nvidia,openrouter,gemini,groq,cerebras,lokal"
 
 var catalog = map[string]Provider{
 	"nvidia": {
@@ -33,6 +33,8 @@ var catalog = map[string]Provider{
 		BaseURL: "https://api.cerebras.ai/v1",
 		Models:  []string{"gpt-oss-120b"},
 	},
+	// Router atau model di komputer sendiri; alamat dan modelnya wajib diisi.
+	"lokal": {},
 }
 
 // ProvidersFromEnv membaca AI_PROVIDERS (urutan), lalu <NAMA>_API_KEY dan
@@ -52,6 +54,12 @@ func ProvidersFromEnv(getenv func(string) string) ([]Provider, error) {
 		}
 		if m := list(getenv(prefix + "_MODELS")); len(m) > 0 {
 			p.Models = m
+		}
+		if u := strings.TrimRight(strings.TrimSpace(getenv(prefix+"_BASE_URL")), "/"); u != "" {
+			p.BaseURL = u
+		}
+		if p.BaseURL == "" || len(p.Models) == 0 {
+			return nil, fmt.Errorf("isi %s_BASE_URL dan %s_MODELS untuk provider %q", prefix, prefix, name)
 		}
 		out = append(out, p)
 	}

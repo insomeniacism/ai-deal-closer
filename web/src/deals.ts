@@ -19,6 +19,8 @@ export type Deal = {
   now: string;
   /** Tidak bisa selesai tanpa tindakan di luar aplikasi, mis. mengembalikan uang. */
   problem: boolean;
+  /** Pertanyaan buyer yang oleh agen dijanjikan jawabannya dari Anda. */
+  question?: string;
   demand?: Demand; chat?: Conversation; approval?: Approval; order?: Order; offer?: Terms;
   messages: Message[]; run?: Run;
 };
@@ -51,6 +53,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
   const offer = termsOf(open?.terms) ?? undefined;
   const last = messages.at(-1);
   const mine = latest && !!chat?.owner_handles;
+  const question = (latest && chat?.question) || undefined;
   // Agen gagal menjawab, dan owner belum membalas sesudahnya.
   const stuck = run?.status === "failed" && !messages.some((m) => m.sender === "owner" && m.created_at >= run.updated_at);
   const ended = (order?.paid_at ?? 0) || (latest ? last?.created_at : 0) || d?.created_at || chat?.created_at || 0;
@@ -71,6 +74,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
       return ["owner", gap > 0 ? `Sisa bersih kurang ${rupiah(gap)} dari batas` : approval.reason];
     }
     if (stuck) return ["owner", "Agen tidak bisa melanjutkan chat ini"];
+    if (question) return ["owner", "Bertanya hal yang belum ada di data toko"];
     if (d?.status === "waitlisted") return ["nego", "Menunggu stok kosong"];
     if (run?.status === "running") return ["nego", "Agen sedang membalas"];
     if (offer && d && offer.price === d.price) return ["nego", `Agen meminta ${paymentName[offer.payment]}, bukan ${paymentName[d.payment]}`];
@@ -80,10 +84,13 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
 
   const href = d ? `#/deal/${d.id}` : `#/deal/c${chat!.id}`; // chat tanpa tawaran belum punya nomor deal
   return {
-    key: href, href, sku, stage, now, problem, at: ended, buyer: d?.buyer ?? chat!.buyer, channel: d?.channel ?? chat!.channel,
+    key: href, href, sku, stage, now, problem, question, at: ended, buyer: d?.buyer ?? chat!.buyer, channel: d?.channel ?? chat!.channel,
     demand: d, chat, approval, order, offer, messages, run,
   };
 }
+
+/** Perlu tindakan owner, termasuk pertanyaan di deal yang sudah menunggu bayar atau lunas. */
+export const needsYou = (d: Deal) => d.stage === "owner" || !!d.question;
 
 /** Satu baris per chat, memakai deal terakhirnya, yang terbaru di atas. */
 export function chatDeals(deals: Deal[]) {

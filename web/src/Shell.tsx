@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { Session, State } from "./api";
-import type { Deal } from "./deals";
+import { needsYou, type Deal } from "./deals";
 import { channelName } from "./format";
 import { Profile } from "./Profile";
 import { Track } from "./Track";
@@ -17,7 +17,7 @@ export function Shell({ session, state, deals, page, stage, onRefill, onLeave, c
 }) {
   const [narrow, setNarrow] = useState(() => localStorage.getItem(NARROW) === "1");
   const toggle = () => { localStorage.setItem(NARROW, narrow ? "0" : "1"); setNarrow(!narrow); };
-  const waiting = deals.filter((d) => d.stage === "owner").length;
+  const waiting = deals.filter(needsYou).length;
   const flag = waiting > 0 && <span className="flag" role="img" aria-label={`${waiting} menunggu Anda`} />;
 
   // `tab`: di tab bawah daftar tahap tidak tampil, jadi menu Deal sendiri yang ditandai.

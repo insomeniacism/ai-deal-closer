@@ -17,6 +17,8 @@ type ConversationView struct {
 	CreatedAt int64  `json:"created_at"`
 	// OwnerHandles: owner membalas sendiri, agen diam.
 	OwnerHandles bool `json:"owner_handles"`
+	// Question: pertanyaan buyer yang menunggu jawaban owner; kosong bila tidak ada.
+	Question string `json:"question"`
 }
 
 type MessageView struct {
@@ -80,8 +82,8 @@ type Activity struct {
 
 func LoadActivity(ctx context.Context, q database.Querier, store domain.StoreID) (v Activity, err error) {
 	if v.Conversations, err = database.List(ctx, q, func(c *ConversationView) []any {
-		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Contact, &c.Plan, &c.CreatedAt, &c.OwnerHandles}
-	}, `SELECT id, sku_id, channel, buyer, contact, plan, created_at, owner_handles FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
+		return []any{&c.ID, &c.SKUID, &c.Channel, &c.Buyer, &c.Contact, &c.Plan, &c.CreatedAt, &c.OwnerHandles, &c.Question}
+	}, `SELECT id, sku_id, channel, buyer, contact, plan, created_at, owner_handles, question FROM conversations WHERE store_id = ? ORDER BY id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	if v.Messages, err = database.List(ctx, q, func(m *MessageView) []any {
