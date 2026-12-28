@@ -2,7 +2,7 @@ import { photoUrl } from "./Catalog";
 import { countLabel, paidOf, stageName, stages, sumOf, valueOf, type Deal, type Stage } from "./deals";
 import { ago, channelName, rupiah } from "./format";
 import { Head } from "./Shell";
-import { ChannelIcon } from "./ui/Icon";
+import { ChannelIcon, Icon, type IconName } from "./ui/Icon";
 import { Button } from "./ui/ui";
 import { useFlip } from "./useFlip";
 
@@ -12,12 +12,12 @@ const empty: Record<Stage, string> = {
 };
 
 /** Semua deal: papan per tahap, atau daftar satu tahap. */
-export function Deals({ deals, stage }: { deals: Deal[]; stage?: Stage }) {
+export function Deals({ deals, stage, simulated }: { deals: Deal[]; stage?: Stage; simulated: boolean }) {
   const by = (s: Stage) => deals.filter((d) => d.stage === s);
   const list = stage ? by(stage) : by("lost");
   return (
     <main className="page">
-      <Head title={stage ? stageName[stage] : "Deal"} text={stage ? summary(stage, list) : undefined}>
+      <Head title={stage ? stageName[stage] : "Deal"} text={stage && list.length > 0 ? summary(stage, list) : undefined}>
         <span className="only-small"><Button tone="light" href="#/invoice">Invoice</Button></span>
       </Head>
       <nav className="chips" aria-label="Saring menurut tahap">
@@ -26,13 +26,39 @@ export function Deals({ deals, stage }: { deals: Deal[]; stage?: Stage }) {
           <a key={s} href={`#/deal/${s}`} aria-current={stage === s ? "page" : undefined}>{stageName[s]} <span>{by(s).length}</span></a>
         ))}
       </nav>
-      {stage ? list.length > 0 && <section className="panel" aria-label={stageName[stage]}><Rows deals={list} plain /></section> : (
+      {stage ? list.length > 0 ? <section className="panel" aria-label={stageName[stage]}><Rows deals={list} plain /></section> : <Vacant stage={stage} by={by} simulated={simulated} /> : (
         <>
           <Board by={by} />
           {list.length > 0 && <section aria-labelledby="tidak-jadi" className="panel"><h2 id="tidak-jadi">{stageName.lost}</h2><Rows deals={list} plain /></section>}
         </>
       )}
     </main>
+  );
+}
+
+/** Kapan deal masuk ke tahap ini, dan dari tahap mana biasanya datang. */
+const entry: Record<Stage, { icon: IconName; text: string; from?: Stage; near?: string }> = {
+  nego: { icon: "chat", text: "Deal muncul di sini begitu buyer mengirim chat dan mulai menanyakan produk atau harga." },
+  owner: { icon: "approval", text: "Deal masuk ke sini saat harganya di luar batas Anda, atau buyer menanyakan hal yang belum ada di data toko.", from: "nego", near: "Masih ditangani agen" },
+  pay: { icon: "receipt", text: "Setelah buyer sepakat, stoknya ditahan dan tautan bayarnya terkirim. Dealnya menunggu di sini sampai dibayar.", from: "nego", near: "Sedang ditawar, bisa menyusul ke sini" },
+  paid: { icon: "wallet", text: "Deal pindah ke sini sendiri setelah pembayarannya tercatat.", from: "pay", near: "Tinggal menunggu dibayar" },
+  lost: { icon: "close", text: "Deal yang ditolak, dibatalkan, atau lewat batas waktu bayar tersimpan di sini." },
+};
+
+/** Tahap yang kosong: cara deal sampai ke sini, dan yang paling dekat menyusul. */
+function Vacant({ stage, by, simulated }: { stage: Stage; by: (s: Stage) => Deal[]; simulated: boolean }) {
+  const { icon, text, from, near } = entry[stage];
+  const next = from ? by(from).slice(0, 5) : [];
+  return (
+    <section className="panel vacant" aria-label={stageName[stage]}>
+      <div>
+        <Icon name={icon} size={32} />
+        <h2 className="t-lg">{empty[stage]}</h2>
+        <p className="muted">{text}</p>
+        {next.length === 0 && (simulated ? <Button tone="light" href="#/beli">Tes agen</Button> : <Button tone="light" href="#/deal">Lihat semua deal</Button>)}
+      </div>
+      {next.length > 0 && <div className="vacant-next"><h3>{near}</h3><Rows deals={next} /></div>}
+    </section>
   );
 }
 

@@ -98,7 +98,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
         if (state.skus.length > 0 && session.simulated) return <Buyer id={Number(id)} gateway={session.gateway} store={session.store_name} state={state} deals={deals} act={act} refresh={refresh} />;
         break;
       case "deal": {
-        if (!id || stage) return <Deals deals={deals} stage={stage} />;
+        if (!id || stage) return <Deals deals={deals} stage={stage} simulated={session.simulated} />;
         // Alamat chat (c12) tetap berlaku setelah tawaran pertamanya tercatat sebagai deal.
         const deal = deals.find((d) => d.href === `#/deal/${id}`) ?? chatDeals(deals).find((d) => id === `c${d.chat!.id}`);
         return deal

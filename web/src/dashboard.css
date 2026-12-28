@@ -37,6 +37,13 @@
   .head p { margin-top: 6px; }
   .blank { display: grid; gap: 10px; justify-items: start; padding: 40px var(--pad); }
   .blank > p { padding: 0; }
+  .vacant { display: flex; flex-direction: column; min-height: calc(100vh - 160px); }
+  .vacant > div:first-child { flex: 1; display: grid; gap: 10px; align-content: center; justify-items: center; padding: 48px var(--pad); text-align: center; }
+  .vacant > div:first-child > svg { margin-bottom: 6px; color: var(--soft, #546462); }
+  .vacant > div:first-child p { max-width: 46ch; padding: 0; text-wrap: pretty; }
+  .vacant .btn { margin-top: 10px; }
+  .vacant-next { border-top: 1px solid var(--edge); }
+  .vacant-next h3 { padding: 18px var(--pad) 6px; font-size: 14px; font-weight: 600; }
   @media (pointer: coarse) { .btn { height: 44px; } .link { padding-block: 8px; } }
 
   /* ---------- Menu samping ---------- */
@@ -760,6 +767,7 @@
     .goods-stock { grid-column: 3; font-size: 14px; }
     .preview > header { flex-wrap: wrap; }
     .page { padding: 20px 12px 88px; }
+    .vacant { min-height: calc(100vh - 290px); }
     .ask-body { padding: 24px 20px; }
     .ask .t-xl { font-size: 30px; }
     .ask .gradient canvas { mask-image: linear-gradient(0deg, #0000 25%, #000a); }
