@@ -323,14 +323,21 @@
     .is-fit .deal-head { margin-bottom: 18px; }
     .is-fit .deal { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
     .is-fit .talk { position: relative; height: auto; min-height: 0; }
-    .is-fit .deal-side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b6c5c1 transparent; outline: none; }
+    .is-fit .deal-side { overflow-y: auto; overscroll-behavior: contain; outline: none; }
     .is-fit .deal-side > * { padding-block: 22px; }
   }
   .talk { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100vh - 32px); min-height: 420px; background: var(--paper); }
   .talk ol { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 20px var(--pad); overscroll-behavior: contain; }
+  /* Tepi chat memudar selama masih ada isi di atas atau di bawahnya. Jalur penanda gulir tidak ikut memudar. */
+  @supports (animation-timeline: scroll()) {
+    .talk ol {
+      mask: linear-gradient(#0000, #000 var(--fade-top) calc(100% - var(--fade-end)), #0000) no-repeat, linear-gradient(#000 0 0) 100% 0 / 12px 100% no-repeat;
+      animation: chat-edge linear both; animation-timeline: scroll(self);
+    }
+  }
   .bubble { max-width: min(78%, 460px); align-self: flex-start; }
   .bubble small { display: block; margin: 10px 4px 3px; color: var(--muted); }
-  .bubble > p { width: fit-content; padding: 9px 14px; border-radius: 4px 18px 18px; background: #fff; overflow-wrap: anywhere; }
+  .bubble > p { width: fit-content; padding: 9px 14px; border-radius: 4px 18px 18px; background: #fff; overflow-wrap: anywhere; white-space: pre-line; }
   .bubble:not(.is-shop) + .bubble.is-shop, .bubble.is-shop + .bubble:not(.is-shop) { margin-top: 10px; }
   .bubble.is-shop, .bubble.is-me { align-self: flex-end; }
   .bubble.is-shop small { text-align: right; }
@@ -771,3 +778,11 @@
 @keyframes node { from { transform: scale(.6); } }
 @keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
 @keyframes typing { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; transform: translateY(-3px); } }
+
+@property --fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes chat-edge {
+  0% { --fade-top: 0px; --fade-end: 32px; }
+  10%, 90% { --fade-top: 32px; --fade-end: 32px; }
+  100% { --fade-top: 32px; --fade-end: 0px; }
+}

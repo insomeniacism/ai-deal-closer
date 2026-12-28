@@ -147,3 +147,14 @@
   48%, 74% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
   100% { stroke-dashoffset: -1.1; }
 }
+
+/* Penanda gulir: kapsul tipis, menebal saat didekati, mint saat digeser. HP memakai bawaannya. */
+@media (hover: hover) {
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; }
+  ::-webkit-scrollbar-thumb { min-height: 48px; border: 4px solid transparent; border-radius: 12px; background: #b3c4bf content-box; }
+  ::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: #021b42; }
+  ::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: #33e9bb; }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #b3c4bf transparent; } }
+}
