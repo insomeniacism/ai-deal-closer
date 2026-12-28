@@ -121,6 +121,19 @@
   &.is-narrow .track-name { margin-left: 43px; }
   &.is-narrow .side-group { color: transparent; }
   &.is-narrow .side-group::after { opacity: 1; }
+  /* Laptop pendek: menu dirapatkan supaya semuanya terlihat. Kalau masih kurang, tepinya memudar tanda bisa digulir. */
+  @media (min-width: 810px) and (max-height: 720px) {
+    .side { padding-block: 10px 8px; }
+    .side-nav { margin-top: 8px; }
+    .side .item:not(.who) { min-height: 32px; }
+    .side-group { margin-block: 10px 2px; }
+    .side-foot { padding-top: 6px; }
+    &:not(.is-narrow) .side-channels { height: 26px; }
+    .who { min-height: 44px; margin-top: 2px; }
+  }
+  @supports (animation-timeline: scroll()) {
+    .side-nav { mask: linear-gradient(#0000, #000 var(--fade-top) calc(100% - var(--fade-end)), #0000); animation: scroll-edge linear both; animation-timeline: scroll(self); }
+  }
   .topbar, .tabs { display: none; }
 
   .notices { position: fixed; inset: auto 16px 16px; z-index: 30; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
@@ -332,7 +345,7 @@
   @supports (animation-timeline: scroll()) {
     .talk ol {
       mask: linear-gradient(#0000, #000 var(--fade-top) calc(100% - var(--fade-end)), #0000) no-repeat, linear-gradient(#000 0 0) 100% 0 / 12px 100% no-repeat;
-      animation: chat-edge linear both; animation-timeline: scroll(self);
+      animation: scroll-edge linear both; animation-timeline: scroll(self);
     }
   }
   .bubble { max-width: min(78%, 460px); align-self: flex-start; }
@@ -391,6 +404,10 @@
   .finding b { color: #fff; }
   .decide-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
   .decide-btns .btn { --line: transparent; }
+  /* Di panel yang bergulir sendiri, tombol keputusan menempel di bawah supaya selalu terlihat. */
+  @media (min-width: 810px) {
+    :is(.deal-side, .shop-side) .decide > .decide-btns { position: sticky; bottom: 0; margin: 6px 0 -12px; padding-block: 12px; background: var(--navy); }
+  }
   .terms { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px; color: #fff; }
   .terms label { flex: 1 1 140px; display: grid; gap: 6px; }
   .terms .is-qty { flex: 0 0 84px; }
@@ -634,8 +651,30 @@
   .shop-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px var(--pad); background: var(--paper); border-bottom: 1px solid var(--edge); }
   .shop-now p { flex: 1 1 180px; }
   .shop-wait { padding: 20px var(--pad); border-bottom: 1px solid var(--edge); color: var(--muted); }
-  @media (min-width: 810px) and (max-width: 979.98px) { &:not(.is-narrow) .buyer { grid-template-columns: minmax(0, 1fr); } &:not(.is-narrow) .phone { position: relative; top: 0; width: 372px; justify-self: center; } }
-  @media (min-width: 810px) and (max-width: 1099.98px) { .buyer { gap: 20px 24px; } .phone-screen { height: clamp(480px, calc(100vh - 260px), 740px); } }
+  /* Desktop: HP setinggi layar di kanan, judul dan sisi toko di kiri dengan gulirnya sendiri.
+     Lebar HP mengikuti tingginya, supaya tetap ramping di laptop dan kolom pesannya selalu terlihat. */
+  @media (min-width: 810px) {
+    .buyer {
+      --tall: clamp(500px, calc(100vh - 40px), 780px);
+      grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(296px, calc(var(--tall) * .52), 372px);
+      gap: 20px clamp(24px, 3vw, 48px); height: calc(var(--tall) + 40px); padding-block: 20px; max-width: 1180px;
+    }
+    .buyer-head { grid-area: 1 / 1; gap: 14px 24px; padding-top: 8px; }
+    .buyer-head > div:first-child { flex: 1 1 220px; }
+    .buyer-role label { width: 158px; }
+    .phone { grid-area: 1 / 2 / 3; top: 20px; height: var(--tall); }
+    .phone-screen { height: 100%; }
+    @media (max-height: 720px) { .phone-bar { padding-inline: 26px 16px; } .phone-bar::after { width: 74px; height: 25px; } }
+    .shop-side { grid-area: 2 / 1; max-height: 100%; overflow: hidden auto; overscroll-behavior: contain; }
+    .shop-side > header { position: sticky; top: 0; z-index: 1; background: var(--bg); }
+  }
+  /* Menu masih lebar di layar sempit: HP di atas, sisi toko di bawahnya. */
+  @media (min-width: 810px) and (max-width: 979.98px) {
+    &:not(.is-narrow) .buyer { grid-template: none / minmax(0, 1fr); height: auto; }
+    &:not(.is-narrow) :is(.buyer-head, .phone, .shop-side) { grid-area: auto; }
+    &:not(.is-narrow) .phone { position: relative; top: 0; width: 372px; justify-self: center; }
+    &:not(.is-narrow) .shop-side { max-height: none; }
+  }
   .shop-guide ol { display: grid; gap: 12px; margin-top: 14px; }
   .shop-guide li { display: flex; gap: 12px; }
   .shop-guide svg { flex: none; margin-top: 2px; color: #11694d; }
@@ -781,7 +820,7 @@
 
 @property --fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes chat-edge {
+@keyframes scroll-edge {
   0% { --fade-top: 0px; --fade-end: 32px; }
   10%, 90% { --fade-top: 32px; --fade-end: 32px; }
   100% { --fade-top: 32px; --fade-end: 0px; }
