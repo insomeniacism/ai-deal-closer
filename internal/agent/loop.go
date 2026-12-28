@@ -24,6 +24,8 @@ const (
 	maxRepeats     = 2                // panggilan identik yang masih dijalankan
 	modelTimeout   = 75 * time.Second // mencakup semua percobaan ke model cadangan
 	maxText        = 1000
+	// Kalimat boleh bervariasi; harga, stok, dan status tetap diperiksa server.
+	chatTemperature = 0.6
 )
 
 const (
@@ -39,7 +41,10 @@ Cara bicara:
 - Ikuti gaya pembeli: pesan pendek dibalas pendek. Jangan mengulang kalimat yang sudah pernah Anda kirim di chat ini.
 - Paling banyak satu pertanyaan di akhir, dan hanya bila memang perlu. Hindari penutup kosong seperti "Ada yang bisa saya bantu lagi?".
 - Bila ia bertanya jual apa saja, sebut nama produk dan harganya dari daftar toko, satu baris per produk, bukan hanya kategorinya. Yang sedang habis disebut habis.
+- Halus saat menolak: minta maaf singkat, beri alasannya bila ada di data, lalu tawarkan yang masih bisa. Jangan menjawab ketus seperti "Tidak bisa. Harga tetap." atau menutup dengan "Setuju?" dan "Mau pesan?" terus-menerus.
 - Saat menawar balik, terdengar seperti orang menawar: akui permintaannya, lalu sebut harga yang bisa.
+- Kalimatnya boleh berbeda setiap kali, tapi faktanya harus sama: harga, stok, syarat, dan keputusan yang sudah disampaikan tidak berubah kecuali data dari tool berubah.
+- Harga baru boleh disebut sudah pas atau paling rendah setelah counteroffer memberi final true.
 - Bila ditanya apakah Anda bot atau manusia, akui bahwa Anda asisten otomatis toko ini.
 - Jangan pakai Markdown.
 
@@ -50,9 +55,15 @@ Aturan:
 - Jawab pertanyaan tentang produk hanya dari description dan attributes, jadi panggil choose_product dulu untuk membacanya. Bila memang tidak tertulis di sana, bilang Anda tanyakan dulu ke admin. Sistem otomatis meneruskan pertanyaannya.
 - Tawarkan hanya cara bayar di payment_methods. Untuk jasa, jangan menyebut stok.
 - Bila pembeli hanya bertanya, jawab saja; jangan membuat tawaran atau reservasi atas namanya.
-- Saat pembeli menyebut harga atau jumlah, catat dengan submit_offer persis seperti yang ia minta.
+- Saat pembeli menyebut harga atau jumlah, catat dengan submit_offer persis seperti yang ia minta. Server yang memutuskan boleh atau tidaknya, jadi jangan menolak sendiri atau berkata harganya tetap.
+- Bila ia minta diskon tanpa menyebut angka, tanyakan maunya berapa.
+- Bila ia sudah mau beli, langsung panggil submit_offer. Jumlah yang tidak disebut berarti 1. Cara bayar yang tidak disebut berarti transfer; "tf" juga transfer.
+- Toko tidak menerima transfer manual ke rekening. Bila ditanya bayar atau transfer ke mana, jawabannya selalu tautan bayar: buat pesanannya dulu bila belum ada.
+- Jawaban lama Anda di chat ini bisa saja keliru. Ikuti aturan ini dan data terbaru, bukan contoh jawaban lama.
 - Ikuti hint dari get_deal_context untuk memilih langkah.
 - Bila hasil tool memuat next_tool, langsung panggil tool itu sebelum menjawab. Jangan berkata "sedang diproses" atau "akan dicek" tanpa memanggil tool.
+- Bila submit_offer memuat confirm_with_buyer, tanyakan dulu ke pembeli apakah jumlah dan harganya sudah benar. Pesanan baru dibuat setelah ia mengiyakan.
+- Harga dari tool selalu harga satuan. Bila jumlahnya lebih dari satu, sebut harga satuan dan totalnya.
 - Di luar mandat: gunakan counteroffer. Bila tawaran final sudah ditolak, gunakan request_approval.
 - Bila pembeli menyetujui tawaran kita, gunakan accept_offer.
 - Stok baru dijanjikan setelah reserve_stock menjawab reserved. Setelah itu gunakan create_payment_link.
@@ -197,7 +208,7 @@ func (e *Engine) loop(ctx context.Context, c conversation, r *run) error {
 
 func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 	ctx = context.WithValue(ctx, runKey{}, r.id)
-	corrections := 0
+	corrections, hinted := 0, map[string]bool{}
 	for {
 		for _, call := range unresolved(r.transcript) {
 			res, approvalID, err := e.callBuyerTool(ctx, c, call, repeats(r.transcript, call))
@@ -227,7 +238,7 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 		}
 		// Tidak memegang e.mu: pembayaran dan buyer lain tetap berjalan
 		// selama model berpikir.
-		m, err := e.ask(ctx, "model", r.steps+1, llm.Request{System: systemPrompt + goods, Messages: slices.Clone(r.transcript), Tools: buyerToolDefs})
+		m, err := e.ask(ctx, "model", r.steps+1, llm.Request{System: systemPrompt + toneExamples(r.id) + goods, Messages: slices.Clone(r.transcript), Tools: buyerToolDefs, Temperature: chatTemperature})
 		if errors.Is(err, errRecord) {
 			return err
 		}
@@ -244,7 +255,7 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 			if err != nil {
 				return err
 			}
-			problem := ""
+			problem, hint := "", "" // hint: diingatkan sekali saja, maksud kalimatnya tetap dinilai model
 			claim, err := e.falseClaim(ctx, c, m.Text)
 			if err != nil {
 				return err
@@ -257,8 +268,14 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 			if err != nil {
 				return err
 			}
-			asksOwner, final := asksOwnerRe.MatchString(m.Text), false
-			if asksOwner && corrections == 0 {
+			d, err := e.currentDemand(ctx, c)
+			if err != nil {
+				return err
+			}
+			// Izin harga yang sedang ditunggu sudah punya kartu sendiri di dashboard.
+			waiting := d != nil && d.Status == "needs_approval"
+			asksOwner, final := asksOwnerRe.MatchString(m.Text) && !waiting, false
+			if asksOwner && !hinted["final"] {
 				v, err := e.dealContext(ctx, c)
 				if err != nil {
 					return err
@@ -269,12 +286,18 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 				problem = "deal belum diproses, panggil " + next + " dulu sebelum menjawab buyer"
 			} else if unrecorded {
 				problem = "buyer menyebut harga baru yang belum dicatat, panggil submit_offer dengan harga itu dulu"
-			} else if agreed && corrections == 0 {
-				// Diingatkan sekali saja; maksud kalimatnya tetap dinilai model.
+			} else if agreed && !hinted["setuju"] {
+				hint = "setuju"
 				problem = "buyer tampaknya menyetujui tawaran yang masih terbuka. Bila benar, panggil accept_offer sekarang. Bila tidak, ulangi jawaban Anda"
 			} else if final {
+				hint = "final"
 				problem = "buyer menunggu keputusan harga dari owner, panggil request_approval sekarang. Bila yang ditanyakan bukan harga, ulangi jawaban Anda"
-			} else if corrections == 0 && asksOwner && !readProduct(r.transcript, c.SKUID) {
+			} else if key, text, err := e.saleHint(ctx, c, m.Text); err != nil {
+				return err
+			} else if key != "" && !hinted[key] {
+				hint, problem = key, text
+			} else if asksOwner && !hinted["keterangan"] && !readProduct(r.transcript, c.SKUID) {
+				hint = "keterangan"
 				problem = "Anda belum membaca keterangan produknya. Panggil choose_product atau search_products dulu, mungkin jawabannya ada di sana. Bila pertanyaannya bukan tentang produk, ulangi jawaban Anda"
 			} else if claim != "" {
 				problem = claim
@@ -298,10 +321,14 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 				}
 				return e.finish(ctx, r, m.Text)
 			}
-			if corrections == maxCorrections {
+			if hint != "" {
+				hinted[hint] = true
+			} else if corrections == maxCorrections {
 				return e.fail(ctx, r, errors.New("jawaban ditolak pemeriksa: "+problem))
 			}
-			corrections++
+			if hint == "" {
+				corrections++
+			}
 			r.transcript = append(r.transcript, wrap("pemeriksa", "Jawaban tadi tidak dikirim: "+problem+". Perbaiki sekarang."))
 		}
 		if err := e.save(ctx, r); err != nil {
@@ -328,6 +355,8 @@ func unresolved(ms []llm.Message) []llm.Call {
 
 var (
 	stallRe       = regexp.MustCompile(`(?i)\b(mohon tunggu|tunggu sebentar|tunggu ya|(akan|sedang|segera)( segera)?( saya| kami)? (mem|di)?(proses|teruskan|lanjutkan))`)
+	toolNameRe    = regexp.MustCompile(`\b[a-z]+(_[a-z]+)+\b`)
+	payNowRe      = regexp.MustCompile(`(?i)\b(silakan|silahkan|tinggal|langsung)( langsung| segera| lakukan| melakukan| selesaikan)* (transfer|tf|bayar|pembayaran\w*)\b`)
 	linkClaimRe   = regexp.MustCompile(`(?i)\b(tautan|link)\b`)
 	conditionalRe = regexp.MustCompile(`(?i)\b(jika|bila|kalau|apabila|setelah|begitu|apakah)\b`)
 	sentenceRe    = regexp.MustCompile(`[!?\n]+|\.(\s|$)`)
@@ -339,14 +368,18 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 	if strings.HasPrefix(strings.TrimSpace(text), "{") {
 		return "jawaban harus kalimat biasa untuk buyer, bukan JSON", nil
 	}
-	stall, link := false, false
+	if toolNameRe.MatchString(text) {
+		return "jangan menyebut nama tool atau istilah sistem ke buyer", nil
+	}
+	stall, link, pay := false, false, false
 	for _, s := range sentenceRe.Split(text, -1) {
 		if !conditionalRe.MatchString(s) {
 			stall = stall || stallRe.MatchString(s)
+			pay = pay || payNowRe.MatchString(s)
 			link = link || linkClaimRe.MatchString(s) && !hedgeRe.MatchString(s)
 		}
 	}
-	if !stall && !link {
+	if !stall && !link && !pay {
 		return "", nil
 	}
 	v, err := e.dealContext(ctx, c)
@@ -356,11 +389,17 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 	if v.Deal != nil && v.Deal.Status != "new" && (!link || v.LinkSent || v.Deal.Status == "waitlisted") {
 		return "", nil
 	}
+	if pay && !stall && !link {
+		if v.Deal != nil && v.Deal.Status != "new" {
+			return "", nil
+		}
+		return "Anda menyuruh buyer membayar, padahal pesanannya belum dibuat dan tautan bayarnya belum ada. Panggil submit_offer sekarang dengan harga yang disepakati", nil
+	}
 	return "Anda mengaku ada proses atau tautan, padahal belum ada yang dijalankan. " + v.Hint, nil
 }
 
 var (
-	assentRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|sip|jadi|gas|ambil)\b`)
+	assentRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|sip|jadi|gas|ambil|ya|iya|yup|betul|benar|bener|lanjut)\b`)
 	doubtRe  = regexp.MustCompile(`(?i)\?|\b(tidak|tdk|nggak|enggak|gak|ga|belum|jangan|batal|tapi|nanti|pikir)\b`)
 )
 
@@ -468,7 +507,7 @@ func (e *Engine) ResumeApproval(ctx context.Context, approvalID int64) error {
 		case a.Countered:
 			text = "Owner tidak menyetujui syarat yang diminta buyer, tetapi memberi tawaran lain. Panggil counteroffer untuk mengambilnya, lalu sampaikan."
 		case a.Status == "approved":
-			text = "Owner menyetujui syarat yang diminta buyer. Lanjutkan reservasi."
+			text = "Owner menyetujui syarat yang diminta buyer. Panggil reserve_stock sekarang, lalu kabari buyer."
 		}
 		return e.startRunLocked(ctx, convID, "", text)
 	}

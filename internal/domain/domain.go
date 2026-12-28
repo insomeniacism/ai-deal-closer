@@ -116,6 +116,8 @@ type Offer struct {
 	Costs        Costs         `json:"costs"`
 	Contribution Rupiah        `json:"contribution"`
 	Final        bool          `json:"final"` // sudah di batas terendah mandat
+	// Confirm: harga dari buyer sendiri, menunggu ia mengiyakan sebelum ditagih.
+	Confirm bool `json:"confirm,omitempty"`
 }
 
 // Counter menyusun tawaran balik: COD diminta pindah ke transfer, dan harga
@@ -140,6 +142,10 @@ func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Of
 	o.Contribution = Contribution(o.Price, cogs, o.Costs)
 	return o
 }
+
+// Overpriced: batas toko lebih tinggi dari harga normal, jadi tawaran balik akan
+// lebih mahal dari harga yang sudah dilihat buyer. Yang begini urusan owner.
+func (o Offer) Overpriced(d Demand, m Mandate) bool { return o.Price > max(m.ListPrice, d.Price) }
 
 type Evaluation struct {
 	Contribution Rupiah      `json:"contribution"` // per unit

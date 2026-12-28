@@ -188,3 +188,24 @@ func TestFotoHanyaUntukTokonya(t *testing.T) {
 	req, _ := http.NewRequest("GET", c.url+path, nil)
 	c.do(req, "", 404)
 }
+
+// Dari chat sungguhan: produk Rp10 dengan modal Rp15 dan biaya Rp28.000. Agen
+// tidak boleh menawar lebih mahal dari harga normal, dan izin owner menutupnya.
+func TestHargaNormalDiBawahBatas(t *testing.T) {
+	t.Parallel()
+	c := ownerShop(t)
+	c.post("/api/products", `{"code":"B","name":"Baju putih ukuran M","cogs":15,"list_price":10,"min_price":1,"min_contribution":9,"physical_stock":1000,"safety_stock":100}`, 200)
+	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"mau 10 pcs, harga 10 rupiah transfer"}`, 200)
+	for _, m := range s.Messages {
+		if strings.Contains(m.Text, "28.0") {
+			t.Fatalf("menawar di atas harga normal: %q", m.Text)
+		}
+	}
+	if len(s.Approvals) != 1 || s.Approvals[0].Status != "pending" {
+		t.Fatalf("approval %+v, pesan %q", s.Approvals, s.Messages[0].Text)
+	}
+	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":true}`, 200)
+	if o := orderOf(s, "Ani"); o.Amount != 100 {
+		t.Fatalf("tagihan %d, demand %+v", o.Amount, s.Demands[0])
+	}
+}

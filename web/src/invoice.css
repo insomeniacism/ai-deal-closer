@@ -15,6 +15,9 @@
   .invoice-pay { display: grid; gap: 10px; margin-top: 24px; }
   .invoice-pay .btn { height: 52px; font-size: 17px; font-weight: 600; color: var(--navy); }
   .invoice-pay small { font-size: 14px; line-height: 20px; text-align: center; }
+  .invoice-try { font-size: 15px; line-height: 22px; }
+  .invoice-try summary { padding-block: 10px; text-align: center; font-weight: 600; cursor: pointer; }
+  .invoice-try ol { display: grid; gap: 8px; padding: 6px 0 0 20px; list-style: decimal; }
   .invoice-error { margin-top: 12px; color: #c93a32; }
   dl { margin-top: 32px; border-top: 1px solid var(--ink); }
   dl div { display: flex; justify-content: space-between; gap: 24px; padding: 12px 0; border-bottom: 1px solid #dde6e4; }

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,7 +69,7 @@ var (
 )
 
 func (p Provider) generate(ctx context.Context, model, key string, r Request) (Message, error) {
-	body := map[string]any{"model": model, "messages": p.encode(r), "temperature": 0.3, "max_tokens": 2048}
+	body := map[string]any{"model": model, "messages": p.encode(r), "temperature": cmp.Or(r.Temperature, 0.3), "max_tokens": 2048}
 	if len(r.Tools) > 0 {
 		tools := make([]any, len(r.Tools))
 		for i, t := range r.Tools {

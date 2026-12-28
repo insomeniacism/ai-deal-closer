@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"ai-deal-closer/internal/domain"
@@ -52,7 +53,7 @@ func stockNote(s catalog.SKU, free int) string {
 
 // asksOwnerRe mengenali jawaban yang menjanjikan kabar dari admin atau owner.
 var asksOwnerRe = regexp.MustCompile(`(?i)\b(admin|owner|pemilik|tim)\b[^.!?\n]*\b(konfirmasi\w*|mengonfirmasi\w*|kabari|mengabari|kabarin|jawab|menjawab|cek|bantu|membantu|hubungi|menghubungi)\b` +
-	`|\b(tanya\w*|konfirmasi\w*|cek\w*|pastikan|pastiin|teruskan)\b[^.!?\n]*\b(admin|owner|pemilik|tim)\b`)
+	`|\b(tanya\w*|konfirmasi\w*|cek\w*|pastikan|pastiin|teruskan|minta\w*|meminta\w*|persetujuan|izin|ajukan|sampaikan|balasan|jawaban|kabar)\b[^.!?\n]*\b(admin|owner|pemilik|tim)\b`)
 
 // readProduct melaporkan bahwa keterangan produk sudah dibaca di giliran ini.
 func readProduct(ms []llm.Message, skuID int64) bool {
@@ -72,4 +73,159 @@ func (e *Engine) noteForOwner(ctx context.Context, convID int64) error {
 		return err
 	}
 	return e.cfg.Chats.AskOwner(ctx, convID, q)
+}
+
+var (
+	noDealRe   = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
+	wantRe     = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
+	payWhereRe = regexp.MustCompile(`(?i)\b(tf|trf|transfer|bayar\w*|kirim uang)( \w+)? (ke ?mana|di ?mana|gimana|bagaimana)\b|\b(rekening|norek|no rek)\b`)
+)
+
+// saleHint mencari jawaban yang kemungkinan melepas penjualan: menolak harga
+// tanpa memeriksa, mengabaikan buyer yang sudah mau, menyebut kategori saja,
+// atau mengulang jawaban sebelumnya. key membedakan jenisnya.
+func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (key, problem string, err error) {
+	last, err := e.cfg.Chats.LastSaid(ctx, c.ID, "buyer")
+	if err != nil {
+		return "", "", err
+	}
+	if c.SKUID != 0 {
+		d, err := e.currentDemand(ctx, c)
+		if err != nil {
+			return "", "", err
+		}
+		switch {
+		case d == nil && (payWhereRe.MatchString(last) || wantRe.MatchString(last) && !doubtRe.MatchString(last)):
+			return "beli", "buyer tampaknya sudah mau membeli, tapi pesanannya belum dibuat. Panggil submit_offer sekarang dengan harga terakhir yang dibahas, jumlah 1 dan transfer bila tidak disebut. Bila ia belum mau membeli, ulangi jawaban Anda", nil
+		case d != nil && (d.Status == "new" || d.Status == "waitlisted") && saidQty(last) != 0 && saidQty(last) != d.Qty:
+			return "jumlah", fmt.Sprintf("buyer tampaknya mengubah jumlahnya menjadi %d, padahal yang tercatat %d. Bila benar, panggil submit_offer dengan jumlah baru. Bila bukan jumlah, ulangi jawaban Anda", saidQty(last), d.Qty), nil
+		case d != nil && d.Qty > 1:
+			v, err := e.dealContext(ctx, c)
+			if err != nil {
+				return "", "", err
+			}
+			if said := domain.ParseAmounts(reply); v.OpenOffer != nil && slices.Contains(said, v.OpenOffer.Price) && !slices.Contains(said, v.OpenOffer.Total) {
+				return "total", fmt.Sprintf("%s itu harga satuannya. Sebut juga total untuk %d, yaitu %s, supaya buyer tidak salah paham", v.OpenOffer.Price, d.Qty, v.OpenOffer.Total), nil
+			}
+		case d == nil && noDealRe.MatchString(reply):
+			return "harga", "Anda menolak menurunkan harga tanpa memeriksa. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, jangan bilang harganya tetap, tapi tanyakan maunya berapa", nil
+		}
+	}
+	f, err := e.cfg.Catalog.Search(ctx, "")
+	if err != nil {
+		return "", "", err
+	}
+	free, err := e.cfg.Deals.Levels(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if name := wronglySoldOut(f.Selling, free, reply); name != "" {
+		return "habis", name + " masih ada stoknya menurut data terbaru. Jawaban lama yang bilang habis sudah tidak berlaku, jadi tawarkan produknya", nil
+	}
+	if onlyCategories(f, reply) {
+		return "katalog", "Anda hanya menyebut kategori. Sebut nama produk dan harganya dari daftar toko, satu baris per produk", nil
+	}
+	before, err := e.cfg.Chats.LastSaid(ctx, c.ID, "agent")
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return "", "", err
+	}
+	if strings.EqualFold(strings.TrimSpace(before), strings.TrimSpace(reply)) {
+		return "ulang", "jawaban ini sama persis dengan jawaban Anda sebelumnya. Tanggapi pesan terakhir buyer dengan kalimat baru", nil
+	}
+	return "", "", nil
+}
+
+var (
+	soldOutRe = regexp.MustCompile(`(?i)\b(habis|kosong|sold ?out|tidak tersedia)\b`)
+	clauseRe  = regexp.MustCompile(`[,;!?\n]+|\.(\s|$)`)
+	// Angka besar tanpa satuan, seperti "440 aja", adalah harga.
+	saidQtyRe = regexp.MustCompile(`(?i)\b(?:(\d{1,3}|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh) ?(?:pcs|pc|pasang|buah|unit|biji|potong)|(\d|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh) ?(?:aja|saja|doang))\b`)
+	numbers   = []string{"", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh"}
+)
+
+// saidQty membaca jumlah dari pesan seperti "satu aja" atau "2 pcs"; 0 bila tidak ada.
+func saidQty(text string) int {
+	m := saidQtyRe.FindStringSubmatch(text)
+	if m == nil {
+		return 0
+	}
+	word := strings.ToLower(m[1] + m[2])
+	if i := slices.Index(numbers, word); i > 0 {
+		return i
+	}
+	n, _ := strconv.Atoi(word)
+	return n
+}
+
+// wronglySoldOut mencari produk yang disebut habis padahal stoknya ada. Model
+// kadang meniru jawabannya sendiri dari sebelum owner menambah stok.
+func wronglySoldOut(selling []catalog.SKU, free map[int64]int, reply string) string {
+	for _, part := range clauseRe.Split(reply, -1) {
+		if !soldOutRe.MatchString(part) {
+			continue
+		}
+		for _, s := range selling {
+			if (s.Kind == catalog.Service || free[s.ID] > 0) && strings.Contains(strings.ToLower(part), strings.ToLower(s.Name)) {
+				return s.Name
+			}
+		}
+	}
+	return ""
+}
+
+func onlyCategories(f catalog.Found, reply string) bool {
+	low, n := strings.ToLower(reply), 0
+	for _, s := range f.Selling {
+		if strings.Contains(low, strings.ToLower(s.Name)) {
+			return false
+		}
+	}
+	for _, k := range f.Categories {
+		if strings.Contains(low, strings.ToLower(k)) {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// tones adalah contoh nada per keadaan. Model cenderung menyalin contoh, jadi
+// variasinya bergilir tiap balasan supaya kalimatnya tidak selalu sama.
+var tones = []struct {
+	when string
+	say  []string
+}{
+	{"Minta diskon tanpa angka", []string{
+		"Harga normalnya [harga], Kak. Kakak maunya di berapa? Nanti saya coba bantu ya.",
+		"Boleh saya cek dulu, Kak. Cocoknya di harga berapa?",
+		"Hehe, coba sebut dulu maunya berapa, Kak. Siapa tahu masih bisa.",
+	}},
+	{"Tawaran terlalu rendah", []string{
+		"Aduh, segitu belum dapat, Kak. Kalau [harga] pakai transfer, saya bisa proses.",
+		"Maaf ya Kak, belum bisa di angka itu. Saya bisanya di [harga] kalau transfer, gimana?",
+		"Wah, itu masih kejauhan, Kak. Ketemu di [harga] transfer, mau?",
+	}},
+	{"Tawaran final", []string{
+		"Maaf ya Kak, [harga] ini sudah paling pas dari kami.",
+		"Mentoknya di [harga] ya, Kak. Lebih rendah lagi saya belum berani.",
+		"[harga] ini sudah harga pasnya, Kak, maaf ya.",
+	}},
+	{"Setelah tautan terkirim", []string{
+		"Siap Kak, tautan bayarnya sudah saya kirim di atas ya. Makasih!",
+		"Oke Kak, tinggal bayar lewat tautan di atas. Nanti otomatis tercatat.",
+		"Beres, Kak. Tautannya ada di atas, silakan dicek ya.",
+	}},
+	{"Tidak ada di data", []string{
+		"Wah, soal itu saya belum pegang datanya, Kak. Saya tanyakan ke admin dulu ya.",
+		"Sebentar ya Kak, yang ini saya tanyakan ke admin dulu biar tidak salah.",
+		"Itu belum ada di catatan saya, Kak. Saya tanya admin dulu, nanti dikabari.",
+	}},
+}
+
+func toneExamples(turn int64) string {
+	var b strings.Builder
+	b.WriteString("\n\nContoh nada (tiru rasanya, sesuaikan kalimatnya dengan pesan pembeli):")
+	for _, t := range tones {
+		fmt.Fprintf(&b, "\n- %s: %q", t.when, t.say[int(turn%int64(len(t.say)))])
+	}
+	return b.String()
 }

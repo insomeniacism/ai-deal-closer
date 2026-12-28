@@ -173,3 +173,27 @@ func TestOwnerMengambilAlihChat(t *testing.T) {
 	}
 	c.post("/api/conversations/999/takeover", "", 404)
 }
+
+// Harga yang mungkin salah ketik tidak langsung menahan stok atau ditagih,
+// juga ketika buyer lain memicu pembagian stok.
+func TestHargaBuyerDikonfirmasiSebelumDitagih(t *testing.T) {
+	t.Parallel()
+	c := start(t)
+	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Budi","text":"mau 1, 499.999 transfer"}`, 200)
+	chat := fmt.Sprintf("/api/conversations/%d", s.Conversations[0].ID)
+	c.check(s, 2, 2, map[string]string{"Budi": "new"})
+	if !strings.Contains(s.Messages[0].Text, "Rp499.999") || !strings.HasSuffix(s.Messages[0].Text, "?") {
+		t.Fatalf("buyer tidak ditanya dulu: %q", s.Messages[0].Text)
+	}
+	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"mau 1, 500rb transfer"}`, 200)
+	c.check(s, 2, 1, map[string]string{"Budi": "new", "Ani": "reserved"})
+
+	// Angka yang dikoreksi ditanyakan lagi, lalu "iya" menutup deal di harga itu.
+	s = c.post(chat+"/messages", `{"text":"eh salah, 480rb"}`, 200)
+	c.check(s, 2, 1, map[string]string{"Budi": "new"})
+	s = c.post(chat+"/messages", `{"text":"iya benar"}`, 200)
+	c.check(s, 2, 0, map[string]string{"Budi": "reserved"})
+	if o := orderOf(s, "Budi"); o.Amount != 480_000 {
+		t.Fatalf("tagihan %d", o.Amount)
+	}
+}

@@ -291,3 +291,22 @@ func TestAmbilAlihMembuangJawabanTerlambat(t *testing.T) {
 		})
 	}
 }
+
+// Dari chat sungguhan: buyer membalas selagi menunggu, owner menyetujui, lalu
+// model mencatat ulang syarat yang sama. Izinnya harus tetap berlaku.
+func TestIzinOwnerTidakDimintaDuaKali(t *testing.T) {
+	const terms = `{"qty":1,"price":440000,"payment":"transfer"}`
+	w := newWorld(t, &script{steps: []step{
+		calls("submit_offer", terms), calls("request_approval", `{"reason":"x"}`),
+		text("Permintaannya sedang saya tanyakan ke owner ya, Kak."),
+		calls("get_deal_context", `{}`), calls("submit_offer", terms), calls("request_approval", `{"reason":"lagi"}`),
+		calls("reserve_stock", `{}`), text("Sudah disetujui, Kak."),
+	}})
+	w.chat("440rb transfer")
+	w.ok(w.Say(t.Context(), 1, "baik"))
+	w.want(`SELECT question FROM conversations`, "") // "baik" bukan pertanyaan untuk owner
+	w.ok(w.l.DecideApproval(t.Context(), 1, true, ""))
+	w.ok(w.ResumeApproval(t.Context(), 1))
+	w.want(`SELECT count(*) FROM approvals`, "1")
+	w.want(demandNow, "reserved")
+}

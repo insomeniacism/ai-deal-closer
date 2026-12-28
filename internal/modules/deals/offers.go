@@ -35,10 +35,13 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 			return fmt.Errorf("%w: syarat buyer sudah sesuai mandat", domain.ErrInvalidState)
 		}
 		var round int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offers WHERE demand_id = ? AND store_id = ?`, demandID, l.store).Scan(&round); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offers WHERE demand_id = ? AND store_id = ? AND terms ->> 'confirm' IS NULL`, demandID, l.store).Scan(&round); err != nil {
 			return err
 		}
 		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round)
+		if o.Overpriced(ds[0], s.Mandate) {
+			return fmt.Errorf("%w: harga normal produk ini di bawah batas toko, gunakan request_approval", domain.ErrInvalidState)
+		}
 		b, err := json.Marshal(o)
 		if err != nil {
 			return err
@@ -48,6 +51,37 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 		return err
 	})
 	return o, err
+}
+
+// AskConfirm menahan syarat buyer yang sudah sesuai mandat sampai ia
+// mengiyakannya, supaya salah ketik tidak langsung menjadi tagihan. Selama
+// belum diiyakan, Allocate melewatinya.
+func (l *Ledger) AskConfirm(ctx context.Context, demandID int64) error {
+	return l.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := openOffer(ctx, tx, l.store, demandID); !errors.Is(err, domain.ErrNotFound) {
+			return err // sudah ditanyakan, atau error database
+		}
+		ds, err := loadDemands(ctx, tx, l.store, `d.id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, demandID)
+		if err != nil {
+			return err
+		}
+		if len(ds) == 0 {
+			return domain.ErrInvalidState
+		}
+		d := ds[0]
+		s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
+		if err != nil {
+			return err
+		}
+		b, err := json.Marshal(domain.Offer{Price: d.Price, Payment: d.Payment, Costs: d.Costs,
+			Contribution: domain.Contribution(d.Price, s.COGS, d.Costs), Confirm: true})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO offers (store_id, demand_id, terms, created_at) VALUES (?,?,?,?)`,
+			l.store, demandID, string(b), l.now().UnixMilli())
+		return err
+	})
 }
 
 // AcceptOffer menerapkan tawaran terbuka. Syaratnya diambil dari database,

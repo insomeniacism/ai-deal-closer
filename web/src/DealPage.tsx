@@ -5,7 +5,7 @@ import { floorPrice, invoiceStatus, ratesFor, stageName, termsOf, totalCost, typ
 import { ago, channelName, costParts, invoiceName, modelName, parse, paymentName, rupiah, when } from "./format";
 import { Talk } from "./Talk";
 import { Traces } from "./Traces";
-import { ChannelIcon } from "./ui/Icon";
+import { ChannelIcon, Icon } from "./ui/Icon";
 import { ask } from "./ui/Confirm";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
@@ -18,7 +18,7 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
   const runs = new Set(state.runs.filter((r) => r.conversation_id === chat?.id).map((r) => r.id));
   const traces = state.traces.filter((t) => t.run_id !== null && runs.has(t.run_id));
   return (
-    <main className="page">
+    <main className={chat ? "page is-fit" : "page"}>
       <header className="deal-head">
         <a className="link" href="#/deal">Semua deal</a>
         <h1 className="t-xl">{title(deal)}</h1>
@@ -32,7 +32,7 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
       </header>
       <div className={chat ? "panel deal" : "panel deal is-single"}>
         {chat && <Talk deal={deal} act={act} simulated={simulated} />}
-        <div className="deal-side">
+        <div className="deal-side" tabIndex={-1}>
           {deal.approval && <Decide a={deal.approval} deal={deal} state={state} act={act} />}
           {chat?.owner_handles && deal.stage === "owner" && <Close deal={deal} state={state} act={act} />}
           {deal.order && d && d.payment !== "channel" && <Bill deal={deal} state={state} act={act} />}
@@ -62,6 +62,13 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
   const gap = sku.min_contribution - a.contribution;
+  // Alasan agen tidak memutuskan sendiri, dengan batas yang sama seperti di halaman produk.
+  const why = [
+    a.price < sku.min_price && `Harganya di bawah harga terendah Anda, ${rupiah(sku.min_price)}.`,
+    a.contribution < 0 ? `Toko rugi ${rupiah(-a.contribution)} per unit di harga ini.` : gap > 0 && `Sisa bersihnya kurang ${rupiah(gap)} dari minimal Anda.`,
+    a.payment === "cod" && sku.cod_needs_approval && "Bayarnya COD, dan pesanan COD perlu izin Anda.",
+    sku.available < a.qty && "Stok bebas tidak cukup. Bila disetujui, buyer masuk daftar tunggu.",
+  ].filter(Boolean);
   const decide = async (body: object) => {
     setBusy(true);
     await act(`/api/approvals/${a.id}`, body);
@@ -69,11 +76,13 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
   };
   return (
     <section aria-labelledby="putuskan" className="decide">
-      <h2 id="putuskan" className="t-lg">Setujui harga ini?</h2>
-      <p>
-        Toko menyimpan {rupiah(a.contribution)} per unit{gap > 0 ? `, kurang ${rupiah(gap)} dari batas Anda` : ", masih di atas batas Anda, tetapi syaratnya perlu izin"}.
-        {sku.available < a.qty && " Stok bebas tidak cukup, jadi buyer masuk daftar tunggu bila disetujui."}
-      </p>
+      <h2 id="putuskan" className="t-lg">Setujui {rupiah(a.price)}?</h2>
+      <dl>
+        <div><dt>Permintaan</dt><dd>{a.qty} unit, {paymentName[a.payment]}</dd></div>
+        <div><dt>Sisa bersih</dt><dd>{rupiah(a.contribution)}</dd></div>
+        <div><dt>Minimal Anda</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
+      </dl>
+      {why.length > 0 && <ul>{why.map((w) => <li key={String(w)}>{w}</li>)}</ul>}
       <Finding title="Analis harga" task={state.tasks.find((t) => t.approval_id === a.id && t.role === "analis_harga")} />
       <Finding title="Analis stok" task={state.tasks.find((t) => t.approval_id === a.id && t.role === "analis_stok")} />
       {other ? (
@@ -97,7 +106,12 @@ function Finding({ title, task }: { title: string; task?: Task }) {
   const f = parse<{ recommendation?: string; summary?: string }>(task?.result ?? "{}", {});
   if (!task || task.status === "running") return <p className="finding">{title} sedang menilai…</p>;
   if (task.status === "failed") return <p className="finding">{title} gagal menilai. Angka di atas tetap bisa dipakai.</p>;
-  return <p className="finding"><b>{title} {f.recommendation && (advice[f.recommendation] ?? f.recommendation)}.</b> {f.summary}</p>;
+  return (
+    <details className="finding">
+      <summary><span>{title} <b>{f.recommendation && (advice[f.recommendation] ?? f.recommendation)}</b></span><Icon name="chevronDown" size={16} /></summary>
+      <p>{f.summary}</p>
+    </details>
+  );
 }
 
 /** Owner memegang chat: setelah sepakat, ia mengunci sendiri syaratnya. */
@@ -144,7 +158,7 @@ function TermsForm({ state, sku, channel, busy, submit, onSubmit, onCancel, with
       <label>Cara bayar
         <Select value={payment} onChange={setPayment} options={ways.map((c) => ({ value: c.payment, label: paymentName[c.payment] }))} />
       </label>
-      <p aria-live="polite">Toko menyimpan {rupiah(left)} per unit{left < sku.min_contribution && `, kurang ${rupiah(sku.min_contribution - left)} dari batas`}</p>
+      <p aria-live="polite">Sisa bersih {rupiah(left)} per unit{left < sku.min_contribution && `, kurang ${rupiah(sku.min_contribution - left)} dari minimal`}</p>
       <div className="decide-btns">
         <Button type="submit" tone="mint" disabled={busy || price <= 0}>{submit}</Button>
         {onCancel && <Button tone="light" onClick={onCancel}>Batal</Button>}
@@ -202,8 +216,8 @@ export function Sums({ deal }: { deal: Deal }) {
         <div><dt>Harga dari buyer</dt><dd>{rupiah(d.price)}</dd></div>
         <div><dt>Modal</dt><dd>-{rupiah(d.cogs)}</dd></div>
         {costParts.filter(([k]) => d[k] > 0).map(([k, label]) => <div key={k}><dt>{label}</dt><dd>-{rupiah(d[k])}</dd></div>)}
-        <div className={gap > 0 ? "is-total is-short" : "is-total"}><dt>Sisa untuk toko</dt><dd>{rupiah(d.contribution)}</dd></div>
-        <div className="muted"><dt>Batas Anda</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
+        <div className={gap > 0 ? "is-total is-short" : "is-total"}><dt>Sisa bersih</dt><dd>{rupiah(d.contribution)}</dd></div>
+        <div className="muted"><dt>Minimal Anda</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
       </dl>
       <p className="muted">Buyer dan agen yang membalas chat tidak melihat hitungan ini.</p>
     </section>
@@ -232,7 +246,7 @@ export function Story({ deal, state }: { deal: Deal; state: State }) {
     for (const o of state.offers.filter((o) => o.demand_id === d.id)) {
       const t = termsOf(o.terms);
       if (!t || asked.some((a) => a.counter && a.decided_at === o.created_at)) continue;
-      events.push({ at: o.created_at, text: `Agen menawar ${rupiah(t.price)}, ${paymentName[t.payment]}`, note: o.status === "accepted" ? "Diterima buyer" : undefined });
+      events.push({ at: o.created_at, text: `Agen ${t.confirm ? "memastikan harga" : "menawar"} ${rupiah(t.price)}, ${paymentName[t.payment]}`, note: o.status === "accepted" ? (t.confirm ? "Dibenarkan buyer" : "Diterima buyer") : undefined });
     }
     if (!chat) events.push({ at: d.created_at, text: d.external_order_id ? `Pesanan masuk dari ${channelName(d.channel)}, sudah dibayar di sana` : "Permintaan masuk" });
     if (order) events.push({ at: order.created_at, text: `Stok ditahan dan invoice ${rupiah(order.amount)} dibuat` });

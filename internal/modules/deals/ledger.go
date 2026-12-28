@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,6 +134,13 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		if err != nil {
 			return err
 		}
+		waiting, err := database.List(ctx, tx, database.Scalar[int64],
+			`SELECT demand_id FROM offers WHERE store_id = ? AND status = 'open' AND terms ->> 'confirm'`, l.store)
+		if err != nil {
+			return err
+		}
+		// Buyer yang belum mengiyakan harganya belum ikut berebut stok.
+		ds = slices.DeleteFunc(ds, func(d domain.Demand) bool { return slices.Contains(waiting, d.ID) })
 		for i, d := range domain.Rank(ds, s.COGS) {
 			dec, err := l.decide(ctx, tx, s, d)
 			if err != nil {
@@ -194,17 +202,32 @@ func (l *Ledger) Reserve(ctx context.Context, demandID int64) (p Promise, err er
 	return p, err
 }
 
+// approved melaporkan izin owner untuk syarat ini. Izin hanya berlaku untuk
+// syarat yang disetujui atau yang lebih baik. Bila owner memberi syarat lain,
+// syarat itulah yang berlaku.
+func (l *Ledger) approved(ctx context.Context, q database.Querier, d domain.Demand, contribution domain.Rupiah) (ok bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE demand_id = ? AND store_id = ?
+		AND status = 'approved' AND qty = ? AND coalesce(counter ->> 'payment', payment) = ?
+		AND coalesce(counter ->> 'price', price) <= ? AND coalesce(counter ->> 'contribution', contribution) <= ?)`,
+		d.ID, l.store, d.Qty, d.Payment, d.Price, contribution).Scan(&ok)
+	return ok, err
+}
+
+// TermsApproved melaporkan apakah owner sudah mengizinkan syarat permintaan ini.
+func (l *Ledger) TermsApproved(ctx context.Context, demandID int64) (bool, error) {
+	d, cogs, _, err := l.Demand(ctx, demandID)
+	if err != nil {
+		return false, err
+	}
+	return l.approved(ctx, l.db, d, domain.Contribution(d.Price, cogs, d.Costs))
+}
+
 // reserve adalah satu-satunya tempat baris promises dibuat.
 func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domain.Demand) (Promise, error) {
 	e := domain.Evaluate(d, s.COGS, s.Mandate)
 	if !e.WithinMandate() {
-		// Approval hanya berlaku untuk syarat yang disetujui atau yang lebih baik.
-		// Bila owner memberi syarat lain, syarat itulah yang berlaku.
-		var ok bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM approvals WHERE demand_id = ? AND store_id = ?
-			AND status = 'approved' AND qty = ? AND coalesce(counter ->> 'payment', payment) = ?
-			AND coalesce(counter ->> 'price', price) <= ? AND coalesce(counter ->> 'contribution', contribution) <= ?)`,
-			d.ID, l.store, d.Qty, d.Payment, d.Price, e.Contribution).Scan(&ok); err != nil {
+		ok, err := l.approved(ctx, tx, d, e.Contribution)
+		if err != nil {
 			return Promise{}, err
 		}
 		if !ok {
@@ -389,6 +412,11 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 		}
 		if domain.Evaluate(d, s.COGS, s.Mandate).WithinMandate() {
 			return fmt.Errorf("%w: syarat sudah sesuai mandat", domain.ErrInvalidState)
+		}
+		if ok, err := l.approved(ctx, tx, d, domain.Contribution(d.Price, s.COGS, d.Costs)); err != nil {
+			return err
+		} else if ok {
+			return fmt.Errorf("%w: owner sudah menyetujui syarat ini, panggil reserve_stock", domain.ErrInvalidState)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE approvals SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, d.ID, l.store); err != nil {

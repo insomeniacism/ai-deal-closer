@@ -51,6 +51,8 @@ type Request struct {
 	System   string
 	Messages []Message
 	Tools    []ToolDef
+	// Temperature mengatur variasi kalimat; 0 memakai bawaan yang rendah.
+	Temperature float64
 }
 
 // Model menghasilkan langkah berikutnya: panggilan tool, atau teks jawaban.

@@ -56,11 +56,11 @@ type SampleDeal struct {
 // SampleDeals berurutan dari yang paling lama.
 var SampleDeals = []SampleDeal{
 	{Ago: 27 * time.Hour, Buyer: "Rani", Says: []string{"Kak, sepatu ukuran 42 bisa 430rb? Bayar transfer", "Oke setuju"}, Ending: Paid},
-	{Ago: 25 * time.Hour, Buyer: "Dimas", Says: []string{"Mau 2 pasang, 480rb transfer ya"}}, // tidak dibayar sampai waktunya habis
+	{Ago: 25 * time.Hour, Buyer: "Dimas", Says: []string{"Mau 2 pasang, 480rb transfer ya", "Iya benar"}}, // tidak dibayar sampai waktunya habis
 	{Ago: 22 * time.Hour, Buyer: "Fajar", Says: []string{"400rb transfer", "420rb deh", "tetap 420rb"}, Ending: Rejected},
 	{Ago: 5 * time.Hour, Buyer: "Pembeli Shopee", Channel: "shopee", Price: 500_000},
-	{Ago: 3 * time.Hour, Buyer: "Sari", Says: []string{"Halo, ukuran 42 masih ada?", "Saya ambil 1, 470rb transfer"}, Ending: Paid},
+	{Ago: 3 * time.Hour, Buyer: "Sari", Says: []string{"Halo, ukuran 42 masih ada?", "Saya ambil 1, 470rb transfer", "Iya, benar Kak"}, Ending: Paid},
 	{Ago: 35 * time.Minute, Buyer: "Budi", Says: []string{"Sepatu ukuran 42 bisa 430rb?", "440rb deh", "mentok 445rb"}},
-	{Ago: 24 * time.Minute, Buyer: "Andi", Says: []string{"Bisa 460rb? transfer sekarang"}},
+	{Ago: 24 * time.Minute, Buyer: "Andi", Says: []string{"Bisa 460rb? transfer sekarang", "Benar Kak"}},
 	{Ago: 9 * time.Minute, Buyer: "Maya", Says: []string{"Mau 1, 510rb, COD ya"}},
 }

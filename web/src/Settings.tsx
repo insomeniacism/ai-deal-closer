@@ -85,17 +85,20 @@ function Limits({ state, act }: { state: State; act: Act }) {
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const dirty = JSON.stringify(f) !== JSON.stringify(state.defaults);
   return (
-    <Section title="Batas agen bawaan" text="Mengisi formulir saat Anda menambah produk. Produk yang sudah ada tidak ikut berubah.">
+    <Section title="Batas awal produk baru" text="Angka ini terisi otomatis saat Anda menambah produk, dan masih bisa diganti di tiap produk. Produk yang sudah ada tidak berubah.">
       <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); await act("/api/settings/limits", f); setBusy(false); }}>
         <div className="fields">
           <label className="field"><span>Diskon paling besar (%)</span>
             <input type="number" required min={0} max={90} value={f.max_discount} onChange={(e) => set({ max_discount: Number(e.target.value) })} />
+            <small>Dari harga normal. Produk Rp100.000 paling murah dijual {rupiah(Math.ceil((100_000 * (100 - f.max_discount)) / 100_000) * 1000)}</small>
           </label>
-          <label className="field"><span>Stok ditahan (menit)</span>
+          <label className="field"><span>Waktu bayar (menit)</span>
             <input type="number" required min={5} max={10080} value={f.hold_minutes} onChange={(e) => set({ hold_minutes: Number(e.target.value) })} />
+            <small>Dihitung sejak sepakat. Lewat dari itu, stok dilepas</small>
           </label>
           <label className="field"><span>Sisa bersih minimal per unit</span>
             <MoneyInput optional value={f.min_contribution} onChange={(min_contribution) => set({ min_contribution })} />
+            <small>{f.min_contribution > 0 ? "Uang yang harus tersisa dari 1 unit setelah modal dan semua biaya" : "Rp0 berarti agen boleh menjual tanpa untung, tetapi tidak boleh rugi"}</small>
           </label>
         </div>
         <label className="check">

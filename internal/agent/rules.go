@@ -21,14 +21,15 @@ type Rules struct{}
 func (Rules) Name() string { return "aturan-tetap" }
 
 var (
-	acceptRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|ok|sip|boleh|jadi|mau|ya|iya)\b`)
+	acceptRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|ok|sip|boleh|jadi|mau|ya|iya|betul|benar|bener|lanjut)\b`)
 	askRe    = regexp.MustCompile(`(?i)\b(apa|apakah|berapa|kapan|mana|dimana|gimana|bagaimana|kenapa|siapa)\b`)
 	refuseRe = regexp.MustCompile(`(?i)\b(tidak|nggak|enggak|gak|ga|belum|jangan|batal)\b`)
 	qtyRe    = regexp.MustCompile(`(?i)\b(\d{1,3})\s*(pcs|unit|pasang|buah)\b`)
 	codRe    = regexp.MustCompile(`(?i)\bcod\b`)
-	bankRe   = regexp.MustCompile(`(?i)\btransfer\b`)
+	bankRe   = regexp.MustCompile(`(?i)\b(transfer|tf|trf)\b`)
 	// Buyer mungkin menanyakan produk lain, bukan sekadar menyebut kata yang sama.
 	switchRe = regexp.MustCompile(`(?i)\b(kalau|kalo|ganti|cari|jual|ada|lihat|yang|yg|mau|sepertinya)\b`)
+	calmRe   = regexp.MustCompile(`(?i)^\s*(baik|ok|oke|sip|siap|ditunggu|ya|iya)( kak| ya| deh| ditunggu)*[.! ]*$`)
 	thanksRe = regexp.MustCompile(`(?i)\b(terima ?kasih|makasih|mksh|thanks?|trims)\b`)
 	paidRe   = regexp.MustCompile(`(?i)\b(sudah|udah|dah|sdh)\b.*\b(bayar|dibayar|transfer|tf|lunas)\b`)
 	detailRe = regexp.MustCompile(`(?i)\b(detail|info|spesifikasi|spek|deskripsi|jelaskan|keterangan|kondisi\w*|seperti apa|tentang)\b`)
@@ -110,14 +111,18 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		return decide(d.dealView, in), nil
 	case "submit_offer":
 		switch {
-		case d.WithinMandate:
+		case d.Ask != nil:
+			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %d × %s, pembayaran %s. Sudah benar?", d.Ask.Qty, askedPrice(*d.Ask), d.Ask.Payment)), nil
+		case d.NextTool == "accept_offer":
+			return use("accept_offer", nil), nil
+		case d.NextTool == "reserve_stock":
 			return use("reserve_stock", nil), nil
-		case d.FinalOfferMade:
-			return use("request_approval", map[string]any{"reason": "Buyer tetap meminta syarat di luar mandat setelah tawaran final."}), nil
+		case d.NextTool == "request_approval":
+			return use("request_approval", map[string]any{"reason": "Buyer tetap meminta syarat ini setelah diberi harga terendah."}), nil
 		}
 		return use("counteroffer", nil), nil
 	case "counteroffer":
-		return say(fmt.Sprintf("Untuk syarat itu belum bisa, tapi kami bisa proses di %s dengan pembayaran %s. Setuju?", d.Price, d.Payment)), nil
+		return say(fmt.Sprintf("Untuk syarat itu belum bisa, tapi kami bisa proses di %s dengan pembayaran %s. Setuju?", priceText(d.offerView), d.Payment)), nil
 	case "accept_offer":
 		return use("reserve_stock", nil), nil
 	case "request_approval":
@@ -148,6 +153,9 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 // afterDeal menjawab pesan yang tidak mengubah deal: ucapan terima kasih, dan
 // buyer yang menunggu atau mengaku sudah membayar.
 func afterDeal(v dealView, in inbound) string {
+	if v.Deal != nil && v.Deal.Status == "needs_approval" && in.From != "sistem" && calmRe.MatchString(in.Text) {
+		return "Siap, Kak. Saya kabari begitu owner menjawab."
+	}
 	if in.From != "buyer" || len(domain.ParseAmounts(in.Text)) > 0 {
 		return ""
 	}
@@ -291,6 +299,21 @@ func payWords(ps []domain.PaymentMethod) string {
 	return "transfer"
 }
 
+func askedPrice(d deal) string {
+	if d.Qty > 1 {
+		return fmt.Sprintf("%s, total %s", d.Price, d.Price*domain.Rupiah(d.Qty))
+	}
+	return d.Price.String()
+}
+
+// priceText menyebut total bila jumlahnya lebih dari satu.
+func priceText(o offerView) string {
+	if o.Qty > 1 {
+		return fmt.Sprintf("%s per buah (total %s untuk %d)", o.Price, o.Total, o.Qty)
+	}
+	return o.Price.String()
+}
+
 func decide(v dealView, in inbound) llm.Message {
 	if in.From == "sistem" {
 		if v.OpenOffer != nil {
@@ -330,6 +353,8 @@ func decide(v dealView, in inbound) llm.Message {
 		return use("accept_offer", nil)
 	case agrees && v.Deal == nil:
 		return use("submit_offer", map[string]any{"qty": qty, "price": price, "payment": pay})
+	case v.OpenOffer != nil && v.OpenOffer.Confirm:
+		return say(fmt.Sprintf("Saya tunggu kepastiannya ya, Kak: %s dengan pembayaran %s. Sudah benar?", v.OpenOffer.Price, v.OpenOffer.Payment))
 	case v.OpenOffer != nil:
 		return say(fmt.Sprintf("Tawaran kami masih berlaku: %s dengan pembayaran %s. Setuju?", v.OpenOffer.Price, v.OpenOffer.Payment))
 	}

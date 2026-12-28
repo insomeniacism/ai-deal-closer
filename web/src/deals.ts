@@ -10,7 +10,7 @@ export const stageName: Record<Stage, string> = {
 /** Tahap yang masih atau sudah menghasilkan uang, sesuai urutan jalannya deal. */
 export const stages: Stage[] = ["nego", "owner", "pay", "paid"];
 
-export type Terms = { price: number; payment: Payment; contribution: number };
+export type Terms = { confirm?: boolean; price: number; payment: Payment; contribution: number };
 export type Deal = {
   key: string; href: string;
   /** Kosong selama buyer belum jelas ingin produk yang mana. */
@@ -71,12 +71,13 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
     if (mine) return ["owner", last?.sender === "buyer" ? "Buyer menunggu balasan Anda" : "Anda yang membalas chat ini"];
     if (approval) {
       const gap = (sku?.min_contribution ?? 0) - approval.contribution;
-      return ["owner", gap > 0 ? `Sisa bersih kurang ${rupiah(gap)} dari batas` : approval.reason];
+      return ["owner", gap > 0 ? `Sisa bersih kurang ${rupiah(gap)} dari minimal` : approval.reason];
     }
     if (stuck) return ["owner", "Agen tidak bisa melanjutkan chat ini"];
     if (question) return ["owner", "Bertanya hal yang belum ada di data toko"];
     if (d?.status === "waitlisted") return ["nego", "Menunggu stok kosong"];
     if (run?.status === "running") return ["nego", "Agen sedang membalas"];
+    if (offer?.confirm) return ["nego", `Menunggu buyer memastikan ${rupiah(offer.price)}`];
     if (offer && d && offer.price === d.price) return ["nego", `Agen meminta ${paymentName[offer.payment]}, bukan ${paymentName[d.payment]}`];
     if (offer) return ["nego", `Ditawar balik ${rupiah(offer.price)}, ${paymentName[offer.payment]}`];
     return ["nego", d ? "Agen sedang membahas syaratnya" : sku ? "Bertanya, belum menawar" : "Belum memilih produk"];

@@ -299,7 +299,8 @@
 
   /* ---------- Satu deal ---------- */
   .deal-head { margin-bottom: 22px; }
-  .deal-head .link { display: inline-block; margin-bottom: 10px; }
+  .deal-head .link { display: inline-block; }
+  .deal-head > .link { margin-bottom: 10px; }
   .deal-head > p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-top: 10px; color: var(--muted); }
   .deal-head > p span { display: inline-flex; align-items: center; gap: 7px; }
   .stage { display: inline-block; padding: 1px 10px; border-radius: 20px; background: #e6eeec; color: var(--ink); font-weight: 600; font-size: 13px; white-space: nowrap; }
@@ -315,6 +316,16 @@
   .deal-side > * + * { border-top: 1px solid var(--edge); }
 
   .deal { align-items: start; }
+  /* Layar lebar: halaman pas satu layar. Chat dan panel kanan bergulir sendiri,
+     jadi kolom balas dan tombol keputusan tidak pernah hilang. */
+  @media (min-width: 1200px) and (min-height: 620px) {
+    .page.is-fit { display: flex; flex-direction: column; height: 100vh; padding-block: 24px 20px; }
+    .is-fit .deal-head { margin-bottom: 18px; }
+    .is-fit .deal { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+    .is-fit .talk { position: relative; height: auto; min-height: 0; }
+    .is-fit .deal-side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b6c5c1 transparent; outline: none; }
+    .is-fit .deal-side > * { padding-block: 22px; }
+  }
   .talk { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100vh - 32px); min-height: 420px; background: var(--paper); }
   .talk ol { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 20px var(--pad); overscroll-behavior: contain; }
   .bubble { max-width: min(78%, 460px); align-self: flex-start; }
@@ -359,9 +370,19 @@
   .decide { background: var(--navy); color: var(--soft); }
   .decide .t-lg { margin-bottom: 8px; color: #fff; }
   .decide .is-short { color: #ffaca5; }
-  .finding { margin-top: 14px; }
+  .decide dl div { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
+  .decide dd { color: #fff; font-weight: 600; }
+  .decide ul { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ffffff2e; color: #fff; }
+  .finding { margin-top: 12px; }
+  details.finding { margin-top: 0; border-top: 1px solid #ffffff2e; }
+  .decide > ul + .finding { margin-top: 14px; }
+  .finding summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; list-style: none; }
+  .finding summary::-webkit-details-marker { display: none; }
+  .finding summary svg { flex: none; transition: transform .3s var(--spring); }
+  .finding[open] summary svg { transform: rotate(180deg); }
+  .finding > p { padding-bottom: 14px; }
   .finding b { color: #fff; }
-  .decide-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .decide-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
   .decide-btns .btn { --line: transparent; }
   .terms { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px; color: #fff; }
   .terms label { flex: 1 1 140px; display: grid; gap: 6px; }
@@ -482,6 +503,7 @@
   fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 24px; align-items: start; border: 0; max-width: 640px; }
   fieldset + fieldset { margin-top: 44px; }
   legend { padding: 0; margin-bottom: 18px; }
+  .fieldset-note { grid-column: 1 / -1; margin-top: -10px; color: var(--muted); }
   .field > label { width: fit-content; }
   .field { display: grid; gap: 6px; font-weight: 500; }
   .field.is-wide, .check { grid-column: 1 / -1; }
@@ -492,6 +514,11 @@
   .product-save { display: flex; align-items: center; gap: 20px; margin-top: 32px; }
   .effect { padding: 28px var(--pad) 40px; background: var(--paper); border-left: 1px solid var(--edge); }
   .effect p { margin-top: 8px; color: var(--muted); }
+  .effect dl { margin-top: 20px; padding: 14px 16px; border-radius: 12px; background: var(--bg); font-size: 14px; }
+  .effect dl div { display: flex; justify-content: space-between; gap: 12px; padding-block: 5px; }
+  .effect dt { color: var(--muted); }
+  .effect dl .is-total { margin-top: 5px; padding-top: 10px; border-top: 1px solid var(--ink); font-weight: 600; }
+  .effect dl .is-total dt { color: inherit; }
   .effect table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: 14px; }
   .effect th { padding: 0 0 8px; vertical-align: bottom; color: var(--muted); font-weight: 500; text-align: left; }
   .effect td { padding: 10px 0; border-top: 1px solid #d4dfdc; white-space: nowrap; }
@@ -515,7 +542,7 @@
   .phone::before, .phone::after { content: ""; position: absolute; z-index: -1; width: 4px; border-radius: 2px; background: #3a414c; }
   .phone::before { left: -3px; top: 132px; height: 52px; box-shadow: 0 66px #3a414c; }
   .phone::after { right: -3px; top: 164px; height: 84px; }
-  .phone-screen { display: flex; flex-direction: column; height: clamp(520px, calc(100vh - 200px), 740px); border-radius: 46px; background: #e9f1ee; overflow: hidden; position: relative; }
+  .phone-screen { display: flex; flex-direction: column; height: clamp(440px, calc(100vh - 214px), 740px); border-radius: 46px; background: #e9f1ee; overflow: hidden; position: relative; }
   /* Bingkai digambar di atas tepi layar: sudut yang dipotong per lapisan menyisakan garis terang di balik panel gelap. */
   .phone-rim { position: absolute; inset: 8px; z-index: 5; border: 4px solid #0b0e13; border-radius: 48px; pointer-events: none; }
   .phone-screen::after { content: ""; position: absolute; inset: 0; z-index: 4; background: #000; opacity: var(--dim); pointer-events: none; }
@@ -653,7 +680,7 @@
     .decide { order: -1; }
     .deal { align-items: stretch; background: var(--bg); }
     .deal .talk { position: static; height: auto; min-height: 0; border-bottom: 1px solid var(--edge); }
-    .deal .talk ol { max-height: 520px; }
+    .deal .talk ol { max-height: min(60dvh, 520px); overscroll-behavior: auto; }
     .settings section, .import { grid-template-columns: minmax(0, 1fr); }
     .columns ul { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
     .chats { grid-template-columns: 300px minmax(0, 1fr); }
@@ -737,7 +764,8 @@
     .kinds { grid-template-columns: minmax(0, 1fr); }
     .kinds label { grid-template-columns: 26px minmax(0, 1fr); column-gap: 8px; }
     .kinds small { grid-column: 2; }
-    .decide-btns .btn { flex: 1 1 100%; }
+    .decide-btns .btn { flex: 1 1 auto; }
+    .decide-btns .btn:first-child { flex-basis: 100%; }
   }
 }
 @keyframes node { from { transform: scale(.6); } }

@@ -23,11 +23,13 @@ type Deals interface {
 
 	// Tawaran dan approval. Agen hanya bisa meminta approval.
 	MakeOffer(ctx context.Context, demandID int64, transferFee domain.Rupiah) (domain.Offer, error)
+	AskConfirm(ctx context.Context, demandID int64) error
 	OpenOffer(ctx context.Context, demandID int64) (domain.Offer, error)
 	AcceptOffer(ctx context.Context, demandID int64) (domain.Offer, error)
 	OfferAccepted(ctx context.Context, demandID int64, price domain.Rupiah) (bool, error)
 	FinalOfferMade(ctx context.Context, demandID int64) (bool, error)
 	LeaveProducts(ctx context.Context, convID, keepSKU int64) error
+	TermsApproved(ctx context.Context, demandID int64) (bool, error)
 	RequestApproval(ctx context.Context, demandID int64, reason string) (int64, error)
 	Approval(ctx context.Context, id int64) (deals.Approval, error)
 	PendingApprovals(context.Context) ([]int64, error)

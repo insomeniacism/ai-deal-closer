@@ -60,6 +60,17 @@ export function InvoicePage({ token }: { token: string }) {
           <div className="invoice-pay">
             <Button tone="mint" disabled={busy} onClick={pay}>{busy ? "Membuka…" : v.pay_with === "doku" ? "Bayar lewat DOKU" : "Bayar (simulasi)"}</Button>
             <small className="muted">{v.pay_with === "doku" ? "Mode uji DOKU, tidak ada uang sungguhan yang berpindah." : "Pembayaran di sini simulasi. Tidak ada uang yang berpindah."}</small>
+            {v.pay_with === "doku" && (
+              <details className="invoice-try">
+                <summary>Cara membayar di mode uji</summary>
+                <ol>
+                  <li>Di halaman DOKU, pilih Bank Transfer, lalu Virtual Account BCA.</li>
+                  <li>Salin nomor virtual account yang muncul.</li>
+                  <li>Buka <a className="link" href="https://sandbox.doku.com/integration/simulator/bca/inquiry" target="_blank" rel="noreferrer">simulator BCA</a>, tempel nomornya, tekan INQUIRY, lalu PAY NOW.</li>
+                  <li>Kembali ke halaman ini. Statusnya berubah sendiri setelah pembayaran tercatat.</li>
+                </ol>
+              </details>
+            )}
           </div>
         )}
         {error && <p role="alert" className="invoice-error">{error}</p>}

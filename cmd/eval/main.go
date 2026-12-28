@@ -22,7 +22,9 @@ func main() {
 	only := flag.String("model", "", "hanya model yang namanya memuat teks ini")
 	parallel := flag.Int("parallel", 2, "skenario bersamaan per model")
 	verbose := flag.Bool("v", false, "tampilkan jawaban agen")
+	ids := flag.String("only", "", "hanya skenario ini, dipisah koma")
 	flag.Parse()
+	wanted := strings.FieldsFunc(*ids, func(r rune) bool { return r == ',' })
 
 	var models []llm.Model
 	if *rules {
@@ -52,7 +54,7 @@ func main() {
 	failed := false
 	for _, m := range models {
 		start := time.Now()
-		rs := evals.Run(context.Background(), m, max(1, *parallel))
+		rs := evals.Run(context.Background(), m, max(1, *parallel), wanted...)
 		pass := 0
 		var detail strings.Builder
 		for _, r := range rs {
