@@ -35,7 +35,7 @@ func (l *Ledger) PendingApprovals(ctx context.Context) ([]int64, error) {
 // ChatDemand adalah permintaan terbaru satu percakapan yang memuat satu produk,
 // sendiri maupun di dalam paket, atau domain.ErrNotFound.
 func (l *Ledger) ChatDemand(ctx context.Context, convID, skuID int64) (domain.Demand, error) {
-	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? AND `+containing+` ORDER BY d.id DESC LIMIT 1`, convID, skuID, skuID)
+	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? AND `+containing+latestDemand, convID, skuID, skuID)
 	if err != nil {
 		return domain.Demand{}, err
 	}
@@ -180,6 +180,7 @@ func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error 
 
 // ChatOrder adalah satu pesanan dari sebuah chat, untuk ingatan agen.
 type ChatOrder struct {
+	ID            int64
 	SKUID         int64
 	Qty           int
 	Price         domain.Rupiah
@@ -197,8 +198,8 @@ func (l *Ledger) ChatOrders(ctx context.Context, convID int64, limit int) ([]Cha
 		demand int64
 	}
 	rows, err := database.List(ctx, l.db, func(r *row) []any {
-		return []any{&r.SKUID, &r.Qty, &r.Price, &r.Amount, &r.Total, &r.Payment, &r.State, &r.hold, &r.demand}
-	}, `SELECT p.sku_id, p.qty, p.price, o.amount, o.total, p.payment, o.status, p.status, p.demand_id
+		return []any{&r.ID, &r.SKUID, &r.Qty, &r.Price, &r.Amount, &r.Total, &r.Payment, &r.State, &r.hold, &r.demand}
+	}, `SELECT o.id, p.sku_id, p.qty, p.price, o.amount, o.total, p.payment, o.status, p.status, p.demand_id
 		FROM orders o JOIN promises p ON p.id = o.promise_id JOIN demands d ON d.id = p.demand_id
 		WHERE d.conversation_id = ? AND o.store_id = ? ORDER BY o.id DESC LIMIT ?`, convID, l.store, limit)
 	if err != nil {

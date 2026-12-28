@@ -97,7 +97,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
     switch (d?.status) {
       case "fulfilled": return ["paid", order && order.amount < order.total ? `Booking fee ${rupiah(order.amount)} diterima` : `Sisa bersih ${rupiah(d.contribution * d.qty)}`];
       case "expired": return ["lost", "Tidak dibayar sampai batas waktu"];
-      case "released": return ["lost", order ? "Pesanan dibatalkan" : promise ? "Stok dilepas" : "Buyer memilih produk lain"];
+      case "released": return ["lost", order ? "Pesanan dibatalkan" : promise ? "Stok dilepas" : "Tidak dilanjutkan"];
       case "rejected": return ["lost", `Anda menolak ${rupiah(d.price)}`];
       case "conflict": return ["lost", "Pesanan marketplace masuk saat stok habis", true];
       case "reserved": return ["pay", d.payment === "cod" ? "Dibayar ke kurir saat barang tiba" : promise ? `${sku?.kind === "service" ? "Harus dibayar sebelum" : "Stok ditahan sampai"} ${when(promise.expires_at)}` : "Tautan bayar terkirim"];

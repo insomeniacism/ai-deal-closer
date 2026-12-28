@@ -62,6 +62,7 @@ func New(cfg Config, chs ...channels.Adapter) *Engine {
 		"allocate_package":                  typed(e.allocatePackage),
 		"counteroffer":                      typed(e.counteroffer),
 		"reserve_stock":                     typed(e.reserveStock),
+		"replace_order":                     typed(e.replaceOrder),
 		"expire_reservation":                typed(e.expireReservation),
 		"request_approval":                  typed(e.requestApproval),
 		"create_payment_link":               typed(e.createPaymentLink),
@@ -214,19 +215,10 @@ func (e *Engine) run(ctx context.Context) error {
 	return e.settle(ctx)
 }
 
-// settle melengkapi tautan bayar yang belum ada, mengabarkan pembayaran ke
-// buyer, dan menyamakan stok kanal.
+// settle mengabarkan pembayaran dan pembatalan ke buyer, melengkapi tautan bayar
+// yang belum ada, dan menyamakan stok kanal.
 // Aman diulang, jadi kegagalan kanal dicoba lagi pada Tick berikutnya.
 func (e *Engine) settle(ctx context.Context) error {
-	ids, err := e.cfg.Deals.PromisesWithoutOrder(ctx)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if _, err := call[PaymentLink](ctx, e, "create_payment_link", promiseArg{id}); err != nil {
-			return err
-		}
-	}
 	notices, err := e.cfg.Deals.Notices(ctx)
 	if err != nil {
 		return err
@@ -236,6 +228,15 @@ func (e *Engine) settle(ctx context.Context) error {
 			return err
 		}
 		if err := e.cfg.Deals.SetNoticed(ctx, n.ID, n.State); err != nil {
+			return err
+		}
+	}
+	ids, err := e.cfg.Deals.PromisesWithoutOrder(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := call[PaymentLink](ctx, e, "create_payment_link", promiseArg{id}); err != nil {
 			return err
 		}
 	}

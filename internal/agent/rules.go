@@ -87,6 +87,9 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	switch last.Name {
 	case "get_deal_context":
 		in := lastInbound(r.Messages)
+		if in.From == "buyer" && wantsCancel(in.Text, "") && d.Deal != nil && running(d.Deal.Status) {
+			return use("cancel_order", map[string]any{"product_id": d.ProductID}), nil
+		}
 		if text := afterDeal(d.dealView, in); text != "" {
 			return say(text), nil
 		}
@@ -120,8 +123,8 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, total %s, pembayaran %s. Sudah benar?", contents(d.Ask.Items), d.Ask.Price, d.Ask.Payment)), nil
 		case d.Ask != nil:
 			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %d × %s, pembayaran %s. Sudah benar?", d.Ask.Qty, askedPrice(*d.Ask), d.Ask.Payment)), nil
-		case d.NextTool == "accept_offer":
-			return use("accept_offer", nil), nil
+		case d.NextTool == "accept_offer" || d.NextTool == "create_payment_link":
+			return use(d.NextTool, nil), nil
 		case d.NextTool == "reserve_stock":
 			return use("reserve_stock", nil), nil
 		case d.NextTool == "request_approval":
@@ -145,6 +148,8 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 			return use("create_payment_link", nil), nil
 		}
 		return say("Stoknya sedang dijanjikan ke buyer lain. Anda masuk daftar tunggu, dan tautan bayar dikirim otomatis begitu ada stok."), nil
+	case "cancel_order":
+		return say("Siap, Kak. Pesanannya sudah saya batalkan. Kalau nanti berminat lagi, chat saja di sini."), nil
 	case "create_payment_link":
 		switch {
 		case d.PayBy == domain.PaymentCOD:
@@ -163,7 +168,7 @@ func afterDeal(v dealView, in inbound) string {
 	if v.Deal != nil && v.Deal.Status == "needs_approval" && in.From != "sistem" && calmRe.MatchString(in.Text) {
 		return "Siap, Kak. Saya kabari begitu owner menjawab."
 	}
-	if in.From != "buyer" || len(domain.ParseAmounts(in.Text)) > 0 {
+	if in.From != "buyer" || len(askedPrices(in.Text, v.ListPrice)) > 0 || len(domain.ParseAmounts(in.Text)) > 0 {
 		return ""
 	}
 	held := v.Deal != nil && v.Deal.Status == "reserved"
@@ -173,6 +178,8 @@ func afterDeal(v dealView, in inbound) string {
 		return "Pesanan Kakak sudah kami catat dan dibayar ke kurir saat barang tiba."
 	case held && paidRe.MatchString(in.Text):
 		return "Pembayarannya belum tercatat di sistem kami. Begitu masuk, kami kabari otomatis di chat ini."
+	case held && bargainRe.MatchString(in.Text):
+		return "Boleh nego, Kak. Maunya di harga berapa? Pesanan yang tadi tetap saya simpan."
 	case thanksRe.MatchString(in.Text) && short:
 		return "Sama-sama, Kak."
 	case held && short:
@@ -339,7 +346,7 @@ func decide(v dealView, in inbound) llm.Message {
 		qty, price, pay = v.Deal.Qty, v.Deal.Price, v.Deal.Payment
 	}
 	changed := false
-	if a := domain.ParseAmounts(in.Text); len(a) > 0 {
+	if a := append(domain.ParseAmounts(in.Text), askedPrices(in.Text, v.ListPrice)...); len(a) > 0 {
 		price, changed = a[0], true
 	}
 	if m := qtyRe.FindStringSubmatch(in.Text); m != nil {
@@ -352,7 +359,8 @@ func decide(v dealView, in inbound) llm.Message {
 	case bankRe.MatchString(in.Text) && v.OpenOffer == nil:
 		pay, changed = domain.PaymentTransfer, true
 	}
-	agrees := acceptRe.MatchString(in.Text) && !refuseRe.MatchString(in.Text) && !askRe.MatchString(in.Text) && !strings.Contains(in.Text, "?")
+	picksTransfer := v.OpenOffer != nil && v.OpenOffer.Payment == domain.PaymentTransfer && bankRe.MatchString(in.Text)
+	agrees := (acceptRe.MatchString(in.Text) || picksTransfer) && !refuseRe.MatchString(in.Text) && !askRe.MatchString(in.Text) && !strings.Contains(in.Text, "?")
 	if v.Deal != nil && len(v.Deal.Items) > 0 && undecided(v.Deal.Status) && changed {
 		var items []packItem
 		for _, l := range v.Deal.Items {

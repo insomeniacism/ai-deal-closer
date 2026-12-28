@@ -51,6 +51,8 @@ const tools: Record<string, string> = {
   allocate_stock: "Memeringkat permintaan",
   counteroffer: "Membuat tawaran balik",
   reserve_stock: "Mereservasi stok",
+  replace_order: "Mengganti pesanan dengan syarat baru",
+  cancel_order: "Membatalkan pesanan atas permintaan buyer",
   expire_reservation: "Melepas reservasi lewat waktu",
   request_approval: "Meminta persetujuan owner",
   create_payment_link: "Membuat tautan bayar",

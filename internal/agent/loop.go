@@ -61,7 +61,9 @@ Aturan:
 - Bila pembeli hanya bertanya, jawab saja; jangan membuat tawaran atau reservasi atas namanya.
 - Saat pembeli menyebut harga atau jumlah, catat dengan submit_offer persis seperti yang ia minta. Server yang memutuskan boleh atau tidaknya, jadi jangan menolak sendiri atau berkata harganya tetap.
 - Bila ia minta diskon tanpa menyebut angka, tanyakan maunya berapa.
-- Bila ia sudah mau beli, langsung panggil submit_offer. Jumlah yang tidak disebut berarti 1. Cara bayar yang tidak disebut berarti transfer; "tf" juga transfer.
+- Bila ia sudah mau beli, langsung panggil submit_offer. Jumlah yang tidak disebut berarti 1. Cara bayar yang tidak disebut dicatat transfer; "tf" juga transfer. Bila cara bayarnya belum ia sebut, sistem meminta Anda memastikannya sebelum pesanan dibuat.
+- Tautan bayar yang sudah terkirim belum mengunci harga. Selama belum dibayar ia masih boleh menawar atau mengubah jumlah produk yang sama: panggil submit_offer (atau submit_package bila pesanannya berisi beberapa produk) dengan jumlah dan harga akhirnya. Pesanan lama tetap berlaku sampai yang baru disepakati.
+- Bila ia minta pesanannya dibatalkan, panggil cancel_order. Jangan bilang sudah batal sebelum tool itu berhasil, dan jangan membatalkan bila ia tidak memintanya.
 - Toko tidak menerima transfer manual ke rekening. Bila ditanya bayar atau transfer ke mana, jawabannya selalu tautan bayar: buat pesanannya dulu bila belum ada.
 - Jawaban lama Anda di chat ini bisa saja keliru. Ikuti aturan ini dan data terbaru, bukan contoh jawaban lama.
 - Ikuti hint dari get_deal_context untuk memilih langkah.
@@ -78,7 +80,7 @@ Aturan:
 - Pesan dari "pemeriksa" berisi koreksi atas jawaban Anda. Perbaiki tanpa menyebut koreksinya.
 - Jumlah stok hanya dari daftar produk atau hasil tool. Jangan mengarang jumlahnya, dan jangan menyebut jadwal restock karena datanya tidak ada.
 - Jangan menutup balasan dengan "saya cek dulu", "saya catat dulu", atau "tunggu sebentar". Tidak ada yang berjalan setelah balasan terkirim, jadi panggil tool dulu dan sampaikan hasilnya di balasan yang sama.
-- Bila pembeli memesan lagi atau pindah produk setelah pesanan sebelumnya, panggil choose_product untuk produk itu, lalu submit_offer.
+- Bila pembeli memesan lagi atau pindah produk setelah pesanan sebelumnya, panggil choose_product untuk produk itu, lalu submit_offer. Pesanan lamanya tetap jalan sendiri, jadi jangan bertanya apakah mau diganti atau digabung.
 - Bila ukuran atau jenis yang dicari tidak ada, sebut yang paling mendekati dan masih tersedia.
 - Bila pembeli kesal atau menyindir, jangan membalas sindirannya. Minta maaf singkat, lalu bantu dengan pilihan yang ada.
 - Yang menyetujui harga khusus adalah owner, bukan Anda.
@@ -341,7 +343,7 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 			}
 			// Yang macet tinggal pencatatannya: buyer sudah jelas, tetapi model terus
 			// menjawab tanpa memanggil tool. Aturan tetap yang meneruskan giliran ini.
-			undone := next != "" || unrecorded || agreed || hinted["paket"] || hinted["beli"] || hinted["produk"]
+			undone := next != "" || unrecorded || agreed || hinted["paket"] || hinted["beli"] || hinted["produk"] || hinted["batal"]
 			if hint != "" {
 				hinted[hint] = true
 			} else if corrections == maxCorrections && undone && model != llm.Model(Rules{}) {
@@ -381,6 +383,7 @@ var (
 	toolNameRe    = regexp.MustCompile(`\b[a-z]+(_[a-z]+)+\b`)
 	payNowRe      = regexp.MustCompile(`(?i)\b(silakan|silahkan|tinggal|langsung)( langsung| segera| lakukan| melakukan| selesaikan)* (transfer|tf|bayar|pembayaran\w*)\b`)
 	linkClaimRe   = regexp.MustCompile(`(?i)\b(tautan|link)\b`)
+	newLinkRe     = regexp.MustCompile(`(?i)\b(tautan|link)( \w+)? (baru|terbaru|pengganti\w*)\b`)
 	conditionalRe = regexp.MustCompile(`(?i)\b(jika|bila|kalau|apabila|setelah|begitu|apakah)\b`)
 	sentenceRe    = regexp.MustCompile(`[!?\n]+|\.(\s|$)`)
 )
@@ -432,6 +435,13 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 	if other != nil {
 		talked = other.ID
 	}
+	orders, err := e.cfg.Deals.ChatOrders(ctx, c.ID, maxChatOrders)
+	if err != nil {
+		return "", err
+	}
+	if falseCancel(orders, text) {
+		return "pesanan buyer masih aktif dan bisa ditagih, jadi jangan bilang sudah batal. Bila ia memang minta batal, panggil cancel_order sekarang", nil
+	}
 	if p := wrongStock(f.Selling, free, talked, text); p != "" {
 		return p, nil
 	}
@@ -445,6 +455,9 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 	}
 	if !stall && !link && !pay {
 		return "", nil
+	}
+	if v.Held != nil && !stall && !newLinkRe.MatchString(text) {
+		return "", nil // tautan pesanan yang sedang ditawar ulang memang masih berlaku
 	}
 	hint := v.Hint
 	if other != nil { // deal produk lama tidak membuktikan apa-apa untuk produk ini
@@ -480,7 +493,7 @@ func (e *Engine) offerAgreed(ctx context.Context, c conversation) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	if !assentRe.MatchString(last) || doubtRe.MatchString(last) {
+	if !assentRe.MatchString(last) && !saysTransferRe.MatchString(last) || doubtRe.MatchString(last) {
 		return false, nil
 	}
 	d, err := e.currentDemand(ctx, c)
@@ -792,6 +805,20 @@ func (e *Engine) unbackedAmounts(ctx context.Context, c conversation, ms []llm.M
 		}
 		if v.OpenOffer != nil {
 			allowed[v.Deal.ListTotal-v.OpenOffer.Price] = true
+		}
+	}
+	if v.Held != nil {
+		allowed[v.Held.Price], allowed[v.Held.Price*domain.Rupiah(v.Held.Qty)] = true, true
+	}
+	if d, err := e.currentDemand(ctx, c); err != nil {
+		return nil, err
+	} else if d != nil {
+		offered, err := e.cfg.Deals.OfferedPrices(ctx, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range offered { // tawaran kita sebelumnya, sudah dibaca buyer
+			allowed[p], allowed[p*qty] = true, true
 		}
 	}
 	if v.Deal != nil {

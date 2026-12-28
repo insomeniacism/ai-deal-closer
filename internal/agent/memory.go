@@ -21,7 +21,7 @@ var orderStates = map[string]string{
 	"pending":    "menunggu pembayaran, tautan bayarnya sudah terkirim",
 	"paid":       "sudah dibayar",
 	"expired":    "batal karena batas waktu bayar lewat, stoknya sudah dilepas",
-	"canceled":   "dibatalkan toko",
+	"canceled":   "sudah dibatalkan, tautan bayarnya tidak berlaku lagi",
 	"refund_due": "uangnya masuk setelah stok dilepas, toko akan mengembalikannya",
 }
 

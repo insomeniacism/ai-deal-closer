@@ -21,7 +21,7 @@ func (r Rupiah) String() string {
 }
 
 var (
-	amountRe = regexp.MustCompile(`(?i)(\d[\d.,]*)\s*(rb|ribu|k|jt|juta|miliar|milyar)?\b`)
+	amountRe = regexp.MustCompile(`(?i)(\d[\d.,]*)\s*(?:(rb|ribu|k|jt|juta|miliar|milyar)(?:an)?)?\b`)
 	centsRe  = regexp.MustCompile(`[.,]\d{3},\d{2}$`)
 )
 

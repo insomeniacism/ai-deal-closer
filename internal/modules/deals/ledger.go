@@ -141,6 +141,9 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		}
 		// Buyer yang belum mengiyakan harganya belum ikut berebut stok.
 		ds = slices.DeleteFunc(ds, func(d domain.Demand) bool { return slices.Contains(waiting, d.ID) })
+		if ds, err = withoutHeld(ctx, tx, l.store, ds); err != nil {
+			return err
+		}
 		for i, d := range domain.Rank(ds, s.COGS) {
 			dec, err := l.decide(ctx, tx, s, d)
 			if err != nil {
@@ -298,6 +301,9 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 			return fmt.Errorf("stok fisik kurang dari janji %d", promiseID) // melanggar invarian ledger
 		}
 	}
+	if err := l.leaveReplacements(ctx, tx, demandID); err != nil {
+		return err
+	}
 	return l.setStatus(ctx, tx, demandID, "fulfilled")
 }
 
@@ -332,6 +338,15 @@ func (l *Ledger) ExpireDue(ctx context.Context) (promoted []Promise, err error) 
 // closeAndPromote mengembalikan nil bila tidak ada janji yang ditutup, dan
 // slice non-nil (mungkin kosong) bila ada.
 func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where string, arg any) ([]Promise, error) {
+	skuIDs, err := l.closePromises(ctx, tx, status, where, arg)
+	if err != nil || skuIDs == nil {
+		return nil, err
+	}
+	return l.promoteAll(ctx, tx, skuIDs)
+}
+
+// closePromises menutup janji aktif dan mengembalikan produk yang stoknya lepas.
+func (l *Ledger) closePromises(ctx context.Context, tx *sql.Tx, status, where string, arg any) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx,
 		`UPDATE promises SET status = ? WHERE store_id = ? AND status = 'active' AND `+where+` RETURNING demand_id, sku_id`, status, l.store, arg)
 	if err != nil {
@@ -374,6 +389,12 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 			}
 		}
 	}
+	return skuIDs, nil
+}
+
+// promoteAll memberikan stok beberapa produk ke daftar tunggunya. Hasilnya
+// tidak pernah nil.
+func (l *Ledger) promoteAll(ctx context.Context, tx *sql.Tx, skuIDs []int64) ([]Promise, error) {
 	promoted := []Promise{}
 	for _, id := range skuIDs {
 		ps, err := l.promote(ctx, tx, id)

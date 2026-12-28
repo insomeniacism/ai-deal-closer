@@ -49,6 +49,8 @@ func (w *world) lines(want string) {
 func TestDuaProdukSatuInvoice(t *testing.T) {
 	w := stocked(t, agent.Rules{})
 	w.chat("sepatu ukuran 42 nya 1 sama 41 nya juga 1")
+	w.want(`SELECT count(*) FROM orders`, "0") // cara bayarnya belum disebut, jadi dipastikan dulu
+	w.ok(w.Say(t.Context(), 1, "iya kak"))
 	w.want(demandNow, "reserved")
 	w.lines("SKUx1 91x1")
 	w.want(`SELECT count(*) || ' ' || max(total) FROM orders`, "1 1000000")
@@ -64,8 +66,8 @@ func TestModelTidakMencatatDiteruskanAturan(t *testing.T) {
 	w := stocked(t, &script{steps: []step{text("Baik Kak, saya catat dulu ya.")}})
 	w.chat("sepatu ukuran 42 nya 1 sama 41 nya juga 1")
 	w.want(runStatus, "done")
-	w.want(demandNow, "reserved")
-	w.want(`SELECT count(*) FROM orders`, "1")
+	w.want(`SELECT count(*) FROM demand_items`, "2")
+	w.want(lastMessage, "Bisa, Kak. Saya pastikan dulu ya: 1 x Sepatu Hitam Ukuran 42 dan 1 x Sepatu Hitam Ukuran 41, total Rp1.000.000, pembayaran transfer. Sudah benar?")
 
 	w = newWorld(t, &script{steps: []step{text("Maaf Kak, Rp449.000 belum bisa.")}})
 	w.chat("Aku cuma bisa di 449.000 kak gimana ya?")
@@ -118,7 +120,7 @@ func TestIsiPaketBisaBerubah(t *testing.T) {
 		calls("submit_package", w.pack(`{"items":[{"product_id":SKU,"qty":1},{"product_id":91,"qty":1},{"product_id":92,"qty":1}],"payment":"transfer"}`)),
 		calls("reserve_stock", `{}`), text("Siap Kak, totalnya Rp1.185.000, tautannya sudah saya kirim."),
 	}
-	w.chat("sepatu 42 sama tas 650rb")
+	w.chat("sepatu 42 sama tas 650rb, transfer")
 	w.ok(w.Say(t.Context(), 1, "tambah yang ukuran 41 deh, harga normal gapapa"))
 	w.want(demandNow, "reserved")
 	w.lines("SKUx1 91x1 92x1")

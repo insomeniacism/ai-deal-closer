@@ -77,8 +77,10 @@ func (e *Engine) noteForOwner(ctx context.Context, convID int64) error {
 }
 
 var (
-	noDealRe = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
-	wantRe   = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
+	noDealRe   = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
+	fixedRe    = regexp.MustCompile(`(?i)\bpaling (pas|rendah|murah|mentok)\b|\bharga terbaik\b|\bharga(nya)? pasnya\b|\b(sudah|udah) (harga(nya)? )?pas\b|\bmentok\b`)
+	askPriceRe = regexp.MustCompile(`(?i)\b(berapa|brp)\b`)
+	wantRe     = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
 	// "mau", "mau deh", dan "mau 3" juga berarti jadi membeli.
 	wantOnlyRe   = regexp.MustCompile(`(?i)^\s*mau( deh| kak| dong| ya| banget)*[.! ]*$|\bmau \d{1,3}\b`)
 	futureLinkRe = regexp.MustCompile(`(?i)\b(saya|kami)( akan| segera)? (buat|kirim|siap)(kan)?( \w+)? (tautan|link)`)
@@ -102,6 +104,15 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 		return "", "", err
 	}
 	wants := payWhereRe.MatchString(last) || (wantRe.MatchString(last) || wantOnlyRe.MatchString(last)) && !doubtRe.MatchString(last) && !paidRe.MatchString(last)
+	if wantsCancel(last, before) {
+		orders, err := e.unpaid(ctx, c.ID)
+		if err != nil {
+			return "", "", err
+		}
+		if len(orders) > 0 {
+			return "batal", fmt.Sprintf("buyer minta pesanannya dibatalkan, padahal masih aktif. Panggil cancel_order dengan product_id %d sekarang. Bila maksudnya bukan itu, ulangi jawaban Anda", orders[len(orders)-1].SKUID), nil
+		}
+	}
 	d, err := e.currentDemand(ctx, c)
 	if err != nil {
 		return "", "", err
@@ -123,9 +134,19 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 		return "produk", fmt.Sprintf("buyer tampaknya mau membeli %s, tapi pesanannya belum dibuat. Panggil choose_product dengan product_id %d, lalu submit_offer dengan harga normal atau harga yang ia minta, dan jumlah yang ia sebut (1 bila tidak disebut). Bila ia belum mau membeli, ulangi jawaban Anda", s.Name, s.ID), nil
 	}
 	if c.SKUID != 0 {
+		s, err := e.cfg.Catalog.Load(ctx, c.SKUID)
+		if err != nil {
+			return "", "", err
+		}
+		list := s.Mandate.ListPrice
+		if d != nil && len(d.Items) > 0 {
+			list = d.ListTotal()
+		}
 		switch {
 		case d == nil && wants:
 			return "beli", "buyer tampaknya sudah mau membeli, tapi pesanannya belum dibuat. Panggil submit_offer sekarang dengan harga terakhir yang dibahas, jumlah 1 dan transfer bila tidak disebut. Bila ia belum mau membeli, ulangi jawaban Anda", nil
+		case d != nil && d.Status == "reserved" && d.Payment != domain.PaymentCOD && !paidRe.MatchString(last) && offersLess(last, *d, list):
+			return "tawar", "buyer tampaknya menawar lagi pesanan yang belum dibayar. Bila benar, panggil submit_offer (atau submit_package) dengan harga itu. Bila angkanya bukan harga, misalnya alamat atau nomor telepon, ulangi jawaban Anda", nil
 		case d != nil && d.Status == "reserved" && willSendLink(reply):
 			return "tautan", "tautan bayarnya sudah terkirim di chat ini. Katakan sudah dikirim, jangan bilang akan dibuatkan", nil
 		case d != nil && len(d.Items) == 0 && (d.Status == "new" || d.Status == "waitlisted") && saidQty(last) != 0 && saidQty(last) != d.Qty:
@@ -138,7 +159,15 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 			if said := domain.ParseAmounts(reply); v.OpenOffer != nil && slices.Contains(said, v.OpenOffer.Price) && !slices.Contains(said, v.OpenOffer.Total) {
 				return "total", fmt.Sprintf("%s itu harga satuannya. Sebut juga total untuk %d, yaitu %s, supaya buyer tidak salah paham", v.OpenOffer.Price, d.Qty, v.OpenOffer.Total), nil
 			}
-		case d == nil && noDealRe.MatchString(reply):
+		case d != nil && d.Status == "reserved" && d.Payment != domain.PaymentCOD && bargainRe.MatchString(last) && (noDealRe.MatchString(reply) || fixedRe.MatchString(reply) || !askPriceRe.MatchString(reply)):
+			made, err := e.cfg.Deals.FinalOfferMade(ctx, d.ID)
+			if err != nil {
+				return "", "", err
+			}
+			if !made {
+				return "harga", "pesanannya belum dibayar, jadi harganya masih bisa dibahas. Jangan bilang sudah pas. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, tanyakan maunya berapa, dan sebut pesanan yang tadi tetap berlaku", nil
+			}
+		case d == nil && (noDealRe.MatchString(reply) || fixedRe.MatchString(reply)):
 			return "harga", "Anda menolak menurunkan harga tanpa memeriksa. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, jangan bilang harganya tetap, tapi tanyakan maunya berapa", nil
 		}
 	}

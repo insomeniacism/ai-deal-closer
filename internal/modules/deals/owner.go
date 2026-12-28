@@ -100,7 +100,7 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 		return p, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		last, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND `+containing+` ORDER BY d.id DESC LIMIT 1`, d.ConversationID, d.SKUID, d.SKUID)
+		last, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND `+containing+latestDemand, d.ConversationID, d.SKUID, d.SKUID)
 		if err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 				return err
 			}
 		}
-		p, err = l.reserve(ctx, tx, s, d)
+		p, err = l.replace(ctx, tx, d)
 		if errors.Is(err, domain.ErrInsufficientStock) {
 			return fmt.Errorf("%w: stok bebas kurang dari %d unit", err, d.Qty)
 		}

@@ -38,7 +38,11 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offers WHERE demand_id = ? AND store_id = ? AND terms ->> 'confirm' IS NULL`, demandID, l.store).Scan(&round); err != nil {
 			return err
 		}
-		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round)
+		best, err := l.bestPrice(ctx, tx, ds[0])
+		if err != nil {
+			return err
+		}
+		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round).NoMoreThan(best, ds[0], s.COGS, s.Mandate)
 		if o.Overpriced(ds[0], s.Mandate) {
 			return fmt.Errorf("%w: harga normal produk ini di bawah batas toko, gunakan request_approval", domain.ErrInvalidState)
 		}
@@ -201,7 +205,7 @@ func (l *Ledger) LeaveProducts(ctx context.Context, convID, keep int64) error {
 
 // leave menutup satu permintaan yang belum sepakat.
 func (l *Ledger) leave(ctx context.Context, tx *sql.Tx, demandID int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'superseded', note = 'Buyer memilih produk lain', decided_at = ?
+	if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'superseded', note = 'Buyer batal atau memilih produk lain', decided_at = ?
 		WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, l.now().UnixMilli(), demandID, l.store); err != nil {
 		return err
 	}

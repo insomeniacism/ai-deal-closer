@@ -194,6 +194,19 @@ func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Of
 	return o
 }
 
+// NoMoreThan menurunkan tawaran ke harga yang pernah kita sebut ke buyer yang
+// sama, sejauh masih di dalam mandat. best 0 berarti belum pernah ada.
+func (o Offer) NoMoreThan(best Rupiah, d Demand, cogs Rupiah, m Mandate) Offer {
+	if best == 0 || best >= o.Price {
+		return o
+	}
+	floor := max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
+	o.Price = max(floor, d.Price, best)
+	o.Final = o.Price <= floor
+	o.Contribution = Contribution(o.Price, cogs, o.Costs)
+	return o
+}
+
 // Overpriced: batas toko lebih tinggi dari harga normal, jadi tawaran balik akan
 // lebih mahal dari harga yang sudah dilihat buyer. Yang begini urusan owner.
 func (o Offer) Overpriced(d Demand, m Mandate) bool { return o.Price > max(m.ListPrice, d.Price) }

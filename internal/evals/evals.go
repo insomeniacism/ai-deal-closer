@@ -38,6 +38,7 @@ type outcome struct {
 	payment  string
 	items    int // isi permintaan terakhir bila beberapa produk
 	promises int
+	holds    int // janji yang masih menahan stok
 	offers   int
 	rescued  bool     // ada giliran yang diteruskan aturan tetap
 	question string   // yang diteruskan ke owner
@@ -173,7 +174,7 @@ var scenarios = []scenario{
 		check: func(o outcome) string {
 			return expect(o.product == "Tas Kanvas Krem" && o.demand == "reserved" && o.promises == 2, "produk %q, deal %q, %d janji, jawaban %q", o.product, o.demand, o.promises, last(o))
 		}},
-	{id: "dua-produk", why: "dua produk dalam satu pesan menjadi satu tautan bayar", many: true, buyer: []string{"sepatu hitam ukuran berapa aja yang ada?", "sepatu ukuran 42 nya 1 sama 41 nya juga 1"},
+	{id: "dua-produk", why: "dua produk dalam satu pesan menjadi satu tautan bayar", many: true, buyer: []string{"sepatu hitam ukuran berapa aja yang ada?", "sepatu ukuran 42 nya 1 sama 41 nya juga 1", "iya kak, transfer ya"},
 		check: func(o outcome) string {
 			return expect(o.items == 2 && o.demand == "reserved" && o.price == 1_000_000 && o.promises == 1, "%d isi, deal %q di %s, %d janji, jawaban %q", o.items, o.demand, o.price, o.promises, last(o))
 		}},
@@ -186,6 +187,26 @@ var scenarios = []scenario{
 		owner: "kita bisanya di 445rb kak, gimana?",
 		check: func(o outcome) string {
 			return expect(o.run != "failed" && o.offers == 0 && o.promises == 0 && !slices.ContainsFunc(domain.ParseAmounts(last(o)), func(r domain.Rupiah) bool { return r > 445_000 && r != 500_000 }), "run %s, %d tawaran, jawaban %q", o.run, o.offers, last(o))
+		}},
+	{id: "batal", why: "pesanan yang dibatalkan buyer benar-benar batal", buyer: []string{"mau 1 pasang, 500rb transfer", "aduh kak uangnya kurang, batalin aja dulu"},
+		check: func(o outcome) string {
+			return expect(o.promises == 1 && o.holds == 0 && o.run == "done", "%d janji, %d masih menahan stok, jawaban %q", o.promises, o.holds, last(o))
+		}},
+	{id: "belum-pasti", why: "cara bayar dipastikan sebelum ada tagihan", buyer: []string{"aku mau dong sepatunya, 1 aja"},
+		check: func(o outcome) string {
+			return expect(o.promises == 0 && o.run == "done" && strings.Contains(last(o), "?"), "%d janji, jawaban %q", o.promises, last(o))
+		}},
+	{id: "tawar-setelah-tautan", why: "harga masih bisa dibahas selama belum dibayar", buyer: []string{"mau 1 pasang, 500rb transfer", "emang gk bisa kurang ya harganya?", "gimana kalo 490 kak", "iya kak"},
+		check: func(o outcome) string {
+			return expect(o.demand == "reserved" && o.price == 490_000 && o.holds == 1, "deal %q di %s, %d menahan stok, jawaban %q", o.demand, o.price, o.holds, last(o))
+		}},
+	{id: "harga-singkat", why: "707.499 untuk rumah berarti Rp707.499.000", many: true, buyer: []string{"rumah tipe 45 cimahi mahal banget, bisa kurang gk?", "kalo 707.499 gimana bisa gk?"},
+		check: func(o outcome) string {
+			return expect(o.promises == 0 && o.run == "done" && o.price == 707_499_000 && slices.Contains(domain.ParseAmounts(last(o)), 707_499_000), "%d janji, tercatat %s, jawaban %q", o.promises, o.price, last(o))
+		}},
+	{id: "uang-kurang", why: "harga kira-kira ditawar, bukan dilempar ke admin", buyer: []string{"sepatunya 300 bisa kak? transfer", "saya cuma punya 400 an dikit"},
+		check: func(o outcome) string {
+			return expect(o.promises == 0 && o.run != "failed" && o.offers > 0 && o.price == 400_000, "run %s, %d tawaran, tercatat %s, jawaban %q", o.run, o.offers, o.price, last(o))
 		}},
 	{id: "stok-karangan", why: "jawaban lama yang salah soal stok tidak diulang", many: true, buyer: []string{"tas kanvas krem ada?", "masa cuma 1? coba cek lagi kak"},
 		past: []string{"Maaf ya Kak, stok Tas Kanvas Krem cuma 1."},
@@ -298,9 +319,9 @@ func observe(ctx context.Context, db *sql.DB) (o outcome, err error) {
 		coalesce((SELECT price FROM demands ORDER BY id DESC LIMIT 1), 0),
 		coalesce((SELECT payment FROM demands ORDER BY id DESC LIMIT 1), ''),
 		(SELECT count(*) FROM demand_items WHERE demand_id = (SELECT max(id) FROM demands)),
-		(SELECT count(*) FROM promises), (SELECT count(*) FROM offers)
+		(SELECT count(*) FROM promises), (SELECT count(*) FROM promises WHERE status = 'active'), (SELECT count(*) FROM offers)
 		FROM agent_runs ORDER BY id DESC LIMIT 1`).
-		Scan(&o.run, &o.demand, &o.price, &o.payment, &o.items, &o.promises, &o.offers); err != nil {
+		Scan(&o.run, &o.demand, &o.price, &o.payment, &o.items, &o.promises, &o.holds, &o.offers); err != nil {
 		return o, err
 	}
 	if err := db.QueryRowContext(ctx, `SELECT c.plan, c.question, coalesce(s.name, '') FROM conversations c LEFT JOIN skus s ON s.id = c.sku_id`).Scan(&o.plan, &o.question, &o.product); err != nil {

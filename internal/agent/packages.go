@@ -67,6 +67,17 @@ func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder
 	if err != nil {
 		return nil, err
 	}
+	for _, it := range in.Items {
+		d.Items = append(d.Items, domain.Item{SKUID: it.ProductID, Qty: it.Qty})
+	}
+	held, err := e.heldOrder(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range held.Lines() { // stoknya ikut pindah ke pesanan baru
+		free[l.SKUID] += l.Qty
+	}
+	d.Items = nil
 	var short []string
 	for _, it := range in.Items {
 		if it.Qty < 1 || it.Qty > 1_000 {
@@ -85,8 +96,8 @@ func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder
 		if s.Kind == catalog.Single && len(in.Items) > 1 {
 			return nil, fmt.Errorf("%w: %s harus dipesan sendiri, pakai choose_product lalu submit_offer", domain.ErrInvalidInput, s.Name)
 		}
-		if old, err := e.cfg.Deals.ChatDemand(ctx, c.ID, s.ID); err == nil && old.Status == "reserved" {
-			return nil, fmt.Errorf("%w: %s sudah ada di pesanan yang menunggu dibayar. Pesan produk lainnya saja, tautan bayarnya terpisah", domain.ErrInvalidState, s.Name)
+		if old, err := e.cfg.Deals.ChatDemand(ctx, c.ID, s.ID); err == nil && old.Status == "reserved" && old.ID != held.ID {
+			return nil, fmt.Errorf("%w: %s sudah ada di pesanan yang menunggu dibayar. Pesan produk lainnya saja, tautan bayarnya terpisah. Bila buyer membatalkan pesanan itu, panggil cancel_order", domain.ErrInvalidState, s.Name)
 		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return nil, err
 		}
@@ -121,6 +132,9 @@ func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder
 	}
 	if d.Costs, err = e.cfg.Rates.QuoteDemand(ctx, d, d.Payment, d.Price); err != nil {
 		return nil, err
+	}
+	if held.ID != 0 && sameTerms(held, d) {
+		return e.keepHeld(ctx, c.ID)
 	}
 	d.SKUID = d.Items[0].SKUID
 	old, err := e.cfg.Deals.ChatDemand(ctx, c.ID, d.SKUID)
@@ -196,7 +210,7 @@ var discountRe = regexp.MustCompile(`(?i)\b(kurang\w*|diskon\w*|potong\w*|kortin
 // buyer juga boleh menyebut harga per produk, atau potongan dari harga normal.
 func quoted(text string, d domain.Demand, price domain.Rupiah) bool {
 	said := amountsIn(text)
-	if slices.Contains(said, price) || slices.Contains(said, price*domain.Rupiah(d.Qty)) {
+	if contains(said, price) || contains(said, price*domain.Rupiah(d.Qty)) {
 		return true
 	}
 	if len(d.Items) == 0 {

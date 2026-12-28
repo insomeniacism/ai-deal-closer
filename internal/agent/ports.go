@@ -11,7 +11,8 @@ import (
 
 // Agen hanya mengenal data lewat antarmuka di file ini, tanpa SQL. Hal yang
 // bukan wewenangnya sengaja tidak ada di sini: memutuskan approval,
-// mengonfirmasi pembayaran, melepas janji, dan mencatat pesanan marketplace.
+// mengonfirmasi pembayaran, dan mencatat pesanan marketplace. Pesanan hanya
+// dibatalkan bila buyer memintanya sendiri (lihat cancelOrder).
 
 type Deals interface {
 	// Permintaan dan syaratnya.
@@ -43,6 +44,9 @@ type Deals interface {
 	Allocate(ctx context.Context, skuID int64) ([]deals.Decision, error)
 	AllocatePackage(ctx context.Context, demandID int64) (deals.Decision, error)
 	Reserve(ctx context.Context, demandID int64) (deals.Promise, error)
+	HeldOrder(ctx context.Context, d domain.Demand) (domain.Demand, error)
+	Replace(ctx context.Context, demandID int64) (deals.Promise, error)
+	CancelOrder(ctx context.Context, orderID int64) error
 	HasDue(context.Context) (bool, error)
 	ExpireDue(context.Context) ([]deals.Promise, error)
 
