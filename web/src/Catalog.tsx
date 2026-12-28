@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Sku, State } from "./api";
+import { priceCheck } from "./deals";
 import { rupiah } from "./format";
 import { isEmpty, kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
@@ -7,7 +8,7 @@ import { Icon } from "./ui/Icon";
 import { Button } from "./ui/ui";
 import { Select } from "./ui/Select";
 
-const views = { sell: "Dijual", empty: "Habis", archived: "Arsip" };
+const views = { sell: "Dijual", empty: "Habis", price: "Harga perlu dicek", archived: "Arsip" };
 type View = keyof typeof views;
 const PAGE = 60;
 
@@ -21,7 +22,7 @@ export function Catalog({ state }: { state: State }) {
   const set = (patch: Partial<typeof f>) => { last = { ...f, ...patch }; setF(last); setShown(PAGE); };
 
   const by: Record<View, Sku[]> = {
-    sell: state.skus.filter((s) => !s.archived), empty: state.skus.filter(isEmpty), archived: state.skus.filter((s) => s.archived),
+    sell: state.skus.filter((s) => !s.archived), empty: state.skus.filter(isEmpty), price: state.skus.filter((s) => !s.archived && priceCheck(state, s).thin), archived: state.skus.filter((s) => s.archived),
   };
   const categories = [...new Set(state.skus.map((s) => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -48,7 +49,7 @@ export function Catalog({ state }: { state: State }) {
       </Head>
       <div className="tools">
         <div className="chips is-always" role="group" aria-label="Status produk">
-          {(Object.keys(views) as View[]).map((v) => (
+          {(Object.keys(views) as View[]).filter((v) => v !== "price" || by.price.length > 0 || f.view === v).map((v) => (
             <button key={v} aria-pressed={f.view === v} onClick={() => set({ view: v })}>{views[v]} <span>{by[v].length}</span></button>
           ))}
         </div>
@@ -63,7 +64,7 @@ export function Catalog({ state }: { state: State }) {
       <section className="panel" aria-label={views[f.view]}>
         {list.length === 0 ? (
           <p className="none muted">
-            {words.length || f.category ? "Tidak ada produk yang cocok." : f.view === "empty" ? "Tidak ada produk yang habis." : f.view === "archived" ? "Belum ada produk yang diarsipkan." : "Semua produk sedang diarsipkan."}
+            {words.length || f.category ? "Tidak ada produk yang cocok." : f.view === "empty" ? "Tidak ada produk yang habis." : f.view === "price" ? "Semua harga normal sudah menutup modal dan biaya." : f.view === "archived" ? "Belum ada produk yang diarsipkan." : "Semua produk sedang diarsipkan."}
             {(words.length > 0 || f.category) && <> <button className="link" onClick={() => set({ query: "", category: "" })}>Hapus pencarian</button></>}
           </p>
         ) : (
@@ -74,7 +75,7 @@ export function Catalog({ state }: { state: State }) {
                   <Photo sku={s} />
                   <span className="goods-name"><b>{s.name}</b><small className="muted">{s.code}</small></span>
                   <span className="goods-kind muted">{s.category || kinds[s.kind].name}</span>
-                  <span className="goods-price">{rupiah(s.list_price)}<small className="muted">terendah {rupiah(s.min_price)}</small></span>
+                  <span className="goods-price">{rupiah(s.list_price)}<PriceNote state={state} sku={s} /></span>
                   <span className={isEmpty(s) ? "goods-stock is-short" : "goods-stock"}>{s.archived ? "Diarsipkan" : stockLabel(s)}</span>
                 </a>
               </li>
@@ -85,6 +86,12 @@ export function Catalog({ state }: { state: State }) {
       </section>
     </main>
   );
+}
+
+function PriceNote({ state, sku }: { state: State; sku: Sku }) {
+  const p = priceCheck(state, sku);
+  if (sku.archived || !p.thin) return <small className="muted">terendah {rupiah(sku.min_price)}</small>;
+  return <small className="is-short">{p.loss ? `rugi ${rupiah(-p.left)}` : `sisa ${rupiah(p.left)}`}</small>;
 }
 
 export const photoUrl = (s: Sku) => (s.photo_version ? `/api/products/${s.id}/photo?v=${s.photo_version}` : undefined);

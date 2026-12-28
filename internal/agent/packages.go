@@ -63,10 +63,14 @@ func contents(ls []lineView) string {
 // submitPackage mencatat permintaan beberapa produk sebagai satu deal.
 func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder) (any, error) {
 	d := domain.Demand{Channel: c.Channel, Buyer: c.Buyer, Qty: 1, Payment: in.Payment, ConversationID: c.ID}
-	free, err := e.cfg.Deals.Levels(ctx)
+	k, err := e.known(ctx, c)
 	if err != nil {
 		return nil, err
 	}
+	if err := errors.Join(k.invented(plain(in.Items)), e.checkComplete(ctx, c, k, plain(in.Items))); err != nil {
+		return nil, err
+	}
+	free := k.free
 	for _, it := range in.Items {
 		d.Items = append(d.Items, domain.Item{SKUID: it.ProductID, Qty: it.Qty})
 	}
@@ -262,7 +266,7 @@ var (
 	joinRe  = regexp.MustCompile(`(?i)\s*(?:[,;+&\n]|\b(?:dan|sama|dengan|dgn|plus|serta|terus|trus)\b)\s*`)
 	wordsRe = regexp.MustCompile(`[\pL\pN]+`)
 	countRe = regexp.MustCompile(`(?i)\b(\d{1,3}|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\b`)
-	bothRe  = regexp.MustCompile(`(?i)\b(dua-?duanya|keduanya|tiga-?tiganya|ketiganya|semuanya|semua|sekalian|sekaligus)\b`)
+	bothRe  = regexp.MustCompile(`(?i)\b(dua ?-? ?dua(nya)?|keduanya|dua2(nya)?|tiga ?-? ?tiga(nya)?|ketiganya|semuanya|semua|sekalian|sekaligus)\b`)
 )
 
 // wantedItems membaca pesan seperti "sepatu ukuran 42 nya 1 sama 41 nya juga 1".
@@ -279,6 +283,9 @@ func wantedItems(selling []catalog.SKU, text string) (out []packItem, counted bo
 				if slices.Contains(words, w) && (len(w) > 1 || len(words) == 1) {
 					n++
 				}
+			}
+			if n > 0 && n == len(wordsRe.FindAllString(s.Name, -1)) {
+				n += 100 // "stiker" berarti Stiker, bukan Stiker hologram
 			}
 			switch {
 			case n > best:
@@ -313,11 +320,8 @@ var notMoneyRe = regexp.MustCompile(`(?i)\brp\.? ?[\d.,]+( ?(rb|ribu|k|jt|juta)\
 
 // named mencari produk yang nama lengkapnya tertulis di text.
 func named(selling []catalog.SKU, text string) (out []packItem) {
-	low := strings.ToLower(text)
-	for _, s := range selling {
-		if strings.Contains(low, strings.ToLower(s.Name)) {
-			out = append(out, packItem{s.ID, 1})
-		}
+	for _, s := range mentioned(selling, text) {
+		out = append(out, packItem{s.ID, 1})
 	}
 	return out
 }

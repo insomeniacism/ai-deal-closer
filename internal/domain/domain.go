@@ -180,12 +180,12 @@ func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Of
 	if d.Payment == PaymentCOD {
 		o.Payment, o.Costs = PaymentTransfer, d.Costs.ToTransfer(transferFee*d.Units())
 	}
-	floor := max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
+	floor := m.floor(cogs, o)
 	switch {
 	case d.Price >= floor:
 		o.Price = d.Price
 	case round == 0 && m.ListPrice > floor:
-		o.Price = (floor + (m.ListPrice-floor)/2 + 999) / 1000 * 1000
+		o.Price = min(m.ListPrice, (floor+(m.ListPrice-floor)/2+999)/1000*1000)
 	default:
 		o.Price = floor
 	}
@@ -200,16 +200,18 @@ func (o Offer) NoMoreThan(best Rupiah, d Demand, cogs Rupiah, m Mandate) Offer {
 	if best == 0 || best >= o.Price {
 		return o
 	}
-	floor := max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
+	floor := m.floor(cogs, o)
 	o.Price = max(floor, d.Price, best)
 	o.Final = o.Price <= floor
 	o.Contribution = Contribution(o.Price, cogs, o.Costs)
 	return o
 }
 
-// Overpriced: batas toko lebih tinggi dari harga normal, jadi tawaran balik akan
-// lebih mahal dari harga yang sudah dilihat buyer. Yang begini urusan owner.
-func (o Offer) Overpriced(d Demand, m Mandate) bool { return o.Price > max(m.ListPrice, d.Price) }
+// floor adalah harga terendah untuk syarat o. Tidak pernah di atas harga normal:
+// harga yang sudah dilihat buyer tidak boleh dinaikkan, walau owner salah hitung.
+func (m Mandate) floor(cogs Rupiah, o Offer) Rupiah {
+	return min(max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution), max(m.MinPrice, m.ListPrice))
+}
 
 type Evaluation struct {
 	Contribution Rupiah      `json:"contribution"` // per unit
@@ -223,7 +225,10 @@ func Evaluate(d Demand, cogs Rupiah, m Mandate) Evaluation {
 	if d.Price < m.MinPrice {
 		e.Violations = append(e.Violations, BelowMinPrice)
 	}
-	if e.Contribution < m.MinContribution {
+	// Harga normal ditetapkan owner sendiri, jadi buyer yang membayarnya penuh
+	// tidak perlu menunggu izin. Owner diperingatkan di halaman produk.
+	full := d.Payment == PaymentTransfer && d.Price >= m.ListPrice
+	if e.Contribution < m.MinContribution && !full {
 		e.Violations = append(e.Violations, BelowMinContribution)
 	}
 	if d.Payment == PaymentCOD && m.CODNeedsApproval {

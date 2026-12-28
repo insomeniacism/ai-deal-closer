@@ -58,6 +58,7 @@ function title({ demand: d, buyer, stage, order }: Deal) {
 /* ---------- Keputusan owner ---------- */
 
 const advice: Record<string, string> = { approve: "menyarankan setuju", reject: "menyarankan tolak", counter: "menyarankan tawar balik" };
+const stockAdvice: Record<string, string> = { approve: "stok cukup", reject: "stok kurang", counter: "stok mepet" };
 
 export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
   const sku = deal.sku!; // approval selalu menyangkut satu produk
@@ -111,7 +112,7 @@ function Finding({ title, task }: { title: string; task?: Task }) {
   if (task.status === "failed") return <p className="finding">{title} gagal menilai. Angka di atas tetap bisa dipakai.</p>;
   return (
     <details className="finding">
-      <summary><span>{title} <b>{f.recommendation && (advice[f.recommendation] ?? f.recommendation)}</b></span><Icon name="chevronDown" size={16} /></summary>
+      <summary><span>{title} <b>{f.recommendation && ((task.role === "analis_stok" ? stockAdvice : advice)[f.recommendation] ?? f.recommendation)}</b></span><Icon name="chevronDown" size={16} /></summary>
       <p>{f.summary}</p>
     </details>
   );

@@ -210,7 +210,7 @@ func TestHargaLebihTinggiDariTawaranDitanyakan(t *testing.T) {
 		calls("submit_offer", `{"qty":1,"price":499999,"payment":"transfer"}`), text("Rp499.999, Kak? Tadi saya sudah kasih Rp475.000. Mau yang mana?"),
 	}}
 	w := newWorld(t, m)
-	w.chat("430rb transfer ya")
+	w.chat("1 pasang 430rb transfer ya")
 	w.say("499.999 deh kak")
 	w.want(runStatus, "done")
 	w.want(`SELECT count(*) FROM promises`, "0")

@@ -91,13 +91,7 @@ func running(status string) bool {
 // mencatat produk lama. Nil bila tidak ada atau belum jelas yang mana.
 func talkedProduct(selling []catalog.SKU, current int64, texts ...string) *catalog.SKU {
 	for _, text := range texts { // dari yang paling baru
-		low := strings.ToLower(text)
-		var found []catalog.SKU
-		for _, s := range selling {
-			if strings.Contains(low, strings.ToLower(s.Name)) {
-				found = append(found, s)
-			}
-		}
+		found := mentioned(selling, text)
 		if len(found) == 0 {
 			continue
 		}
@@ -133,6 +127,13 @@ func (e *Engine) ownerSummary(ctx context.Context, c conversation, d *domain.Dem
 		return "", err
 	}
 	var out []string
+	named, err := e.ownerNamed(ctx, c, *d)
+	if err != nil {
+		return "", err
+	}
+	if named {
+		out = append(out, fmt.Sprintf("Anda menyebut %s di chat, dan pembeli sudah setuju.", d.Price))
+	}
 	if len(asked) > 0 {
 		out = append(out, fmt.Sprintf("Pembeli menawar %s.", inOrder(asked)))
 	}
@@ -197,12 +198,11 @@ func emptyPromise(text, facts string) string {
 // disebut di jawaban, atau produk yang sedang dibahas.
 func wrongStock(selling []catalog.SKU, free map[int64]int, talked int64, reply string) string {
 	low := strings.ToLower(reply)
-	var about []catalog.SKU
-	for _, s := range selling {
-		if name := strings.ToLower(s.Name); strings.Contains(low, name) {
-			about = append(about, s)
-			low = strings.ReplaceAll(low, name, "produk") // angka di nama bukan jumlah
-		}
+	about := mentioned(selling, reply)
+	byLength := slices.Clone(about)
+	slices.SortFunc(byLength, func(a, b catalog.SKU) int { return len(b.Name) - len(a.Name) })
+	for _, s := range byLength {
+		low = strings.ReplaceAll(low, strings.ToLower(s.Name), "produk") // angka di nama bukan jumlah
 	}
 	if len(about) == 0 {
 		about = slices.DeleteFunc(slices.Clone(selling), func(s catalog.SKU) bool { return s.ID != talked })

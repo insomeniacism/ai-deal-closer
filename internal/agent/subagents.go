@@ -50,7 +50,7 @@ var analysts = []analyst{
 	},
 	{
 		role:   roleStok,
-		system: "Anda analis stok. Nilai apakah stok lebih baik dipakai untuk pengajuan ini atau disimpan untuk permintaan lain, dan apakah perlu restock." + analystRules,
+		system: "Anda analis stok. Nilai hanya stoknya: cukup atau tidak untuk pengajuan ini, siapa lagi yang menunggu, dan apakah perlu restock. approve berarti stoknya cukup, counter berarti mepet karena ada yang menunggu, reject berarti kurang. Harga, untung, dan batas toko dinilai analis lain, jadi jangan disebut." + analystRules,
 		tool:   llm.ToolDef{Name: "get_stock_position", Description: "Stok, reservasi aktif, dan permintaan lain yang bersaing.", Parameters: json.RawMessage(noArgs)},
 		load:   (*Engine).stockPosition,
 	},
@@ -88,23 +88,21 @@ type economics struct {
 }
 
 type competitor struct {
-	Channel      string        `json:"channel"`
-	Qty          int           `json:"qty"`
-	Contribution domain.Rupiah `json:"contribution"`
-	Status       string        `json:"status"`
+	Channel string `json:"channel"`
+	Qty     int    `json:"qty"`
+	Status  string `json:"status"`
 }
 
 type stockView struct {
-	NoStock      bool          `json:"no_stock,omitempty"` // jasa, stoknya tidak dihitung
-	Physical     int           `json:"physical"`
-	Safety       int           `json:"safety"`
-	Reserved     int           `json:"reserved"`
-	Available    int           `json:"available"`
-	RequestQty   int           `json:"request_qty"`
-	Contribution domain.Rupiah `json:"request_contribution"`
-	Competitors  []competitor  `json:"competitors"`
-	BetterQty    int           `json:"better_qty"` // unit yang diminta deal dengan kontribusi lebih tinggi
-	Restock      deals.Restock `json:"unmet_demand"`
+	NoStock     bool          `json:"no_stock,omitempty"` // jasa, stoknya tidak dihitung
+	Physical    int           `json:"physical"`
+	Safety      int           `json:"safety"`
+	Reserved    int           `json:"reserved"`
+	Available   int           `json:"available"`
+	RequestQty  int           `json:"request_qty"`
+	Competitors []competitor  `json:"competitors"`
+	OtherQty    int           `json:"other_qty"` // unit yang diminta deal lain
+	Restock     deals.Restock `json:"unmet_demand"`
 }
 
 func (e *Engine) approvalDemand(ctx context.Context, approvalID int64) (d domain.Demand, cogs domain.Rupiah, m domain.Mandate, reason string, err error) {
@@ -132,7 +130,7 @@ func (e *Engine) dealEconomics(ctx context.Context, approvalID int64) (any, erro
 }
 
 func (e *Engine) stockPosition(ctx context.Context, approvalID int64) (any, error) {
-	d, cogs, _, _, err := e.approvalDemand(ctx, approvalID)
+	d, _, _, _, err := e.approvalDemand(ctx, approvalID)
 	if err != nil {
 		return nil, err
 	}
@@ -150,22 +148,17 @@ func (e *Engine) stockPosition(ctx context.Context, approvalID int64) (any, erro
 		return nil, err
 	}
 	v := stockView{NoStock: p.SKU.Kind == catalog.Service, Physical: p.SKU.Physical, Safety: p.SKU.Safety, Reserved: p.Held, Available: p.Available,
-		RequestQty: line.Qty, Contribution: domain.Contribution(d.Price, cogs, d.Costs) / d.Units(), Competitors: []competitor{}}
+		RequestQty: line.Qty, Competitors: []competitor{}}
 	if v.Restock, err = e.cfg.Deals.Restock(ctx, line.SKUID); err != nil {
 		return nil, err
 	}
 	for _, o := range p.Open {
 		if o.ID != d.ID {
-			v.Competitors = append(v.Competitors, competitor{o.Channel, o.Qty, domain.Contribution(o.Price, cogs, o.Costs), o.Status})
+			v.Competitors = append(v.Competitors, competitor{o.Channel, o.Qty, o.Status})
+			v.OtherQty += o.Qty
 		}
 	}
-	slices.SortStableFunc(v.Competitors, func(a, b competitor) int { return cmp.Compare(b.Contribution, a.Contribution) })
 	v.Competitors = v.Competitors[:min(len(v.Competitors), 10)]
-	for _, c := range v.Competitors {
-		if c.Contribution > v.Contribution {
-			v.BetterQty += c.Qty
-		}
-	}
 	return v, nil
 }
 
@@ -247,7 +240,9 @@ func (e *Engine) runAnalyst(ctx context.Context, a analyst, approvalID int64) (f
 					evidence += string(b)
 				}
 			case submitFindings.Name:
-				f, terr = checkFindings(call.Args, evidence)
+				if f, terr = checkFindings(call.Args, evidence); terr == nil && a.role == roleStok {
+					terr = stockOnly(f)
+				}
 				v = f
 			default:
 				terr = fmt.Errorf("%w: tool %q tidak ada", errArgs, call.Name)
@@ -293,6 +288,16 @@ func checkFindings(raw json.RawMessage, evidence string) (f Findings, err error)
 		}
 	}
 	return f, nil
+}
+
+var moneyTalkRe = regexp.MustCompile(`(?i)\b(harga\w*|untung\w*|menguntungkan|rugi|merugi\w*|margin|modal|batas toko|sisa bersih|kontribusi|mandat)\b|\brp ?\d`)
+
+// stockOnly menolak analis stok yang ikut menilai harga; ia tidak punya datanya.
+func stockOnly(f Findings) error {
+	if m := moneyTalkRe.FindString(f.Summary + " " + strings.Join(f.Points, " ")); m != "" {
+		return fmt.Errorf("%w: Anda hanya menilai stok, jangan menyebut %q", errArgs, m)
+	}
+	return nil
 }
 
 // ask memanggil model satu kali dan mencatat jejaknya.

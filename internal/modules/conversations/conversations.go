@@ -271,3 +271,9 @@ func StoresWithUnfinishedRun(ctx context.Context, q database.Querier) ([]domain.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
 	return database.DeleteStore(ctx, q, store, "audit_traces", "messages", "agent_tasks", "agent_runs", "conversations")
 }
+
+// Question mengembalikan pertanyaan buyer yang masih menunggu jawaban owner.
+func (s *Store) Question(ctx context.Context, convID int64) (q string, err error) {
+	err = database.One(ctx, s.db, []any{&q}, `SELECT question FROM conversations WHERE id = ? AND store_id = ?`, convID, s.id)
+	return q, err
+}

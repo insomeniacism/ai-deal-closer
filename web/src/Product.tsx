@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "reac
 import type { Act } from "./App";
 import type { Kind, ProductInput, Sku, State } from "./api";
 import { photoUrl } from "./Catalog";
-import { floorPrice, ratesFor, totalCost } from "./deals";
+import { floorPrice, priceCheck, ratesFor, totalCost } from "./deals";
 import { channelName, paymentName, rupiah } from "./format";
 import { kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
@@ -43,6 +43,7 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
   const set = (patch: Partial<Form>) => setDraft((d) => ({ ...d, ...patch }));
   const dirty = photo !== undefined || Object.entries(draft).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof Form]));
   const held = sku ? heldOf(state, sku.id) : 0;
+  const price = priceCheck(state, f);
   const categories = [...new Set(state.skus.map((s) => s.category).filter(Boolean))];
 
   async function save(e: FormEvent) {
@@ -138,6 +139,13 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
               Semua pesanan COD harus lewat persetujuan saya
             </label>
           </fieldset>
+          {price.thin && (
+            <div role="alert" className="price-alert">
+              <b>{price.loss ? `Rugi ${rupiah(-price.left)} setiap terjual di harga normal` : `Sisa bersih di harga normal hanya ${rupiah(price.left)}`}</b>
+              <p>{price.loss ? "Harga normal belum menutup modal dan biaya jual lewat transfer." : `Batas Anda ${rupiah(f.min_contribution)}.`} Agen tetap menjual di harga normal kepada buyer yang mau. Supaya batas Anda terpenuhi, harga normalnya paling sedikit {rupiah(price.enough)}.</p>
+              <button type="button" className="link" onClick={() => set({ list_price: price.enough })}>Pakai {rupiah(price.enough)}</button>
+            </div>
+          )}
           <div className="product-save">
             <Button type="submit" tone="mint" disabled={busy || (!dirty && !from)}>{busy ? "Menyimpan…" : sku ? "Simpan perubahan" : "Simpan produk"}</Button>
             {dirty && sku && <button type="button" className="link" onClick={() => { setDraft({}); setPhoto(undefined); }}>Batalkan</button>}
@@ -212,7 +220,7 @@ function Effect({ f, state, sku }: { f: Form; state: State; sku?: Sku }) {
       <h2 className="t-lg">{ready && low > f.list_price ? "Harga normal terlalu rendah" : ready ? `Agen menawar ${rupiah(f.list_price)} sampai ${rupiah(low)}` : "Ruang tawar agen"}</h2>
       <p>
         {!ready ? "Isi harga normal dan harga terendah untuk melihat sampai mana agen boleh turun."
-          : low > f.list_price ? "Harga normal belum menutup modal, biaya, dan sisa bersih minimal, jadi agen meminta izin Anda untuk setiap pesanan."
+          : low > f.list_price ? "Harga normal belum menutup modal, biaya, dan sisa bersih minimal. Agen menjual di harga normal tanpa bisa menurunkannya. Permintaan di bawah itu diteruskan ke Anda."
           : `Untuk pembayaran transfer. Di bawah ${rupiah(low)}, agen berhenti dan meminta keputusan Anda.`}
       </p>
       {ready && transfer && (

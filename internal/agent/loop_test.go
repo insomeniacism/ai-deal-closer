@@ -131,7 +131,7 @@ func TestJedaApprovalTahanRestart(t *testing.T) {
 		calls("request_approval", `{"reason":"pelanggan lama"}`, "get_deal_context", `{}`),
 	}}
 	w := newWorld(t, m)
-	w.chat("COD ya 510rb")
+	w.chat("COD ya 510rb, 1 pasang")
 	w.want(runStatus, "waiting_approval")
 	w.want(demandNow, "needs_approval")
 	w.ok(w.Recover(t.Context())) // belum diputus: tidak boleh jalan sendiri
@@ -229,7 +229,7 @@ func TestPesanBaruMenggantikanRunYangMenunggu(t *testing.T) {
 		text("Baik, ditunggu ya."),
 		calls("reserve_stock", `{}`), text("Disetujui."),
 	}})
-	w.chat("COD 510rb")
+	w.chat("COD 510rb, 1 pasang")
 	w.ok(w.Say(t.Context(), 1, "masih lama?"))
 	w.want(`SELECT status FROM agent_runs WHERE id = 1`, "superseded")
 	w.ok(w.l.DecideApproval(t.Context(), 1, true, ""))
@@ -302,7 +302,7 @@ func TestIzinOwnerTidakDimintaDuaKali(t *testing.T) {
 		calls("get_deal_context", `{}`), calls("submit_offer", terms), calls("request_approval", `{"reason":"lagi"}`),
 		calls("reserve_stock", `{}`), text("Sudah disetujui, Kak."),
 	}})
-	w.chat("440rb transfer")
+	w.chat("1 pasang 440rb transfer")
 	w.ok(w.Say(t.Context(), 1, "baik"))
 	w.want(`SELECT question FROM conversations`, "") // "baik" bukan pertanyaan untuk owner
 	w.ok(w.l.DecideApproval(t.Context(), 1, true, ""))
@@ -354,14 +354,14 @@ func TestRingkasanChatUntukOwner(t *testing.T) {
 		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`), calls("counteroffer", `{}`), text("Saya bisa Rp475.000, Kak."),
 		calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`), calls("request_approval", `{"reason":"Pembeli bilang untuk hadiah adiknya."}`),
 	}})
-	w.chat("430rb transfer ya")
+	w.chat("1 pasang 430rb transfer ya")
 	w.ok(w.Say(t.Context(), 1, "440rb deh, buat hadiah adik"))
 	w.want(`SELECT reason FROM approvals`, "Pembeli menawar Rp430.000 lalu Rp440.000. Agen sudah menawarkan Rp475.000. Pembeli bilang untuk hadiah adiknya.")
 
 	// Nominal yang tidak pernah ada di chat tidak sampai ke owner.
 	w = newWorld(t, &script{steps: []step{calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`),
 		calls("request_approval", `{"reason":"Toko sebelah menjual Rp410.000."}`)}})
-	w.chat("440rb transfer")
+	w.chat("1 pasang 440rb transfer")
 	w.want(`SELECT reason FROM approvals`, "Pembeli menawar Rp440.000.")
 }
 

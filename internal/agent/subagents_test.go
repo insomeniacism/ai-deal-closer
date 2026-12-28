@@ -53,7 +53,7 @@ func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
 		stok: &script{steps: []step{text("menurut saya bagus")}}, // tidak pernah menyerahkan hasil
 	}
 	w := newWorld(t, p)
-	w.chat("COD 510rb")
+	w.chat("COD 510rb, 1 pasang")
 	w.ok(w.BriefApprovals(t.Context()))
 	w.want(`SELECT status || ' ' || (result ->> 'recommendation') || ' ' || (result ->> 'summary') FROM agent_tasks WHERE role = 'analis_harga'`,
 		"done counter Kontribusi Rp61.000, batas Rp70.000.")
@@ -81,7 +81,7 @@ func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
 
 func TestAnalisTerputusDiulang(t *testing.T) {
 	w := newWorld(t, &script{steps: []step{calls("submit_offer", codOffer), calls("request_approval", `{"reason":"x"}`)}})
-	w.chat("COD 510rb")
+	w.chat("COD 510rb, 1 pasang")
 	_, err := w.db.Exec(`INSERT INTO agent_tasks (store_id, role, approval_id, created_at, updated_at) VALUES (1, 'analis_harga', 1, 0, 0)`)
 	w.ok(err)
 	w.restart(agent.Rules{})
@@ -117,7 +117,7 @@ func TestRencanaDitandaiServer(t *testing.T) {
 		calls("counteroffer", `{}`),
 		text("Bisa di Rp475.000, transfer."),
 	}})
-	w.chat("430rb")
+	w.chat("1 pasang 430rb")
 	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%diproses%'`, "0")
 	w.want(lastMessage, "Bisa di Rp475.000, transfer.")
 	w.want(`SELECT group_concat((value ->> 'stage') || '=' || (value ->> 'status')) FROM conversations, json_each(plan)`,
@@ -126,7 +126,7 @@ func TestRencanaDitandaiServer(t *testing.T) {
 
 func TestRencanaIkutTahapApproval(t *testing.T) {
 	w := newWorld(t, agent.Rules{})
-	w.chat("430rb transfer")
+	w.chat("1 pasang 430rb transfer")
 	w.ok(w.Say(t.Context(), 1, "440rb aja"))
 	w.ok(w.Say(t.Context(), 1, "tetap 440rb"))
 	w.ok(w.l.DecideApproval(t.Context(), 1, true, ""))
@@ -150,7 +150,7 @@ func TestModelTidakBisaBersepakatAtasNamaBuyer(t *testing.T) {
 		calls("reserve_stock", `{}`),
 		text("Siap, Rp450.000."),
 	}})
-	w.chat("430 bisa ga?")
+	w.chat("430 bisa ga? 1 pasang, transfer")
 	w.want(`SELECT count(*) FROM promises`, "0")
 	w.want(`SELECT group_concat(price) FROM demands`, "430000")
 	w.ok(w.Say(t.Context(), 1, "440 aja"))
@@ -170,7 +170,7 @@ func TestApprovalMemakaiHargaTerakhirBuyer(t *testing.T) {
 		calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`),
 		calls("request_approval", `{"reason":"buyer minta 440rb"}`),
 	}})
-	w.chat("430rb transfer")
+	w.chat("1 pasang 430rb transfer")
 	w.ok(w.Say(t.Context(), 1, "440 aja, tanya owner"))
 	w.want(`SELECT group_concat(price) FROM approvals`, "440000")
 	w.want(runStatus, "waiting_approval")
@@ -187,7 +187,7 @@ func TestHargaBaruHarusDicatatSebelumMenjawab(t *testing.T) {
 		text("Bisa di Rp450.000."),
 		text("Ongkir dikonfirmasi admin."),
 	}})
-	w.chat("430rb transfer")
+	w.chat("1 pasang 430rb transfer")
 	w.ok(w.Say(t.Context(), 1, "440rb aja"))
 	w.want(lastMessage, "Bisa di Rp450.000.")
 	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%terendah%'`, "0")
@@ -206,7 +206,7 @@ func TestPersetujuanBuyerTidakDiabaikan(t *testing.T) {
 		calls("reserve_stock", `{}`),
 		text("Siap, Rp475.000."),
 	}})
-	w.chat("430rb transfer")
+	w.chat("1 pasang 430rb transfer")
 	w.ok(w.Say(t.Context(), 1, "oke nanti saya pikir dulu"))
 	w.want(lastMessage, "Baik, kabari saja.")
 	w.ok(w.Say(t.Context(), 1, "oke setuju, saya ambil"))

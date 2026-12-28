@@ -77,10 +77,13 @@ func (e *Engine) noteForOwner(ctx context.Context, convID int64) error {
 }
 
 var (
-	noDealRe   = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
-	fixedRe    = regexp.MustCompile(`(?i)\bpaling (pas|rendah|murah|mentok)\b|\bharga terbaik\b|\bharga(nya)? pasnya\b|\b(sudah|udah) (harga(nya)? )?pas\b|\bmentok\b`)
-	askPriceRe = regexp.MustCompile(`(?i)\b(berapa|brp)\b`)
-	wantRe     = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
+	noDealRe  = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
+	fixedRe   = regexp.MustCompile(`(?i)\bpaling (pas|rendah|murah|mentok)\b|\bharga terbaik\b|\bharga(nya)? pasnya\b|\b(sudah|udah) (harga(nya)? )?pas\b|\bmentok\b`)
+	cheaperRe = regexp.MustCompile(`(?i)\b(diskon\w*|nego\w*|kemahalan|mahal\w*|miring\w*|(di)?murahin|korting|kurangi\w*|kurangin|turunin|bisa (kurang|turun))\b`)
+	// aboutPriceRe: jawabannya menyinggung harga, bukan hanya bertanya jumlah.
+	aboutPriceRe = regexp.MustCompile(`(?i)\brp ?\d|\b(harga\w*|nego\w*|diskon\w*|angka\w*|budget\w*|maunya|kurang\w*|turun\w*|murah\w*)\b`)
+	askPriceRe   = regexp.MustCompile(`(?i)\b(berapa|brp)\b`)
+	wantRe       = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
 	// "mau", "mau deh", dan "mau 3" juga berarti jadi membeli.
 	wantOnlyRe   = regexp.MustCompile(`(?i)^\s*mau( deh| kak| dong| ya| banget)*[.! ]*$|\bmau \d{1,3}\b`)
 	futureLinkRe = regexp.MustCompile(`(?i)\b(saya|kami)( akan| segera)? (buat|kirim|siap)(kan)?( \w+)? (tautan|link)`)
@@ -127,11 +130,19 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 		}
 		return "paket", fmt.Sprintf("buyer tampaknya mau beberapa produk sekaligus, tapi pesanannya belum dicatat. Panggil submit_package sekarang dengan items %s dan payment transfer bila tidak disebut. Bila ia belum mau membeli, ulangi jawaban Anda", b), nil
 	}
+	if ms := left(f.Selling, last, reply, func(id int64) bool { return d != nil && d.Has(id) }); len(ms) > 0 {
+		return "lengkap", fmt.Sprintf("buyer juga menyebut %s, tapi jawaban Anda tidak menanggapinya. Tanggapi semua produk yang ia sebut", describeLeft(ms)), nil
+	}
+	if text, err := e.unshown(ctx, c, reply); err != nil {
+		return "", "", err
+	} else if text != "" {
+		return "syarat", text, nil
+	}
 	if d != nil && len(d.Items) > 0 && undecided(d.Status) {
 		wants = false // isinya sudah dicatat; yang ditunggu tinggal harga atau persetujuan
 	}
 	if s := talkedProduct(f.Selling, c.SKUID, last, reply, before); s != nil && wants {
-		return "produk", fmt.Sprintf("buyer tampaknya mau membeli %s, tapi pesanannya belum dibuat. Panggil choose_product dengan product_id %d, lalu submit_offer dengan harga normal atau harga yang ia minta, dan jumlah yang ia sebut (1 bila tidak disebut). Bila ia belum mau membeli, ulangi jawaban Anda", s.Name, s.ID), nil
+		return "produk", fmt.Sprintf("buyer tampaknya mau membeli %s, tapi pesanannya belum dibuat. Panggil choose_product dengan product_id %d, lalu submit_offer dengan harga normal atau harga yang ia minta, dan jumlah yang ia sebut. Bila jumlahnya belum ia sebut, tanyakan mau berapa. Bila ia belum mau membeli, ulangi jawaban Anda", s.Name, s.ID), nil
 	}
 	if c.SKUID != 0 {
 		s, err := e.cfg.Catalog.Load(ctx, c.SKUID)
@@ -144,7 +155,7 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 		}
 		switch {
 		case d == nil && wants:
-			return "beli", "buyer tampaknya sudah mau membeli, tapi pesanannya belum dibuat. Panggil submit_offer sekarang dengan harga terakhir yang dibahas, jumlah 1 dan transfer bila tidak disebut. Bila ia belum mau membeli, ulangi jawaban Anda", nil
+			return "beli", "buyer tampaknya sudah mau membeli, tapi pesanannya belum dibuat. Panggil submit_offer sekarang dengan harga terakhir yang dibahas dan jumlah yang ia sebut. Bila jumlahnya belum ia sebut, tanyakan mau berapa. Bila ia belum mau membeli, ulangi jawaban Anda", nil
 		case d != nil && d.Status == "reserved" && d.Payment != domain.PaymentCOD && !paidRe.MatchString(last) && offersLess(last, *d, list):
 			return "tawar", "buyer tampaknya menawar lagi pesanan yang belum dibayar. Bila benar, panggil submit_offer (atau submit_package) dengan harga itu. Bila angkanya bukan harga, misalnya alamat atau nomor telepon, ulangi jawaban Anda", nil
 		case d != nil && d.Status == "reserved" && willSendLink(reply):
@@ -167,6 +178,8 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 			if !made {
 				return "harga", "pesanannya belum dibayar, jadi harganya masih bisa dibahas. Jangan bilang sudah pas. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, tanyakan maunya berapa, dan sebut pesanan yang tadi tetap berlaku", nil
 			}
+		case (d == nil || d.Status == "new") && cheaperRe.MatchString(last) && len(asks(last, d, list)) == 0 && !aboutPriceRe.MatchString(reply):
+			return "harga", "buyer minta harga lebih murah, tapi jawaban Anda tidak menanggapinya. Tanggapi permintaannya dan tanyakan maunya di harga berapa, tanpa menanyakan jumlah", nil
 		case d == nil && (noDealRe.MatchString(reply) || fixedRe.MatchString(reply)):
 			return "harga", "Anda menolak menurunkan harga tanpa memeriksa. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, jangan bilang harganya tetap, tapi tanyakan maunya berapa", nil
 		}
@@ -181,10 +194,19 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 	if onlyCategories(f, reply) {
 		return "katalog", "Anda hanya menyebut kategori. Sebut nama produk dan harganya dari daftar toko, satu baris per produk", nil
 	}
-	if strings.EqualFold(strings.TrimSpace(before), strings.TrimSpace(reply)) {
-		return "ulang", "jawaban ini sama persis dengan jawaban Anda sebelumnya. Tanggapi pesan terakhir buyer dengan kalimat baru", nil
+	mine, err := e.cfg.Chats.Said(ctx, c.ID, "agent")
+	if err != nil {
+		return "", "", err
+	}
+	if slices.ContainsFunc(mine[:min(len(mine), 8)], func(t string) bool { return sameWords(t, reply) }) {
+		return "ulang", "jawaban ini sama dengan yang sudah pernah Anda kirim. Tanggapi pesan terakhir buyer dengan kalimat baru", nil
 	}
 	return "", "", nil
+}
+
+// sameWords membandingkan dua kalimat tanpa tanda baca dan huruf besar.
+func sameWords(a, b string) bool {
+	return slices.Equal(wordsRe.FindAllString(strings.ToLower(a), -1), wordsRe.FindAllString(strings.ToLower(b), -1))
 }
 
 // missingItems adalah beberapa produk yang diminta buyer tetapi belum tercatat
@@ -236,8 +258,8 @@ func wronglySoldOut(selling []catalog.SKU, free map[int64]int, reply string) str
 		if !soldOutRe.MatchString(part) {
 			continue
 		}
-		for _, s := range selling {
-			if (s.Kind == catalog.Service || free[s.ID] > 0) && strings.Contains(strings.ToLower(part), strings.ToLower(s.Name)) {
+		for _, s := range mentioned(selling, part) {
+			if s.Kind == catalog.Service || free[s.ID] > 0 {
 				return s.Name
 			}
 		}
@@ -263,40 +285,44 @@ func onlyCategories(f catalog.Found, reply string) bool {
 // tones adalah contoh nada per keadaan. Model cenderung menyalin contoh, jadi
 // variasinya bergilir tiap balasan supaya kalimatnya tidak selalu sama.
 var tones = []struct {
+	in   phase
 	when string
 	say  []string
 }{
-	{"Minta diskon tanpa angka", []string{
+	{phaseDeal, "Minta diskon tanpa angka", []string{
 		"Harga normalnya [harga], Kak. Kakak maunya di berapa? Nanti saya coba bantu ya.",
 		"Boleh nego kok, Kak. Cocoknya di harga berapa?",
 		"Hehe, coba sebut dulu maunya berapa, Kak. Siapa tahu masih bisa.",
 	}},
-	{"Tawaran terlalu rendah", []string{
+	{phaseDeal, "Tawaran terlalu rendah", []string{
 		"Aduh, segitu belum dapat, Kak. Kalau [harga] pakai transfer, saya bisa proses.",
 		"Maaf ya Kak, belum bisa di angka itu. Saya bisanya di [harga] kalau transfer, gimana?",
 		"Wah, itu masih kejauhan, Kak. Ketemu di [harga] transfer, mau?",
 	}},
-	{"Tawaran final", []string{
+	{phaseDeal, "Tawaran final", []string{
 		"Maaf ya Kak, [harga] ini sudah paling pas dari kami.",
 		"Mentoknya di [harga] ya, Kak. Lebih rendah lagi saya belum berani.",
 		"[harga] ini sudah harga pasnya, Kak, maaf ya.",
 	}},
-	{"Setelah tautan terkirim", []string{
+	{phasePay, "Setelah tautan terkirim", []string{
 		"Siap Kak, tautan bayarnya sudah saya kirim di atas ya. Makasih!",
 		"Oke Kak, tinggal bayar lewat tautan di atas. Nanti otomatis tercatat.",
 		"Beres, Kak. Tautannya ada di atas, silakan dicek ya.",
 	}},
-	{"Tidak ada di data", []string{
-		"Wah, soal itu saya belum pegang datanya, Kak. Saya tanyakan ke admin dulu ya.",
-		"Sebentar ya Kak, yang ini saya tanyakan ke admin dulu biar tidak salah.",
-		"Itu belum ada di catatan saya, Kak. Saya tanya admin dulu, nanti dikabari.",
+	{"", "Tidak ada di data", []string{
+		"Wah, soal [hal] saya belum pegang datanya, Kak. Saya tanyakan ke admin dulu ya.",
+		"Kalau [hal], saya tanyakan ke admin dulu biar tidak salah ya, Kak.",
+		"[hal] belum ada di catatan saya, Kak. Saya tanya admin dulu, nanti dikabari.",
 	}},
 }
 
-func toneExamples(turn int64) string {
+func toneExamples(turn int64, now phase) string {
 	var b strings.Builder
 	b.WriteString("\n\nContoh nada (tiru rasanya, sesuaikan kalimatnya dengan pesan pembeli):")
 	for _, t := range tones {
+		if t.in != "" && t.in != now {
+			continue
+		}
 		fmt.Fprintf(&b, "\n- %s: %q", t.when, t.say[int(turn%int64(len(t.say)))])
 	}
 	return b.String()

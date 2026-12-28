@@ -43,9 +43,6 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 			return err
 		}
 		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round).NoMoreThan(best, ds[0], s.COGS, s.Mandate)
-		if o.Overpriced(ds[0], s.Mandate) {
-			return fmt.Errorf("%w: harga normal produk ini di bawah batas toko, gunakan request_approval", domain.ErrInvalidState)
-		}
 		b, err := json.Marshal(o)
 		if err != nil {
 			return err

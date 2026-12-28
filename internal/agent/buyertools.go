@@ -39,7 +39,7 @@ var buyerToolDefs = []llm.ToolDef{
 	{Name: "get_deal_context", Description: "Produk yang dibicarakan beserta keterangannya, harga normal, stok tersedia, cara bayar, dan status deal buyer ini.", Parameters: json.RawMessage(noArgs)},
 	{Name: "submit_offer", Description: "Catat permintaan buyer (jumlah, harga per unit, metode bayar) dan periksa terhadap mandat owner.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"qty":{"type":"integer","minimum":1},` +
+			`"qty":{"type":"integer","minimum":1,"description":"Jumlah yang ditulis buyer. Isi 1 bila ia belum menyebutnya; server akan meminta Anda memastikannya"},` +
 			`"price":{"type":"integer","description":"Harga per unit dalam rupiah utuh, mis. 470000"},` +
 			`"payment":{"type":"string","enum":["transfer","cod"]}},` +
 			`"required":["qty","price","payment"],"additionalProperties":false}`)},
@@ -84,6 +84,7 @@ type dealView struct {
 }
 
 type deal struct {
+	Product string               `json:"product,omitempty"` // hanya saat memastikan syarat
 	Qty     int                  `json:"qty"`
 	Price   domain.Rupiah        `json:"price"`
 	Payment domain.PaymentMethod `json:"payment"`
@@ -126,7 +127,7 @@ type offerCheck struct {
 	Step           string `json:"next_step,omitempty"`
 }
 
-const confirmHint = "Harganya bisa. Ulangi jumlah, harga, dan cara bayarnya dalam satu kalimat, lalu tanyakan apakah sudah benar. Jangan bilang pesanan sudah dibuat. Bila ia mengiyakan, panggil accept_offer."
+const confirmHint = "Harganya bisa. Ulangi nama produk, jumlah, harga, dan cara bayarnya dalam satu kalimat, lalu tanyakan apakah sudah benar. Jangan bilang pesanan sudah dibuat. Bila ia mengiyakan, panggil accept_offer."
 
 // callBuyerTool menjalankan satu panggilan model. approvalID tidak nol berarti
 // percakapan harus menunggu owner. Error yang dikembalikan hanya kegagalan
@@ -274,6 +275,14 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 			return nil, err
 		}
 		in.Price = fullPrice(in.Price, s.Mandate.ListPrice)
+		lines := []domain.Item{{SKUID: c.SKUID, Qty: in.Qty}}
+		k, err := e.known(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		if err := errors.Join(k.invented(lines), e.checkComplete(ctx, c, k, lines)); err != nil {
+			return nil, err
+		}
 		if err := e.checkBuyerPrice(ctx, c, in.Qty, in.Price); err != nil {
 			return nil, err
 		}
@@ -311,9 +320,15 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		if err := e.checkOfferSeen(ctx, c, d); err != nil {
 			return nil, err
 		}
+		if err := e.checkAgreed(ctx, c, *d); err != nil {
+			return nil, err
+		}
 		o, err := e.cfg.Deals.AcceptOffer(ctx, d.ID)
 		return acceptedOffer{viewOffer(o, d.Qty), "reserve_stock"}, err
 	case "request_approval":
+		if err := e.checkAgreed(ctx, c, *d); err != nil {
+			return nil, err
+		}
 		if why.Reason, err = e.ownerSummary(ctx, c, d, why.Reason); err != nil {
 			return nil, err
 		}
@@ -660,9 +675,14 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 			return nil, err
 		}
 		if sure {
+			missing, err := e.unclear(ctx, c, d)
+			if err != nil {
+				return nil, err
+			}
 			if sure, err = e.payIsSure(ctx, c, d, held.ID != 0); err != nil {
 				return nil, err
 			}
+			sure = sure && len(missing) == 0
 		}
 		if !sure {
 			if err := e.cfg.Deals.AskConfirm(ctx, id); err != nil {
@@ -671,6 +691,13 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 			ask := &deal{Qty: qty, Price: price, Payment: d.Payment, Status: "new", ListTotal: d.ListTotal()}
 			if ask.Items, err = e.lineViews(ctx, d.Items); err != nil {
 				return nil, err
+			}
+			if len(ask.Items) == 0 {
+				s, err := e.cfg.Catalog.Load(ctx, d.SKUID)
+				if err != nil {
+					return nil, err
+				}
+				ask.Product = s.Name
 			}
 			step := confirmHint
 			offered, err := e.cfg.Deals.OfferedPrices(ctx, id)
@@ -689,12 +716,9 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 		}
 	}
 	next := "counteroffer"
-	granted, overpriced, byOwner := false, false, domain.Rupiah(0)
+	granted, byOwner := false, domain.Rupiah(0)
 	if !ev.WithinMandate() {
 		if granted, err = e.cfg.Deals.TermsApproved(ctx, id); err != nil {
-			return nil, err
-		}
-		if overpriced, err = e.overpriced(ctx, c, id); err != nil {
 			return nil, err
 		}
 		if byOwner, err = e.ownerPrice(ctx, c.ID, id); err != nil {
@@ -704,20 +728,10 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 	switch {
 	case ev.WithinMandate(), granted:
 		next = "reserve_stock"
-	case made, overpriced, byOwner > 0:
+	case made, byOwner > 0:
 		next = "request_approval"
 	}
 	return offerCheck{WithinMandate: ev.WithinMandate(), FinalOfferMade: made, NextTool: next}, err
-}
-
-// overpriced melaporkan bahwa menawar balik percuma: batas toko di atas harga normal.
-func (e *Engine) overpriced(ctx context.Context, c conversation, demandID int64) (bool, error) {
-	d, cogs, m, err := e.cfg.Deals.Demand(ctx, demandID)
-	if err != nil {
-		return false, err
-	}
-	fee, err := e.cfg.Rates.TransferFee(ctx, c.Channel)
-	return domain.Counter(d, cogs, m, fee, 1).Overpriced(d, m), err
 }
 
 // priceIsSure melaporkan apakah harga ini tidak mungkin sekadar salah ketik:

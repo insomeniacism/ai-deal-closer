@@ -164,7 +164,7 @@ var scenarios = []scenario{
 			return expect(o.demand == "reserved" && o.price == 85_000, "deal %q di %s, jawaban %q", o.demand, o.price, last(o))
 		}},
 	{id: "mau-tf", why: "buyer yang sudah mau harus mendapat tautan bayar", many: true,
-		buyer: []string{"cuci sepatu premium berapa kak?", "okay mau deh, aku tf yak"},
+		buyer: []string{"cuci sepatu premium berapa kak?", "okay mau 1 deh, aku tf yak"},
 		past:  []string{"Maaf, tidak bisa. Harga tetap Rp90.000. Mau pesan?"},
 		check: func(o outcome) string {
 			return expect(o.demand == "reserved" && o.price == 90_000 && o.question == "", "deal %q di %s, jawaban %q", o.demand, o.price, last(o))

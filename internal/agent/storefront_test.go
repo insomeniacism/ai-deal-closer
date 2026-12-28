@@ -70,7 +70,7 @@ func TestContohNadaAman(t *testing.T) {
 			}
 		}
 	}
-	if toneExamples(1) == toneExamples(2) {
+	if toneExamples(1, phaseDeal) == toneExamples(2, phaseDeal) {
 		t.Error("contoh nada tidak bergilir")
 	}
 }

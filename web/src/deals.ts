@@ -156,6 +156,19 @@ export const floorPrice = (sku: Pick<Sku, "min_price" | "cogs" | "min_contributi
 
 export type Rate = State["costs"][number];
 
+type Priced = Pick<Sku, "kind" | "list_price" | "cogs" | "min_contribution">;
+
+/** Sisa dari harga normal bila dibeli lewat chat dan dibayar transfer, dan harga normal terendah yang menutup semuanya. */
+export function priceCheck(state: State, s: Priced) {
+  const rate = ratesFor(state, s.kind).find((c) => c.payment === "transfer");
+  const need = (price: number) => s.cogs + (rate ? totalCost(rate, s.kind, price) : 0) + s.min_contribution;
+  const left = s.list_price - need(s.list_price) + s.min_contribution;
+  // Biaya persen ikut naik bersama harga, jadi dihitung ulang sampai cukup.
+  let enough = Math.ceil(need(s.list_price) / 1000) * 1000;
+  for (let i = 0; i < 20 && enough < need(enough); i++) enough = Math.ceil(need(enough) / 1000) * 1000;
+  return { left, enough, loss: s.list_price > 0 && left < 0, thin: s.list_price > 0 && left < s.min_contribution };
+}
+
 /** Biaya per unit. Hanya barang yang kena ongkir, kemasan, dan risiko COD. */
 export const totalCost = (c: Rate, kind: Kind, price: number) =>
   Math.floor((price * c.channel_fee_bps) / 10_000) + c.payment_fee + c.promo + (kind === "goods" ? c.shipping_subsidy + c.packing + c.expected_loss : 0);

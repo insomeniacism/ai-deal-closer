@@ -98,6 +98,10 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 				return m, nil
 			}
 		}
+		if ms := mentions(shelfOf(r.System), in.Text); in.From == "buyer" && d.ProductID != 0 && (d.Deal == nil || undecided(d.Deal.Status)) &&
+			len(ms) == 1 && len(ms[0].skus) == 1 && ms[0].skus[0].ID != d.ProductID && !dropRe.MatchString(in.Text) {
+			return use("choose_product", map[string]any{"product_id": ms[0].skus[0].ID}), nil // "eh aku size 41 deh"
+		}
 		if in.From != "sistem" && (d.ProductID == 0 || d.OtherProducts > 0 && switchRe.MatchString(in.Text)) {
 			return use("search_products", map[string]any{"query": in.Text}), nil
 		}
@@ -122,7 +126,7 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		case d.Ask != nil && len(d.Ask.Items) > 0:
 			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, total %s, pembayaran %s. Sudah benar?", contents(d.Ask.Items), d.Ask.Price, d.Ask.Payment)), nil
 		case d.Ask != nil:
-			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %d × %s, pembayaran %s. Sudah benar?", d.Ask.Qty, askedPrice(*d.Ask), d.Ask.Payment)), nil
+			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, %d × %s, pembayaran %s. Sudah benar?", d.Ask.Product, d.Ask.Qty, askedPrice(*d.Ask), d.Ask.Payment)), nil
 		case d.NextTool == "accept_offer" || d.NextTool == "create_payment_link":
 			return use(d.NextTool, nil), nil
 		case d.NextTool == "reserve_stock":
@@ -320,12 +324,12 @@ func askedPrice(d deal) string {
 	return d.Price.String()
 }
 
-// priceText menyebut total bila jumlahnya lebih dari satu.
+// priceText selalu menyebut jumlahnya, supaya buyer tahu untuk berapa ia setuju.
 func priceText(o offerView) string {
 	if o.Qty > 1 {
 		return fmt.Sprintf("%s per buah (total %s untuk %d)", o.Price, o.Total, o.Qty)
 	}
-	return o.Price.String()
+	return o.Price.String() + " (jumlah 1)"
 }
 
 func decide(v dealView, in inbound) llm.Message {
@@ -352,6 +356,8 @@ func decide(v dealView, in inbound) llm.Message {
 	if m := qtyRe.FindStringSubmatch(in.Text); m != nil {
 		qty, _ = strconv.Atoi(m[1])
 		changed = true
+	} else if n := counts(in.Text, []catalog.SKU{{Name: v.Product}}); len(n) == 1 && n[0] > 0 && (v.Available == nil || n[0] <= *v.Available) && price != domain.Rupiah(n[0]) && !strings.Contains(in.Text, "?") {
+		qty, changed = n[0], true // "mau 9", "satu aja"
 	}
 	switch {
 	case codRe.MatchString(in.Text):
@@ -376,24 +382,27 @@ func decide(v dealView, in inbound) llm.Message {
 	case agrees && v.Deal == nil:
 		return use("submit_offer", map[string]any{"qty": qty, "price": price, "payment": pay})
 	case v.OpenOffer != nil && v.OpenOffer.Confirm:
-		return say(fmt.Sprintf("Saya tunggu kepastiannya ya, Kak: %s dengan pembayaran %s. Sudah benar?", v.OpenOffer.Price, v.OpenOffer.Payment))
+		return say(fmt.Sprintf("Saya tunggu kepastiannya ya, Kak: %s dengan pembayaran %s. Sudah benar?", priceText(*v.OpenOffer), v.OpenOffer.Payment))
 	case v.OpenOffer != nil:
-		return say(fmt.Sprintf("Tawaran kami masih berlaku: %s dengan pembayaran %s. Setuju?", v.OpenOffer.Price, v.OpenOffer.Payment))
+		return say(fmt.Sprintf("Tawaran kami masih berlaku: %s dengan pembayaran %s. Setuju?", priceText(*v.OpenOffer), v.OpenOffer.Payment))
 	}
 	return describe(v, in.Text)
 }
 
 var shelfRe = regexp.MustCompile(`(?m)^- product_id (\d+): (.+), Rp`)
 
+func shelfOf(system string) (out []catalog.SKU) {
+	for _, l := range shelfRe.FindAllStringSubmatch(system, -1) {
+		id, _ := strconv.ParseInt(l[1], 10, 64) // hanya digit
+		out = append(out, catalog.SKU{ID: id, Name: l[2]})
+	}
+	return out
+}
+
 // orderSeveral mencatat pesan yang menyebut beberapa produk sekaligus. Daftar
 // produknya dibaca dari petunjuk sistem, sama seperti yang dibaca LLM.
 func orderSeveral(system, text string) (m llm.Message, ok bool) {
-	var shelf []catalog.SKU
-	for _, l := range shelfRe.FindAllStringSubmatch(system, -1) {
-		id, _ := strconv.ParseInt(l[1], 10, 64) // hanya digit
-		shelf = append(shelf, catalog.SKU{ID: id, Name: l[2]})
-	}
-	items, counted := wantedItems(shelf, text)
+	items, counted := wantedItems(shelfOf(system), text)
 	amounts := domain.ParseAmounts(text)
 	if len(items) < 2 || !counted && len(amounts) == 0 && !wantRe.MatchString(text) || refuseRe.MatchString(text) {
 		return m, false
@@ -454,9 +463,9 @@ func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
 		}
 	} else {
 		d := res.Data.stockView
-		f.Summary = fmt.Sprintf("Stok bebas %d unit, dan tidak ada buyer lain yang lebih menguntungkan.", d.Available)
-		if d.BetterQty > 0 {
-			f.Summary = fmt.Sprintf("Stok bebas %d unit, dan buyer yang lebih menguntungkan butuh %d unit.", d.Available, d.BetterQty)
+		f.Summary = fmt.Sprintf("Stok bebas %d unit, dan tidak ada buyer lain yang menunggu.", d.Available)
+		if d.OtherQty > 0 {
+			f.Summary = fmt.Sprintf("Stok bebas %d unit, dan buyer lain menunggu %d unit.", d.Available, d.OtherQty)
 		}
 		if d.NoStock {
 			f.Summary = "Jasa tidak memakai stok, jadi tidak ada unit yang diperebutkan."
@@ -465,7 +474,7 @@ func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
 		switch {
 		case d.Available < d.RequestQty:
 			f.Recommendation = "reject"
-		case d.Available-d.BetterQty >= d.RequestQty:
+		case d.Available-d.OtherQty >= d.RequestQty:
 			f.Recommendation = "approve"
 		}
 	}

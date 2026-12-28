@@ -70,7 +70,7 @@ func TestModelTidakMencatatDiteruskanAturan(t *testing.T) {
 	w.want(lastMessage, "Bisa, Kak. Saya pastikan dulu ya: 1 x Sepatu Hitam Ukuran 42 dan 1 x Sepatu Hitam Ukuran 41, total Rp1.000.000, pembayaran transfer. Sudah benar?")
 
 	w = newWorld(t, &script{steps: []step{text("Maaf Kak, Rp449.000 belum bisa.")}})
-	w.chat("Aku cuma bisa di 449.000 kak gimana ya?")
+	w.chat("Aku cuma bisa di 449.000 kak gimana ya? 1 pasang, transfer")
 	w.want(runStatus, "done")
 	w.want(`SELECT price FROM demands`, "449000")
 }
@@ -120,7 +120,7 @@ func TestIsiPaketBisaBerubah(t *testing.T) {
 		calls("submit_package", w.pack(`{"items":[{"product_id":SKU,"qty":1},{"product_id":91,"qty":1},{"product_id":92,"qty":1}],"payment":"transfer"}`)),
 		calls("reserve_stock", `{}`), text("Siap Kak, totalnya Rp1.185.000, tautannya sudah saya kirim."),
 	}
-	w.chat("sepatu 42 sama tas 650rb, transfer")
+	w.chat("sepatu 42 sama tas 650rb, masing-masing 1, transfer")
 	w.ok(w.Say(t.Context(), 1, "tambah yang ukuran 41 deh, harga normal gapapa"))
 	w.want(demandNow, "reserved")
 	w.lines("SKUx1 91x1 92x1")
@@ -138,7 +138,7 @@ func TestAgenMeneruskanPembicaraanOwner(t *testing.T) {
 	if _, err := w.db.Exec(`INSERT INTO messages (store_id, conversation_id, sender, text, created_at) SELECT store_id, id, 'owner', 'kita bisanya di harga Rp449.999 kak, gimana?', created_at FROM conversations`); err != nil {
 		t.Fatal(err)
 	}
-	w.ok(w.Say(t.Context(), 1, "Aku cuma bisa di 449.000 kak gimana ya?"))
+	w.ok(w.Say(t.Context(), 1, "Aku cuma bisa di 449.000 kak gimana ya? 1 pasang, transfer"))
 	w.want(`SELECT count(*) FROM offers`, "0")
 	w.want(runStatus, "waiting_approval")
 	last := m.seen[len(m.seen)-1].Messages

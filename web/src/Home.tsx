@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Session, State } from "./api";
 import { ChatList } from "./Chats";
 import { Rows } from "./DealBoard";
-import { needsYou, chatDeals, countLabel, paidOf, sumOf, valueOf, type Deal, type Stage } from "./deals";
+import { priceCheck, needsYou, chatDeals, countLabel, paidOf, sumOf, valueOf, type Deal, type Stage } from "./deals";
 import { ago, paymentName, rupiah } from "./format";
 import { Head } from "./Shell";
 import { GradientCanvas } from "./ui/GradientCanvas";
@@ -17,6 +17,7 @@ export function Home({ deals, state, session }: { deals: Deal[]; state: State; s
   const [first, ...rest] = deals.filter(needsYou).sort((a, b) => a.at - b.at); // yang paling lama menunggu didahulukan
   const [nego, pay, paid] = [by("nego"), by("pay"), by("paid")];
   const empty = selling.filter((s) => s.available === 0).length;
+  const losing = selling.filter((s) => priceCheck(state, s).loss).length;
   const chats = chatDeals(deals).filter((d) => d.stage !== "paid" && d.stage !== "lost");
 
   return (
@@ -36,7 +37,7 @@ export function Home({ deals, state, session }: { deals: Deal[]; state: State; s
             <Figure label="Terbayar" href="#/deal/paid" value={rupiah(sumOf(paid, paidOf))} note={paid.length ? countLabel(paid) : "Belum ada"} />
             <Figure label="Sisa bersih" value={rupiah(sumOf(paid, (d) => d.demand!.contribution * d.demand!.qty))} note="Setelah modal dan biaya" />
             <Figure label="Menunggu bayar" href="#/deal/pay" value={rupiah(sumOf(pay, valueOf))} note={pay.length ? countLabel(pay) : "Tidak ada tagihan"} />
-            <Figure label="Produk dijual" href="#/produk" value={String(selling.length)} note={empty ? `${empty} habis` : "Semua tersedia"} />
+            <Figure label="Produk dijual" href="#/produk" value={String(selling.length)} note={losing ? `${losing} harganya rugi` : empty ? `${empty} habis` : "Semua tersedia"} />
           </dl>
         </section>
 
