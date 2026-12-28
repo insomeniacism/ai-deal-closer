@@ -89,7 +89,7 @@ func (l *Ledger) addDemand(ctx context.Context, tx *sql.Tx, d domain.Demand) (in
 	if err != nil {
 		return 0, err
 	}
-	return id, l.saveCosts(ctx, tx, id, d.Costs)
+	return id, errors.Join(l.saveCosts(ctx, tx, id, d.Costs), l.saveItems(ctx, tx, id, d.Items))
 }
 
 // ChangeTerms mengubah syarat deal (mis. COD ke transfer). Janji yang masih
@@ -130,7 +130,7 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		if err != nil {
 			return err
 		}
-		ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
+		ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`+notPackage, skuID)
 		if err != nil {
 			return err
 		}
@@ -147,9 +147,7 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 				return err
 			}
 			dec.Rank = i + 1
-			if _, err := tx.ExecContext(ctx, `INSERT INTO allocations
-				(store_id, demand_id, rank, contribution, outcome, reason, created_at) VALUES (?,?,?,?,?,?,?)`,
-				l.store, d.ID, dec.Rank, dec.Evaluation.Contribution, dec.Outcome, dec.Reason, l.now().UnixMilli()); err != nil {
+			if err := l.saveDecision(ctx, tx, dec); err != nil {
 				return err
 			}
 			out = append(out, dec)
@@ -160,6 +158,13 @@ func (l *Ledger) Allocate(ctx context.Context, skuID int64) (out []Decision, err
 		return nil, err
 	}
 	return out, nil
+}
+
+func (l *Ledger) saveDecision(ctx context.Context, tx *sql.Tx, dec Decision) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO allocations
+		(store_id, demand_id, rank, contribution, outcome, reason, created_at) VALUES (?,?,?,?,?,?,?)`,
+		l.store, dec.Demand.ID, dec.Rank, dec.Evaluation.Contribution, dec.Outcome, dec.Reason, l.now().UnixMilli())
+	return err
 }
 
 func (l *Ledger) decide(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domain.Demand) (Decision, error) {
@@ -192,7 +197,7 @@ func (l *Ledger) Reserve(ctx context.Context, demandID int64) (p Promise, err er
 		if len(ds) == 0 {
 			return domain.ErrInvalidState
 		}
-		s, err := catalog.Load(ctx, tx, l.store, ds[0].SKUID)
+		s, err := product(ctx, tx, l.store, ds[0])
 		if err != nil {
 			return err
 		}
@@ -234,11 +239,9 @@ func (l *Ledger) reserve(ctx context.Context, tx *sql.Tx, s catalog.SKU, d domai
 			return Promise{}, domain.ErrOutsideMandate
 		}
 	}
-	free, err := AvailableIn(ctx, tx, l.store, s.ID)
-	if err != nil {
+	if ok, err := fits(ctx, tx, l.store, d); err != nil {
 		return Promise{}, err
-	}
-	if d.Qty > free {
+	} else if !ok {
 		return Promise{}, domain.ErrInsufficientStock
 	}
 	now := l.now()
@@ -284,10 +287,16 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 	if _, err := tx.ExecContext(ctx, `UPDATE promises SET status = 'fulfilled' WHERE id = ? AND store_id = ?`, promiseID, l.store); err != nil {
 		return err
 	}
-	if ok, err := catalog.TakeStock(ctx, tx, l.store, skuID, qty, 0); err != nil {
+	items, err := itemsOf(ctx, tx, l.store, []int64{demandID})
+	if err != nil {
 		return err
-	} else if !ok {
-		return fmt.Errorf("stok fisik kurang dari janji %d", promiseID) // melanggar invarian ledger
+	}
+	for _, it := range (domain.Demand{SKUID: skuID, Qty: qty, Items: items[demandID]}).Lines() {
+		if ok, err := catalog.TakeStock(ctx, tx, l.store, it.SKUID, it.Qty, 0); err != nil {
+			return err
+		} else if !ok {
+			return fmt.Errorf("stok fisik kurang dari janji %d", promiseID) // melanggar invarian ledger
+		}
 	}
 	return l.setStatus(ctx, tx, demandID, "fulfilled")
 }
@@ -353,6 +362,18 @@ func (l *Ledger) closeAndPromote(ctx context.Context, tx *sql.Tx, status, where 
 			return nil, err
 		}
 	}
+	items, err := itemsOf(ctx, tx, l.store, demandIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range demandIDs {
+		for _, it := range items[id] {
+			if !seen[it.SKUID] {
+				seen[it.SKUID] = true
+				skuIDs = append(skuIDs, it.SKUID)
+			}
+		}
+	}
 	promoted := []Promise{}
 	for _, id := range skuIDs {
 		ps, err := l.promote(ctx, tx, id)
@@ -378,11 +399,22 @@ func (l *Ledger) promote(ctx context.Context, tx *sql.Tx, skuID int64) (promoted
 	if err != nil {
 		return nil, err
 	}
-	ds, err := loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
+	ds, err := loadDemands(ctx, tx, l.store, containing+` AND d.status = 'waitlisted' ORDER BY d.id`, skuID, skuID)
 	if err != nil {
 		return nil, err
 	}
-	for _, d := range domain.Rank(ds, s.COGS) {
+	var packages []domain.Demand
+	ds = slices.DeleteFunc(ds, func(d domain.Demand) bool {
+		if len(d.Items) > 0 {
+			packages = append(packages, d)
+		}
+		return len(d.Items) > 0
+	})
+	for _, d := range append(domain.Rank(ds, s.COGS), packages...) {
+		s, err := product(ctx, tx, l.store, d)
+		if err != nil {
+			return nil, err
+		}
 		p, err := l.reserve(ctx, tx, s, d)
 		if errors.Is(err, domain.ErrInsufficientStock) || errors.Is(err, domain.ErrOutsideMandate) {
 			continue
@@ -406,7 +438,7 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 			return domain.ErrInvalidState
 		}
 		d := ds[0]
-		s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
+		s, err := product(ctx, tx, l.store, d)
 		if err != nil {
 			return err
 		}
@@ -494,7 +526,7 @@ func LevelsIn(ctx context.Context, q database.Querier, store domain.StoreID) (ma
 		qty int
 	}
 	hs, err := database.List(ctx, q, func(h *hold) []any { return []any{&h.sku, &h.qty} },
-		`SELECT sku_id, sum(qty) FROM promises WHERE store_id = ? AND status = 'active' GROUP BY sku_id`, store)
+		`SELECT sku_id, sum(qty) FROM holds WHERE store_id = ? AND status = 'active' GROUP BY sku_id`, store)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +544,7 @@ func LevelsIn(ctx context.Context, q database.Querier, store domain.StoreID) (ma
 
 // Held adalah jumlah unit yang sedang dijanjikan.
 func Held(ctx context.Context, q database.Querier, store domain.StoreID, skuID int64) (n int, err error) {
-	err = q.QueryRowContext(ctx, `SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = ? AND store_id = ? AND status = 'active'`, skuID, store).Scan(&n)
+	err = q.QueryRowContext(ctx, `SELECT coalesce(sum(qty), 0) FROM holds WHERE sku_id = ? AND store_id = ? AND status = 'active'`, skuID, store).Scan(&n)
 	return n, err
 }
 
@@ -536,7 +568,10 @@ func loadDemands(ctx context.Context, q database.Querier, store domain.StoreID, 
 		d.CreatedAt = time.UnixMilli(created)
 		out = append(out, d)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return out, attachItems(ctx, q, store, out)
 }
 
 func (l *Ledger) saveCosts(ctx context.Context, tx *sql.Tx, demandID int64, c domain.Costs) error {

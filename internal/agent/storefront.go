@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -96,28 +97,38 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 	if err != nil {
 		return "", "", err
 	}
-	before, err := e.cfg.Chats.LastSaid(ctx, c.ID, "agent")
+	before, err := e.cfg.Chats.LastFromStore(ctx, c.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return "", "", err
 	}
 	wants := payWhereRe.MatchString(last) || (wantRe.MatchString(last) || wantOnlyRe.MatchString(last)) && !doubtRe.MatchString(last) && !paidRe.MatchString(last)
+	d, err := e.currentDemand(ctx, c)
+	if err != nil {
+		return "", "", err
+	}
+	if finished(d) {
+		d = nil
+	}
+	if items := missingItems(f.Selling, d, last, reply, before, wants); len(items) > 1 {
+		b, err := json.Marshal(items)
+		if err != nil {
+			return "", "", err
+		}
+		return "paket", fmt.Sprintf("buyer tampaknya mau beberapa produk sekaligus, tapi pesanannya belum dicatat. Panggil submit_package sekarang dengan items %s dan payment transfer bila tidak disebut. Bila ia belum mau membeli, ulangi jawaban Anda", b), nil
+	}
+	if d != nil && len(d.Items) > 0 && undecided(d.Status) {
+		wants = false // isinya sudah dicatat; yang ditunggu tinggal harga atau persetujuan
+	}
 	if s := talkedProduct(f.Selling, c.SKUID, last, reply, before); s != nil && wants {
 		return "produk", fmt.Sprintf("buyer tampaknya mau membeli %s, tapi pesanannya belum dibuat. Panggil choose_product dengan product_id %d, lalu submit_offer dengan harga normal atau harga yang ia minta, dan jumlah yang ia sebut (1 bila tidak disebut). Bila ia belum mau membeli, ulangi jawaban Anda", s.Name, s.ID), nil
 	}
 	if c.SKUID != 0 {
-		d, err := e.currentDemand(ctx, c)
-		if err != nil {
-			return "", "", err
-		}
-		if finished(d) {
-			d = nil
-		}
 		switch {
 		case d == nil && wants:
 			return "beli", "buyer tampaknya sudah mau membeli, tapi pesanannya belum dibuat. Panggil submit_offer sekarang dengan harga terakhir yang dibahas, jumlah 1 dan transfer bila tidak disebut. Bila ia belum mau membeli, ulangi jawaban Anda", nil
 		case d != nil && d.Status == "reserved" && willSendLink(reply):
 			return "tautan", "tautan bayarnya sudah terkirim di chat ini. Katakan sudah dikirim, jangan bilang akan dibuatkan", nil
-		case d != nil && (d.Status == "new" || d.Status == "waitlisted") && saidQty(last) != 0 && saidQty(last) != d.Qty:
+		case d != nil && len(d.Items) == 0 && (d.Status == "new" || d.Status == "waitlisted") && saidQty(last) != 0 && saidQty(last) != d.Qty:
 			return "jumlah", fmt.Sprintf("buyer tampaknya mengubah jumlahnya menjadi %d, padahal yang tercatat %d. Bila benar, panggil submit_offer dengan jumlah baru. Bila bukan jumlah, ulangi jawaban Anda", saidQty(last), d.Qty), nil
 		case d != nil && d.Qty > 1:
 			v, err := e.dealContext(ctx, c)
@@ -145,6 +156,26 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 		return "ulang", "jawaban ini sama persis dengan jawaban Anda sebelumnya. Tanggapi pesan terakhir buyer dengan kalimat baru", nil
 	}
 	return "", "", nil
+}
+
+// missingItems adalah beberapa produk yang diminta buyer tetapi belum tercatat
+// di pesanan d. Kosong bila yang diminta hanya satu atau belum jelas.
+func missingItems(selling []catalog.SKU, d *domain.Demand, last, reply, before string, wants bool) []packItem {
+	if paidRe.MatchString(last) {
+		return nil
+	}
+	items, counted := wantedItems(selling, last)
+	if len(items) < 2 && bothRe.MatchString(last) && wants {
+		if items = named(selling, before); len(items) < 2 {
+			items = named(selling, reply)
+		}
+	} else if !wants && !counted && len(domain.ParseAmounts(last)) == 0 {
+		return nil
+	}
+	if d != nil && !slices.ContainsFunc(items, func(p packItem) bool { return !d.Has(p.ProductID) }) {
+		return nil
+	}
+	return items
 }
 
 var (

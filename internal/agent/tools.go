@@ -55,6 +55,10 @@ func (e *Engine) allocateStock(ctx context.Context, a skuArg) ([]deals.Decision,
 	return e.cfg.Deals.Allocate(ctx, a.SKUID)
 }
 
+func (e *Engine) allocatePackage(ctx context.Context, a demandArg) (deals.Decision, error) {
+	return e.cfg.Deals.AllocatePackage(ctx, a.DemandID)
+}
+
 func (e *Engine) reserveStock(ctx context.Context, a demandArg) (deals.Promise, error) {
 	return e.cfg.Deals.Reserve(ctx, a.DemandID)
 }

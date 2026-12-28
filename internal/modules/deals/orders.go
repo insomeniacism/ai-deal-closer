@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -31,11 +30,11 @@ const codHold = 14 * 24 * time.Hour
 // mengembalikan order yang sama.
 func (l *Ledger) CreateOrder(ctx context.Context, promiseID int64) (o Order, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		var sku int64
+		var demand int64
 		var total domain.Rupiah
 		var pay domain.PaymentMethod
-		err := database.One(ctx, tx, []any{&sku, &total, &pay},
-			`SELECT sku_id, qty * price, payment FROM promises WHERE id = ? AND store_id = ? AND status = 'active'`, promiseID, l.store)
+		err := database.One(ctx, tx, []any{&demand, &total, &pay},
+			`SELECT demand_id, qty * price, payment FROM promises WHERE id = ? AND store_id = ? AND status = 'active'`, promiseID, l.store)
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.ErrInvalidState
 		}
@@ -46,7 +45,11 @@ func (l *Ledger) CreateOrder(ctx context.Context, promiseID int64) (o Order, err
 		if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
-		s, err := catalog.Load(ctx, tx, l.store, sku)
+		ds, err := loadDemands(ctx, tx, l.store, `d.id = ?`, demand)
+		if err != nil {
+			return err
+		}
+		s, err := product(ctx, tx, l.store, ds[0])
 		if err != nil {
 			return err
 		}
@@ -129,7 +132,7 @@ func (l *Ledger) Demand(ctx context.Context, id int64) (d domain.Demand, cogs do
 		if len(ds) == 0 {
 			return domain.ErrNotFound
 		}
-		s, err := catalog.Load(ctx, tx, l.store, ds[0].SKUID)
+		s, err := product(ctx, tx, l.store, ds[0])
 		d, cogs, m = ds[0], s.COGS, s.Mandate
 		return err
 	})

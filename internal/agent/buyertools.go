@@ -44,6 +44,12 @@ var buyerToolDefs = []llm.ToolDef{
 			`"price":{"type":"integer","description":"Harga per unit dalam rupiah utuh, mis. 470000"},` +
 			`"payment":{"type":"string","enum":["transfer","cod"]}},` +
 			`"required":["qty","price","payment"],"additionalProperties":false}`)},
+	{Name: "submit_package", Description: "Catat permintaan beberapa produk sekaligus sebagai satu pesanan dengan satu tautan bayar, lalu periksa totalnya terhadap mandat owner. Tulis semua isinya setiap kali, termasuk yang sudah disebut sebelumnya.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{` +
+			`"items":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","properties":{"product_id":{"type":"integer"},"qty":{"type":"integer","minimum":1}},"required":["product_id","qty"],"additionalProperties":false}},` +
+			`"total_price":{"type":"integer","description":"Harga semuanya dalam rupiah utuh bila buyer menawar. Tidak perlu diisi untuk harga normal"},` +
+			`"payment":{"type":"string","enum":["transfer","cod"]}},` +
+			`"required":["items","payment"],"additionalProperties":false}`)},
 	{Name: "counteroffer", Description: "Buat tawaran balik yang sesuai mandat. Harga dan syaratnya ditentukan server.", Parameters: json.RawMessage(noArgs)},
 	{Name: "accept_offer", Description: "Terapkan tawaran balik terbuka setelah buyer menyetujuinya.", Parameters: json.RawMessage(noArgs)},
 	{Name: "request_approval", Description: "Minta persetujuan owner untuk syarat di luar mandat. Percakapan berhenti sampai owner menjawab.",
@@ -77,6 +83,9 @@ type deal struct {
 	Price   domain.Rupiah        `json:"price"`
 	Payment domain.PaymentMethod `json:"payment"`
 	Status  string               `json:"status"`
+	// Items terisi bila isinya beberapa produk; price adalah harga semuanya.
+	Items     []lineView    `json:"items,omitempty"`
+	ListTotal domain.Rupiah `json:"normal_total,omitempty"`
 }
 
 type offerView struct {
@@ -203,10 +212,13 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	var choice struct {
 		ProductID int64 `json:"product_id"`
 	}
+	var pack packOrder
 	var target any = &struct{}{}
 	switch tc.Name {
 	case "submit_offer":
 		target = &in
+	case "submit_package":
+		target = &pack
 	case "request_approval":
 		target = &why
 	case "search_products":
@@ -229,6 +241,8 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		return e.searchProducts(ctx, search.Query)
 	case "choose_product":
 		return e.chooseProduct(ctx, c, choice.ProductID)
+	case "submit_package":
+		return e.submitPackage(ctx, c, pack)
 	}
 	if tc.Name == "set_plan" {
 		var steps []planStep
@@ -245,6 +259,9 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		return nil, err
 	}
 	if tc.Name == "submit_offer" {
+		if d != nil && len(d.Items) > 0 && undecided(d.Status) {
+			return nil, fmt.Errorf("%w: yang sedang dicatat berisi beberapa produk. Pakai submit_package dengan semua isi dan total terbarunya, atau dengan satu isi bila buyer hanya jadi membeli satu produk", domain.ErrInvalidState)
+		}
 		if err := e.checkBuyerPrice(ctx, c, in.Qty, in.Price); err != nil {
 			return nil, err
 		}
@@ -261,6 +278,17 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 	}
 	switch tc.Name {
 	case "counteroffer":
+		if _, err := e.cfg.Deals.OpenOffer(ctx, d.ID); errors.Is(err, domain.ErrNotFound) {
+			p, err := e.ownerPrice(ctx, c.ID, d.ID)
+			if err != nil {
+				return nil, err
+			}
+			if p > 0 {
+				return nil, fmt.Errorf("%w: owner sudah menyebut %s sendiri di chat ini, jadi jangan menawar harga lain. Gunakan request_approval", domain.ErrInvalidState, p)
+			}
+		} else if err != nil {
+			return nil, err
+		}
 		fee, err := e.cfg.Rates.TransferFee(ctx, c.Channel)
 		if err != nil {
 			return nil, err
@@ -327,11 +355,11 @@ func (e *Engine) checkOfferSeen(ctx context.Context, c conversation, d *domain.D
 	if err != nil {
 		return err
 	}
-	asked := askedPrices(last, m.ListPrice)
-	if len(asked) > 0 && !slices.Contains(asked, o.Price) && !slices.Contains(asked, o.Price*domain.Rupiah(d.Qty)) {
+	asked := asks(last, d, m.ListPrice)
+	if len(asked) > 0 && !quoted(last, *d, o.Price) {
 		return fmt.Errorf("%w: buyer baru saja meminta %s, bukan menyetujui %s. Catat dengan submit_offer", domain.ErrInvalidState, asked[0], o.Price)
 	}
-	said, err := e.saidAmounts(ctx, c.ID, "agent")
+	said, err := e.storeAmounts(ctx, c.ID)
 	if err != nil {
 		return err
 	}
@@ -368,11 +396,11 @@ func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.
 		return err
 	}
 	for _, text := range texts {
-		asked := askedPrices(text, m.ListPrice)
+		asked := asks(text, d, m.ListPrice)
 		if len(asked) == 0 {
 			continue
 		}
-		if slices.Contains(asked, d.Price) || slices.Contains(asked, d.Price*domain.Rupiah(d.Qty)) {
+		if quoted(text, *d, d.Price) {
 			return nil
 		}
 		return fmt.Errorf("%w: permintaan terakhir buyer %s, tetapi yang tercatat %s. Panggil submit_offer dengan harga terbaru dulu",
@@ -403,7 +431,7 @@ func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, err
 	if err != nil {
 		return false, err
 	}
-	asked := askedPrices(last, m.ListPrice)
+	asked := asks(last, d, m.ListPrice)
 	known := []domain.Rupiah{d.Price}
 	if o, err := e.cfg.Deals.OpenOffer(ctx, d.ID); err == nil {
 		known = append(known, o.Price)
@@ -411,7 +439,7 @@ func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, err
 		return false, err
 	}
 	for _, k := range known {
-		if slices.Contains(asked, k) || slices.Contains(asked, k*domain.Rupiah(d.Qty)) {
+		if quoted(last, *d, k) {
 			return false, nil
 		}
 	}
@@ -425,13 +453,51 @@ func (e *Engine) saidAmounts(ctx context.Context, convID int64, sender string) (
 		return nil, err
 	}
 	for _, text := range texts {
-		out = append(out, domain.ParseAmounts(text)...)
-		for _, s := range shortPriceRe.FindAllString(text, -1) { // "440 aja" berarti 440 ribu
-			n, _ := strconv.Atoi(s) // paling banyak 4 digit
-			out = append(out, domain.Rupiah(n)*1_000)
-		}
+		out = append(out, amountsIn(text)...)
 	}
 	return out, nil
+}
+
+// storeAmounts adalah nominal yang sudah dibaca buyer dari toko, baik ditulis
+// agen maupun owner.
+func (e *Engine) storeAmounts(ctx context.Context, convID int64) ([]domain.Rupiah, error) {
+	a, err := e.saidAmounts(ctx, convID, "agent")
+	if err != nil {
+		return nil, err
+	}
+	b, err := e.saidAmounts(ctx, convID, "owner")
+	return append(a, b...), err
+}
+
+// ownerPrice adalah harga di bawah harga normal yang terakhir disebut owner
+// sendiri di chat, atau 0. Sesudah itu agen tidak boleh menawar lebih mahal;
+// kesepakatannya diputuskan owner lewat kartu persetujuan.
+func (e *Engine) ownerPrice(ctx context.Context, convID, demandID int64) (domain.Rupiah, error) {
+	d, _, m, err := e.cfg.Deals.Demand(ctx, demandID)
+	if err != nil {
+		return 0, err
+	}
+	texts, err := e.cfg.Chats.Said(ctx, convID, "owner")
+	if err != nil {
+		return 0, err
+	}
+	for _, text := range texts { // dari yang terbaru
+		for _, p := range asks(text, &d, m.ListPrice) {
+			if p < m.ListPrice {
+				return p, nil
+			}
+		}
+	}
+	return 0, nil
+}
+
+func amountsIn(text string) []domain.Rupiah {
+	out := domain.ParseAmounts(text)
+	for _, s := range shortPriceRe.FindAllString(text, -1) { // "440 aja" berarti 440 ribu
+		n, _ := strconv.Atoi(s) // paling banyak 4 digit
+		out = append(out, domain.Rupiah(n)*1_000)
+	}
+	return out
 }
 
 type productView struct {
@@ -545,6 +611,12 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 			return nil, err
 		}
 	}
+	return e.checkTerms(ctx, c, domain.Demand{ID: id, Qty: qty, Price: price, Payment: pay})
+}
+
+// checkTerms menilai syarat yang baru dicatat dan menentukan langkah berikutnya.
+func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand) (any, error) {
+	id, qty, price := d.ID, d.Qty, d.Price
 	ev, err := call[domain.Evaluation](ctx, e, "evaluate_demand", demandArg{id})
 	if err != nil {
 		return nil, err
@@ -562,7 +634,11 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 			if err := e.cfg.Deals.AskConfirm(ctx, id); err != nil {
 				return nil, err
 			}
-			return offerCheck{WithinMandate: true, FinalOfferMade: made, Step: confirmHint, Ask: &deal{qty, price, pay, "new"}}, nil
+			ask := &deal{Qty: qty, Price: price, Payment: d.Payment, Status: "new", ListTotal: d.ListTotal()}
+			if ask.Items, err = e.lineViews(ctx, d.Items); err != nil {
+				return nil, err
+			}
+			return offerCheck{WithinMandate: true, FinalOfferMade: made, Step: confirmHint, Ask: ask}, nil
 		}
 		if _, err := e.cfg.Deals.OpenOffer(ctx, id); err == nil { // buyer mengulang harga yang baru kita tanyakan
 			return offerCheck{WithinMandate: true, FinalOfferMade: made, NextTool: "accept_offer"}, nil
@@ -571,7 +647,7 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 		}
 	}
 	next := "counteroffer"
-	granted, overpriced := false, false
+	granted, overpriced, byOwner := false, false, domain.Rupiah(0)
 	if !ev.WithinMandate() {
 		if granted, err = e.cfg.Deals.TermsApproved(ctx, id); err != nil {
 			return nil, err
@@ -579,11 +655,14 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 		if overpriced, err = e.overpriced(ctx, c, id); err != nil {
 			return nil, err
 		}
+		if byOwner, err = e.ownerPrice(ctx, c.ID, id); err != nil {
+			return nil, err
+		}
 	}
 	switch {
 	case ev.WithinMandate(), granted:
 		next = "reserve_stock"
-	case made, overpriced:
+	case made, overpriced, byOwner > 0:
 		next = "request_approval"
 	}
 	return offerCheck{WithinMandate: ev.WithinMandate(), FinalOfferMade: made, NextTool: next}, err
@@ -606,7 +685,7 @@ func (e *Engine) priceIsSure(ctx context.Context, c conversation, demandID int64
 	if err != nil || price == m.ListPrice {
 		return err == nil, err
 	}
-	said, err := e.saidAmounts(ctx, c.ID, "agent")
+	said, err := e.storeAmounts(ctx, c.ID)
 	return slices.Contains(said, price) || slices.Contains(said, price*domain.Rupiah(qty)), err
 }
 
@@ -625,9 +704,19 @@ func (e *Engine) reserveForChat(ctx context.Context, c conversation, d *domain.D
 	} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return nil, err
 	}
-	ds, err := call[[]deals.Decision](ctx, e, "allocate_stock", skuArg{c.SKUID})
-	if err != nil {
-		return nil, err
+	var ds []deals.Decision
+	if len(d.Items) > 0 {
+		dec, err := call[deals.Decision](ctx, e, "allocate_package", demandArg{d.ID})
+		if err != nil {
+			return nil, err
+		}
+		ds = append(ds, dec)
+	} else {
+		all, err := call[[]deals.Decision](ctx, e, "allocate_stock", skuArg{c.SKUID})
+		if err != nil {
+			return nil, err
+		}
+		ds = all
 	}
 	res := reservation{}
 	for _, dec := range ds {
@@ -676,7 +765,7 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	if c.SKUID == 0 {
 		p, err := e.loadPlan(ctx, c.ID)
 		v.HasPlan = len(p) > 0
-		v.Hint = "Produknya belum jelas. Bila cocok dengan satu produk di daftar, panggil choose_product. Bila beberapa, tanyakan yang mana. Bila buyer hanya menyapa, sapa balik dan tanyakan ia mencari apa."
+		v.Hint = "Produknya belum jelas. Bila cocok dengan satu produk di daftar, panggil choose_product. Bila buyer mau beberapa produk sekaligus, panggil submit_package. Bila belum jelas, tanyakan yang mana. Bila buyer hanya menyapa, sapa balik dan tanyakan ia mencari apa."
 		return v, err
 	}
 	s, err := e.cfg.Catalog.Load(ctx, c.SKUID)
@@ -702,12 +791,26 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 		return v, err
 	}
 	v.HasPlan = len(p) > 0
-	v.Hint = "Bila buyer menyebut harga atau ingin membeli, panggil submit_offer. Bila hanya bertanya, jawab saja."
+	v.Hint = "Bila buyer menyebut harga atau ingin membeli, panggil submit_offer. Bila ia mau beberapa produk sekaligus, panggil submit_package. Bila hanya bertanya, jawab saja."
 	d, err := e.currentDemand(ctx, c)
 	if err != nil || d == nil {
 		return v, err
 	}
-	v.Deal = &deal{d.Qty, d.Price, d.Payment, d.Status}
+	v.Deal = &deal{Qty: d.Qty, Price: d.Price, Payment: d.Payment, Status: d.Status, ListTotal: d.ListTotal()}
+	if v.Deal.Items, err = e.lineViews(ctx, d.Items); err != nil {
+		return v, err
+	}
+	for _, it := range d.Items { // cara bayar harus berlaku untuk semua isinya
+		s, err := e.cfg.Catalog.Load(ctx, it.SKUID)
+		if err != nil {
+			return v, err
+		}
+		ps, err := e.cfg.Rates.Payments(ctx, c.Channel, s.Kind)
+		if err != nil {
+			return v, err
+		}
+		v.Payments = slices.DeleteFunc(v.Payments, func(p domain.PaymentMethod) bool { return !slices.Contains(ps, p) })
+	}
 	switch d.Status {
 	case "reserved":
 		v.Hint = "Pesanan sudah diamankan dan menunggu pembayaran. Bila buyer mengaku sudah membayar, jangan membenarkannya: sistem mengabari otomatis begitu uangnya masuk."
@@ -735,11 +838,14 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	if err != nil {
 		return v, err
 	}
-	view := viewOffer(o, d.Qty)
+	view, again := viewOffer(o, d.Qty), "submit_offer"
+	if len(d.Items) > 0 {
+		again = "submit_package"
+	}
 	v.OpenOffer = &view
-	v.Hint = "Tawaran kita masih terbuka. Bila buyer setuju, panggil accept_offer. Bila buyer meminta syarat lain, panggil submit_offer dengan syarat itu."
+	v.Hint = "Tawaran kita masih terbuka. Bila buyer setuju, panggil accept_offer. Bila buyer meminta syarat lain, panggil " + again + " dengan syarat itu."
 	if o.Confirm {
-		v.Hint = "Kita sedang menunggu buyer mengiyakan jumlah dan harganya. Bila ia mengiyakan, panggil accept_offer. Bila ia mengoreksi angkanya, panggil submit_offer dengan angka yang benar."
+		v.Hint = "Kita sedang menunggu buyer mengiyakan jumlah dan harganya. Bila ia mengiyakan, panggil accept_offer. Bila ia mengoreksi angkanya, panggil " + again + " dengan angka yang benar."
 	}
 	if o.Final {
 		v.Hint += " Bila buyer menolak tawaran final ini atau meminta owner, panggil request_approval."

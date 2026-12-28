@@ -799,7 +799,7 @@ components:
     Demand:
       type: object
       additionalProperties: false
-      required: [id, sku_id, channel, buyer, qty, price, payment, status, conversation_id, external_order_id, created_at, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss, cogs, contribution]
+      required: [id, sku_id, channel, buyer, qty, price, payment, status, conversation_id, external_order_id, created_at, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss, cogs, contribution, items]
       properties:
         id: { type: integer, format: int64 }
         sku_id: { type: integer, format: int64 }
@@ -820,6 +820,15 @@ components:
         expected_loss: { $ref: '#/components/schemas/Rupiah' }
         cogs: { $ref: '#/components/schemas/Rupiah' }
         contribution: { $ref: '#/components/schemas/Rupiah' }
+        items: { type: array, items: { $ref: '#/components/schemas/PackageItem' }, description: 'Isi pesanan beberapa produk; price, biaya, dan contribution berlaku untuk semuanya. Kosong untuk satu produk' }
+    PackageItem:
+      type: object
+      additionalProperties: false
+      required: [sku_id, qty, list_price]
+      properties:
+        sku_id: { type: integer, format: int64 }
+        qty: { type: integer }
+        list_price: { $ref: '#/components/schemas/Rupiah' }
     PromiseItem:
       type: object
       additionalProperties: false
@@ -1013,7 +1022,7 @@ components:
     Invoice:
       type: object
       additionalProperties: false
-      required: [invoice_number, store, buyer, product, qty, price, total, amount, payment, status, created_at, expires_at, paid_at, pay_with, sandbox]
+      required: [invoice_number, store, buyer, product, qty, price, total, amount, payment, status, created_at, expires_at, paid_at, pay_with, sandbox, items]
       properties:
         invoice_number: { type: string }
         store: { type: string }
@@ -1030,6 +1039,17 @@ components:
         paid_at: { type: integer, format: int64, nullable: true }
         pay_with: { type: string, enum: [doku, simulation, ''], description: Kosong bila tidak bisa dibayar di halaman ini }
         sandbox: { type: boolean, description: Tidak ada uang sungguhan }
+        items:
+          type: array
+          description: Isi pesanan beberapa produk, dengan harga normalnya. Kosong untuk satu produk
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, qty, price]
+            properties:
+              name: { type: string }
+              qty: { type: integer }
+              price: { $ref: '#/components/schemas/Rupiah' }
     NewDemand:
       type: object
       required: [channel, buyer, qty, price, payment]
@@ -1139,6 +1159,7 @@ components:
       type: object
       required: [qty, price, payment]
       properties:
+        package: { type: boolean, description: Kunci pesanan beberapa produk yang sedang dibahas; price adalah harga semuanya dan qty 1 }
         sku_id: { type: integer, format: int64, description: Wajib bila produk di chat ini belum jelas }
         qty: { type: integer }
         price: { $ref: '#/components/schemas/Rupiah' }

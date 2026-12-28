@@ -40,6 +40,18 @@ func (c Costs) Total() Rupiah {
 	return c.ChannelFee + c.PaymentFee + c.ShippingSubsidy + c.Promo + c.Packing + c.ExpectedLoss
 }
 
+// Plus menambahkan biaya n unit, untuk paket berisi beberapa produk.
+func (c Costs) Plus(one Costs, n int) Costs {
+	k := Rupiah(n)
+	c.ChannelFee += one.ChannelFee * k
+	c.PaymentFee += one.PaymentFee * k
+	c.ShippingSubsidy += one.ShippingSubsidy * k
+	c.Promo += one.Promo * k
+	c.Packing += one.Packing * k
+	c.ExpectedLoss += one.ExpectedLoss * k
+	return c
+}
+
 // Valid menolak biaya negatif, yang bisa dipakai untuk memalsukan kontribusi.
 func (c Costs) Valid() bool {
 	return min(c.ChannelFee, c.PaymentFee, c.ShippingSubsidy, c.Promo, c.Packing, c.ExpectedLoss) >= 0
@@ -107,6 +119,45 @@ type Demand struct {
 	CreatedAt time.Time     `json:"created_at"`
 	// ConversationID bernilai 0 bila permintaan tidak berasal dari chat.
 	ConversationID int64 `json:"conversation_id,omitempty"`
+	// Items terisi untuk paket beberapa produk. Qty-nya 1, dan Price, Costs, serta
+	// kontribusinya berlaku untuk seluruh paket.
+	Items []Item `json:"items,omitempty"`
+}
+
+// Item adalah satu produk di dalam paket.
+type Item struct {
+	SKUID     int64  `json:"sku_id"`
+	Qty       int    `json:"qty"`
+	ListPrice Rupiah `json:"list_price"` // harga normal per unit saat dipesan
+}
+
+// Lines adalah stok yang dibutuhkan permintaan ini, per produk.
+func (d Demand) Lines() []Item {
+	if len(d.Items) > 0 {
+		return d.Items
+	}
+	return []Item{{SKUID: d.SKUID, Qty: d.Qty}}
+}
+
+func (d Demand) Has(skuID int64) bool {
+	return slices.ContainsFunc(d.Lines(), func(i Item) bool { return i.SKUID == skuID })
+}
+
+// ListTotal adalah harga normal seluruh isi paket.
+func (d Demand) ListTotal() (sum Rupiah) {
+	for _, i := range d.Items {
+		sum += i.ListPrice * Rupiah(i.Qty)
+	}
+	return sum
+}
+
+// Units adalah pengali biaya per unit: jumlah barang di paket, atau 1.
+func (d Demand) Units() Rupiah {
+	n := 0
+	for _, i := range d.Items {
+		n += i.Qty
+	}
+	return Rupiah(max(1, n))
 }
 
 // Offer adalah tawaran balik yang dijamin memenuhi mandat.
@@ -127,7 +178,7 @@ type Offer struct {
 func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Offer {
 	o := Offer{Payment: d.Payment, Costs: d.Costs}
 	if d.Payment == PaymentCOD {
-		o.Payment, o.Costs = PaymentTransfer, d.Costs.ToTransfer(transferFee)
+		o.Payment, o.Costs = PaymentTransfer, d.Costs.ToTransfer(transferFee*d.Units())
 	}
 	floor := max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution)
 	switch {

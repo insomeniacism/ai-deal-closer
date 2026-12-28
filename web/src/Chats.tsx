@@ -75,7 +75,7 @@ function Brief({ d }: { d: Deal }) {
         {d.sku && <div><dt>Harga normal</dt><dd>{rupiah(d.sku.list_price)}</dd></div>}
         {d.demand && <div><dt>Harga dari buyer</dt><dd>{rupiah(d.demand.price)}</dd></div>}
         {d.offer && d.offer.price !== d.demand?.price && <div><dt>Tawaran agen</dt><dd>{rupiah(d.offer.price)}</dd></div>}
-        {d.demand && <div><dt>Jumlah</dt><dd>{d.demand.qty}</dd></div>}
+        {d.demand && <div><dt>{d.items ? "Isi" : "Jumlah"}</dt><dd>{d.items ? `${d.items.length} produk` : d.demand.qty}</dd></div>}
         {d.demand && <div><dt>Cara bayar</dt><dd>{paymentName[d.demand.payment]}</dd></div>}
         {d.demand && <div className="is-total"><dt>Sisa bersih{unit}</dt><dd className={d.demand.contribution < (d.sku?.min_contribution ?? 0) ? "is-short" : ""}>{rupiah(d.demand.contribution)}</dd></div>}
       </dl>

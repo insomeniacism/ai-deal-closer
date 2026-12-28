@@ -121,7 +121,7 @@ func (h HTTP) decideApproval(r *http.Request) (any, error) {
 		if in.Counter.Price > maxPrice {
 			return nil, fmt.Errorf("%w: harga terlalu besar", domain.ErrInvalidInput)
 		}
-		costs, err := h.Rates.Quote(ctx, d.Channel, in.Counter.Payment, d.SKUID, in.Counter.Price)
+		costs, err := h.Rates.QuoteDemand(ctx, d, in.Counter.Payment, in.Counter.Price)
 		if err != nil {
 			return nil, err
 		}
@@ -144,7 +144,8 @@ func (h HTTP) closeDeal(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var in struct {
-		SKUID   int64                `json:"sku_id"` // wajib bila produk di chat ini belum jelas
+		SKUID   int64                `json:"sku_id"`  // wajib bila produk di chat ini belum jelas
+		Package bool                 `json:"package"` // kunci paket yang sedang dibahas; price adalah harga semuanya
 		Qty     int                  `json:"qty"`
 		Price   domain.Rupiah        `json:"price"`
 		Payment domain.PaymentMethod `json:"payment"`
@@ -152,7 +153,7 @@ func (h HTTP) closeDeal(r *http.Request) (any, error) {
 	if err := httpapi.ReadJSON(r, &in); err != nil {
 		return nil, err
 	}
-	args := map[string]any{"conversation_id": id, "sku_id": in.SKUID, "qty": in.Qty, "price": in.Price, "payment": in.Payment}
+	args := map[string]any{"conversation_id": id, "sku_id": in.SKUID, "package": in.Package, "qty": in.Qty, "price": in.Price, "payment": in.Payment}
 	return h.Act(r, "owner", "deal_closed", args, func(ctx context.Context) (any, error) {
 		if in.Qty > 1_000 || in.Price > maxPrice {
 			return nil, fmt.Errorf("%w: periksa jumlah dan harga", domain.ErrInvalidInput)
@@ -164,7 +165,17 @@ func (h HTTP) closeDeal(r *http.Request) (any, error) {
 		if d.SKUID == 0 {
 			return nil, fmt.Errorf("%w: pilih produknya dulu", domain.ErrInvalidInput)
 		}
-		costs, err := h.Rates.Quote(ctx, d.Channel, in.Payment, d.SKUID, in.Price)
+		if in.Package {
+			now, err := h.Ledger.ChatDemand(ctx, id, d.SKUID)
+			if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return nil, err
+			}
+			if len(now.Items) == 0 || in.Qty != 1 {
+				return nil, fmt.Errorf("%w: chat ini tidak sedang membahas paket", domain.ErrInvalidState)
+			}
+			d.SKUID, d.Items = now.SKUID, now.Items
+		}
+		costs, err := h.Rates.QuoteDemand(ctx, d, in.Payment, in.Price)
 		if err != nil {
 			return nil, err
 		}

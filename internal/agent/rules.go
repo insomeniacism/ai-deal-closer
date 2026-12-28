@@ -90,6 +90,11 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		if text := afterDeal(d.dealView, in); text != "" {
 			return say(text), nil
 		}
+		if in.From == "buyer" {
+			if m, ok := orderSeveral(r.System, in.Text); ok {
+				return m, nil
+			}
+		}
 		if in.From != "sistem" && (d.ProductID == 0 || d.OtherProducts > 0 && switchRe.MatchString(in.Text)) {
 			return use("search_products", map[string]any{"query": in.Text}), nil
 		}
@@ -109,8 +114,10 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 			return describe(d.dealView, in.Text), nil // baru memilih produk, belum memesan
 		}
 		return decide(d.dealView, in), nil
-	case "submit_offer":
+	case "submit_offer", "submit_package":
 		switch {
+		case d.Ask != nil && len(d.Ask.Items) > 0:
+			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, total %s, pembayaran %s. Sudah benar?", contents(d.Ask.Items), d.Ask.Price, d.Ask.Payment)), nil
 		case d.Ask != nil:
 			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %d × %s, pembayaran %s. Sudah benar?", d.Ask.Qty, askedPrice(*d.Ask), d.Ask.Payment)), nil
 		case d.NextTool == "accept_offer":
@@ -346,6 +353,13 @@ func decide(v dealView, in inbound) llm.Message {
 		pay, changed = domain.PaymentTransfer, true
 	}
 	agrees := acceptRe.MatchString(in.Text) && !refuseRe.MatchString(in.Text) && !askRe.MatchString(in.Text) && !strings.Contains(in.Text, "?")
+	if v.Deal != nil && len(v.Deal.Items) > 0 && undecided(v.Deal.Status) && changed {
+		var items []packItem
+		for _, l := range v.Deal.Items {
+			items = append(items, packItem{l.ProductID, l.Qty})
+		}
+		return use("submit_package", map[string]any{"items": items, "total_price": price, "payment": pay})
+	}
 	switch {
 	case changed:
 		return use("submit_offer", map[string]any{"qty": qty, "price": price, "payment": pay})
@@ -361,9 +375,35 @@ func decide(v dealView, in inbound) llm.Message {
 	return describe(v, in.Text)
 }
 
+var shelfRe = regexp.MustCompile(`(?m)^- product_id (\d+): (.+), Rp`)
+
+// orderSeveral mencatat pesan yang menyebut beberapa produk sekaligus. Daftar
+// produknya dibaca dari petunjuk sistem, sama seperti yang dibaca LLM.
+func orderSeveral(system, text string) (m llm.Message, ok bool) {
+	var shelf []catalog.SKU
+	for _, l := range shelfRe.FindAllStringSubmatch(system, -1) {
+		id, _ := strconv.ParseInt(l[1], 10, 64) // hanya digit
+		shelf = append(shelf, catalog.SKU{ID: id, Name: l[2]})
+	}
+	items, counted := wantedItems(shelf, text)
+	amounts := domain.ParseAmounts(text)
+	if len(items) < 2 || !counted && len(amounts) == 0 && !wantRe.MatchString(text) || refuseRe.MatchString(text) {
+		return m, false
+	}
+	pay := domain.PaymentTransfer
+	if codRe.MatchString(text) {
+		pay = domain.PaymentCOD
+	}
+	args := map[string]any{"items": items, "payment": pay}
+	if len(amounts) == 1 {
+		args["total_price"] = amounts[0]
+	}
+	return use("submit_package", args), true
+}
+
 func lastInbound(ms []llm.Message) (in inbound) {
 	for i := len(ms) - 1; i >= 0; i-- {
-		if ms[i].Role == llm.User && json.Unmarshal([]byte(ms[i].Text), &in) == nil && in.From != "pemeriksa" {
+		if ms[i].Role == llm.User && json.Unmarshal([]byte(ms[i].Text), &in) == nil && in.From != "pemeriksa" && in.From != "owner" {
 			return in
 		}
 	}

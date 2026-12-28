@@ -59,6 +59,7 @@ func New(cfg Config, chs ...channels.Adapter) *Engine {
 	e.tools = map[string]tool{
 		"evaluate_demand":                   typed(e.evaluateDemand),
 		"allocate_stock":                    typed(e.allocateStock),
+		"allocate_package":                  typed(e.allocatePackage),
 		"counteroffer":                      typed(e.counteroffer),
 		"reserve_stock":                     typed(e.reserveStock),
 		"expire_reservation":                typed(e.expireReservation),
@@ -172,7 +173,7 @@ func (e *Engine) run(ctx context.Context) error {
 		if _, err := call[domain.Evaluation](ctx, e, "evaluate_demand", demandArg{d.ID}); err != nil {
 			return err
 		}
-		if !slices.Contains(skus, d.SKUID) {
+		if len(d.Items) == 0 && !slices.Contains(skus, d.SKUID) { // paket hanya datang dari chat, agennya yang meneruskan
 			skus = append(skus, d.SKUID)
 		}
 	}

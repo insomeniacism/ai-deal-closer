@@ -32,10 +32,10 @@ func (l *Ledger) PendingApprovals(ctx context.Context) ([]int64, error) {
 	return database.List(ctx, l.db, database.Scalar[int64], `SELECT id FROM approvals WHERE store_id = ? AND status = 'pending' ORDER BY id`, l.store)
 }
 
-// ChatDemand adalah permintaan terbaru satu percakapan untuk satu produk, atau
-// domain.ErrNotFound.
+// ChatDemand adalah permintaan terbaru satu percakapan yang memuat satu produk,
+// sendiri maupun di dalam paket, atau domain.ErrNotFound.
 func (l *Ledger) ChatDemand(ctx context.Context, convID, skuID int64) (domain.Demand, error) {
-	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? AND d.sku_id = ? ORDER BY d.id DESC LIMIT 1`, convID, skuID)
+	ds, err := loadDemands(ctx, l.db, l.store, `d.conversation_id = ? AND `+containing+` ORDER BY d.id DESC LIMIT 1`, convID, skuID, skuID)
 	if err != nil {
 		return domain.Demand{}, err
 	}
@@ -99,7 +99,7 @@ func (l *Ledger) Position(ctx context.Context, skuID int64) (p Position, err err
 			return err
 		}
 		p.Available = p.SKU.Free(p.Held)
-		p.Open, err = loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, skuID)
+		p.Open, err = loadDemands(ctx, tx, l.store, `d.sku_id = ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`+notPackage, skuID)
 		return err
 	})
 	return p, err
@@ -113,22 +113,41 @@ type Restock struct {
 }
 
 func (l *Ledger) Restock(ctx context.Context, skuID int64) (Restock, error) {
-	return restock(ctx, l.db, l.store, `d.sku_id = ? AND d.status = 'waitlisted'`, skuID)
+	return restock(ctx, l.db, l.store, skuID, containing+` AND d.status = 'waitlisted'`, skuID, skuID)
 }
 
 // RestockAll menjumlahkan usulan semua produk toko.
 func RestockAll(ctx context.Context, q database.Querier, store domain.StoreID) (Restock, error) {
-	return restock(ctx, q, store, `d.status = 'waitlisted'`)
+	return restock(ctx, q, store, 0, `d.status = 'waitlisted'`)
 }
 
-func restock(ctx context.Context, q database.Querier, store domain.StoreID, where string, args ...any) (r Restock, err error) {
+// restock menghitung unit satu produk, atau semua produk bila only 0. Dari paket
+// yang menunggu, hanya isi yang stoknya kurang yang dihitung.
+func restock(ctx context.Context, q database.Querier, store domain.StoreID, only int64, where string, args ...any) (r Restock, err error) {
 	ds, err := loadDemands(ctx, q, store, where, args...)
 	for _, d := range ds {
-		s, err := catalog.Load(ctx, q, store, d.SKUID)
+		s, err := product(ctx, q, store, d)
 		if err != nil {
 			return r, err
 		}
-		r.Qty += d.Qty
+		short := 0
+		for _, it := range d.Lines() {
+			if only != 0 && it.SKUID != only {
+				continue
+			}
+			if len(d.Items) > 0 {
+				if free, err := AvailableIn(ctx, q, store, it.SKUID); err != nil {
+					return r, err
+				} else if it.Qty <= free {
+					continue
+				}
+			}
+			short += it.Qty
+		}
+		if short == 0 {
+			continue
+		}
+		r.Qty += short
 		r.Buyers++
 		r.Contribution += domain.Contribution(d.Price, s.COGS, d.Costs) * domain.Rupiah(d.Qty)
 	}
@@ -156,7 +175,7 @@ func StoresWithPendingApproval(ctx context.Context, q database.Querier) ([]domai
 
 // Clear mengosongkan data satu toko.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
-	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demands", "channel_costs")
+	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demand_items", "demands", "channel_costs")
 }
 
 // ChatOrder adalah satu pesanan dari sebuah chat, untuk ingatan agen.
@@ -167,22 +186,32 @@ type ChatOrder struct {
 	Amount, Total domain.Rupiah
 	Payment       domain.PaymentMethod
 	State         string // seperti Invoice.State
+	Items         []domain.Item
 }
 
 // ChatOrders mengembalikan pesanan terbaru sebuah chat, yang terlama lebih dulu.
 func (l *Ledger) ChatOrders(ctx context.Context, convID int64, limit int) ([]ChatOrder, error) {
 	type row struct {
 		ChatOrder
-		hold string
+		hold   string
+		demand int64
 	}
 	rows, err := database.List(ctx, l.db, func(r *row) []any {
-		return []any{&r.SKUID, &r.Qty, &r.Price, &r.Amount, &r.Total, &r.Payment, &r.State, &r.hold}
-	}, `SELECT p.sku_id, p.qty, p.price, o.amount, o.total, p.payment, o.status, p.status
+		return []any{&r.SKUID, &r.Qty, &r.Price, &r.Amount, &r.Total, &r.Payment, &r.State, &r.hold, &r.demand}
+	}, `SELECT p.sku_id, p.qty, p.price, o.amount, o.total, p.payment, o.status, p.status, p.demand_id
 		FROM orders o JOIN promises p ON p.id = o.promise_id JOIN demands d ON d.id = p.demand_id
 		WHERE d.conversation_id = ? AND o.store_id = ? ORDER BY o.id DESC LIMIT ?`, convID, l.store, limit)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, r := range rows {
+		ids = append(ids, r.demand)
+	}
+	items, err := itemsOf(ctx, l.db, l.store, ids)
 	var out []ChatOrder
 	for _, r := range slices.Backward(rows) {
-		r.State = invoiceState(r.State, r.hold)
+		r.State, r.Items = invoiceState(r.State, r.hold), items[r.demand]
 		out = append(out, r.ChatOrder)
 	}
 	return out, err

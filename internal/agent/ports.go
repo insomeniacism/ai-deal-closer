@@ -41,6 +41,7 @@ type Deals interface {
 	Position(ctx context.Context, skuID int64) (deals.Position, error)
 	Restock(ctx context.Context, skuID int64) (deals.Restock, error)
 	Allocate(ctx context.Context, skuID int64) ([]deals.Decision, error)
+	AllocatePackage(ctx context.Context, demandID int64) (deals.Decision, error)
 	Reserve(ctx context.Context, demandID int64) (deals.Promise, error)
 	HasDue(context.Context) (bool, error)
 	ExpireDue(context.Context) ([]deals.Promise, error)
@@ -60,6 +61,7 @@ type Deals interface {
 // Rates adalah biaya dan cara bayar yang diatur owner.
 type Rates interface {
 	Quote(ctx context.Context, channel string, pay domain.PaymentMethod, skuID int64, price domain.Rupiah) (domain.Costs, error)
+	QuoteDemand(ctx context.Context, d domain.Demand, pay domain.PaymentMethod, price domain.Rupiah) (domain.Costs, error)
 	Payments(ctx context.Context, channel string, k catalog.Kind) ([]domain.PaymentMethod, error)
 	TransferFee(ctx context.Context, channel string) (domain.Rupiah, error)
 }
@@ -79,6 +81,7 @@ type Chats interface {
 	SetProduct(ctx context.Context, convID, skuID int64) error
 	Said(ctx context.Context, convID int64, sender string) ([]string, error)
 	LastSaid(ctx context.Context, convID int64, sender string) (string, error)
+	LastFromStore(ctx context.Context, convID int64) (string, error)
 	SendLink(ctx context.Context, convID, orderID int64, text string) error
 	LinkSent(ctx context.Context, orderIDs []int64) (bool, error)
 	Plan(ctx context.Context, convID int64) (string, error)

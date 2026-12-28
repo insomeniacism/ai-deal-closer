@@ -22,7 +22,8 @@ type DemandView struct {
 	CreatedAt       int64                `json:"created_at"`
 	domain.Costs
 	COGS         domain.Rupiah `json:"cogs"`
-	Contribution domain.Rupiah `json:"contribution"` // per unit
+	Contribution domain.Rupiah `json:"contribution"` // per unit, atau per paket
+	Items        []domain.Item `json:"items"`        // isi paket; kosong untuk satu produk
 }
 
 type PromiseView struct {
@@ -92,17 +93,34 @@ func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v
 		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE d.store_id = ? ORDER BY d.id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
+	var ids []int64
+	for _, d := range v.Demands {
+		ids = append(ids, d.ID)
+	}
+	items, err := itemsOf(ctx, q, store, ids)
+	if err != nil {
+		return v, err
+	}
 	cogs := map[int64]domain.Rupiah{}
 	for i := range v.Demands {
 		d := &v.Demands[i]
-		if _, ok := cogs[d.SKUID]; !ok {
-			s, err := catalog.Load(ctx, q, store, d.SKUID)
-			if err != nil {
-				return v, err
-			}
-			cogs[d.SKUID] = s.COGS
+		if d.Items = items[d.ID]; d.Items == nil {
+			d.Items = []domain.Item{}
 		}
-		d.COGS = cogs[d.SKUID]
+		units := d.Items
+		if len(units) == 0 {
+			units = []domain.Item{{SKUID: d.SKUID, Qty: 1}}
+		}
+		for _, it := range units {
+			if _, ok := cogs[it.SKUID]; !ok {
+				s, err := catalog.Load(ctx, q, store, it.SKUID)
+				if err != nil {
+					return v, err
+				}
+				cogs[it.SKUID] = s.COGS
+			}
+			d.COGS += cogs[it.SKUID] * domain.Rupiah(it.Qty)
+		}
 		d.Contribution = domain.Contribution(d.Price, d.COGS, d.Costs)
 	}
 	if v.Promises, err = database.List(ctx, q, func(p *PromiseView) []any {

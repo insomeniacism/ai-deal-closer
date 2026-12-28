@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"ai-deal-closer/internal/domain"
-	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -34,7 +34,7 @@ func (l *Ledger) CounterApproval(ctx context.Context, approvalID int64, price do
 		if pay == d.Payment && price <= d.Price {
 			return fmt.Errorf("%w: harga pengganti harus di atas permintaan buyer %s", domain.ErrInvalidInput, d.Price)
 		}
-		s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
+		s, err := product(ctx, tx, l.store, d)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 		return p, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
-		last, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND d.sku_id = ? ORDER BY d.id DESC LIMIT 1`, d.ConversationID, d.SKUID)
+		last, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND `+containing+` ORDER BY d.id DESC LIMIT 1`, d.ConversationID, d.SKUID, d.SKUID)
 		if err != nil {
 			return err
 		}
@@ -108,6 +108,13 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 		case len(last) > 0 && last[0].Status == "reserved":
 			return fmt.Errorf("%w: deal produk ini masih menunggu pembayaran", domain.ErrInvalidState)
 		case len(last) > 0 && (last[0].Status == "new" || last[0].Status == "waitlisted" || last[0].Status == "needs_approval"):
+			if !slices.Equal(d.Items, last[0].Items) { // owner mengunci isi yang berbeda dari yang dibahas agen
+				if err := l.leave(ctx, tx, last[0].ID); err != nil {
+					return err
+				}
+				d.ID, err = l.addDemand(ctx, tx, d)
+				break
+			}
 			d.ID = last[0].ID
 			err = l.changeTerms(ctx, tx, d.ID, d.Qty, d.Price, d.Payment, d.Costs)
 		default:
@@ -116,7 +123,7 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 		if err != nil {
 			return err
 		}
-		s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
+		s, err := product(ctx, tx, l.store, d)
 		if err != nil {
 			return err
 		}

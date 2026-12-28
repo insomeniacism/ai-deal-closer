@@ -26,6 +26,12 @@ const formOf = (s: Sku): Form => ({
 const bounds = ({ min_contribution, hold_minutes, cod_needs_approval }: State["defaults"]) => ({ min_contribution, hold_minutes, cod_needs_approval });
 
 /** Satu produk: tambah, ubah, atau salin dari `from`. */
+/** Unit yang ditahan untuk buyer, termasuk yang menjadi bagian pesanan beberapa produk. */
+const heldOf = (state: State, id: number) => state.promises.filter((p) => p.status === "active").reduce((n, p) => {
+  const items = state.demands.find((d) => d.id === p.demand_id)?.items ?? [];
+  return n + (items.length ? (items.find((i) => i.sku_id === id)?.qty ?? 0) : p.sku_id === id ? p.qty : 0);
+}, 0);
+
 export function Product({ state, sku, from, act }: { state: State; sku?: Sku; from?: Sku; act: Act }) {
   const saved: Form = sku ? formOf(sku) : from ? { ...formOf(from), code: "", physical_stock: from.kind === "single" ? 1 : 0 } : { ...blank, ...bounds(state.defaults) };
   const [draft, setDraft] = useState<Partial<Form>>({});
@@ -36,7 +42,7 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
   if (!sku && !from && draft.min_price === undefined) f.min_price = Math.min(f.list_price, Math.ceil((f.list_price * (100 - state.defaults.max_discount)) / 100_000) * 1000);
   const set = (patch: Partial<Form>) => setDraft((d) => ({ ...d, ...patch }));
   const dirty = photo !== undefined || Object.entries(draft).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof Form]));
-  const held = sku ? state.promises.filter((p) => p.status === "active" && p.sku_id === sku.id).reduce((n, p) => n + p.qty, 0) : 0;
+  const held = sku ? heldOf(state, sku.id) : 0;
   const categories = [...new Set(state.skus.map((s) => s.category).filter(Boolean))];
 
   async function save(e: FormEvent) {

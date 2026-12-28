@@ -24,6 +24,7 @@ type Invoice struct {
 	ExpiresAt   time.Time
 	PaidAt      *int64
 	CheckoutURL string
+	Items       []domain.Item // isi paket; kosong untuk satu produk
 }
 
 // State menggabungkan status order dan janji stoknya.
@@ -43,14 +44,19 @@ func invoiceState(order, hold string) string {
 
 // Invoice memuat invoice dari tokennya.
 func (l *Ledger) Invoice(ctx context.Context, token string) (v Invoice, err error) {
-	var created, expires int64
+	var created, expires, demand int64
 	err = database.One(ctx, l.db, []any{&v.ID, &v.PromiseID, &v.Number, &v.Amount, &v.Total, &v.Token, &v.Status, &v.SKUID, &v.Buyer, &v.Qty,
-		&v.Price, &v.Payment, &v.Hold, &created, &expires, &v.PaidAt, &v.CheckoutURL},
+		&v.Price, &v.Payment, &v.Hold, &created, &expires, &v.PaidAt, &v.CheckoutURL, &demand},
 		`SELECT o.id, o.promise_id, o.invoice_number, o.amount, o.total, o.payment_token, o.status, p.sku_id, d.buyer, p.qty,
-		p.price, p.payment, p.status, o.created_at, p.expires_at, o.paid_at, o.checkout_url
+		p.price, p.payment, p.status, o.created_at, p.expires_at, o.paid_at, o.checkout_url, p.demand_id
 		FROM orders o JOIN promises p ON p.id = o.promise_id JOIN demands d ON d.id = p.demand_id
 		WHERE o.payment_token = ? AND o.store_id = ?`, token, l.store)
+	if err != nil {
+		return v, err
+	}
 	v.CreatedAt, v.ExpiresAt = time.UnixMilli(created), time.UnixMilli(expires)
+	items, err := itemsOf(ctx, l.db, l.store, []int64{demand})
+	v.Items = items[demand]
 	return v, err
 }
 

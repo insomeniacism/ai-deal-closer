@@ -15,6 +15,8 @@ import (
 
 const maxChatOrders = 5
 
+const factsTitle = "\n\nCatatan chat ini (resmi dari server, tetap berlaku walau pesannya sudah lama):"
+
 var orderStates = map[string]string{
 	"pending":    "menunggu pembayaran, tautan bayarnya sudah terkirim",
 	"paid":       "sudah dibayar",
@@ -40,19 +42,39 @@ func (e *Engine) chatFacts(ctx context.Context, c conversation) (text string, or
 		if err != nil {
 			return "", nil, err
 		}
-		fmt.Fprintf(&b, "\n- Pesanan %d x %s, total %s, %s: %s.", o.Qty, s.Name, o.Total, o.Payment, state)
+		what := fmt.Sprintf("%d x %s", o.Qty, s.Name)
+		if len(o.Items) > 0 {
+			ls, err := e.lineViews(ctx, o.Items)
+			if err != nil {
+				return "", nil, err
+			}
+			what = contents(ls)
+		}
+		fmt.Fprintf(&b, "\n- Pesanan %s, total %s, %s: %s.", what, o.Total, o.Payment, state)
 	}
 	if c.SKUID != 0 {
 		s, err := e.cfg.Catalog.Load(ctx, c.SKUID)
 		if err != nil {
 			return "", nil, err
 		}
-		fmt.Fprintf(&b, "\n- Produk yang sedang dicatat: product_id %d, %s. Bila pembeli membahas produk lain, panggil choose_product dulu.", s.ID, s.Name)
+		d, err := e.currentDemand(ctx, c)
+		if err != nil {
+			return "", nil, err
+		}
+		if d != nil && len(d.Items) > 0 && undecided(d.Status) {
+			ls, err := e.lineViews(ctx, d.Items)
+			if err != nil {
+				return "", nil, err
+			}
+			fmt.Fprintf(&b, "\n- Pesanan yang sedang dibahas berisi %s, diminta %s untuk semuanya. Bila isi atau harganya berubah, panggil submit_package.", contents(ls), d.Price)
+			return factsTitle + b.String(), orders, nil
+		}
+		fmt.Fprintf(&b, "\n- Produk yang sedang dicatat: product_id %d, %s. Bila pembeli membahas produk lain, panggil choose_product dulu. Bila ia mau beberapa sekaligus, panggil submit_package.", s.ID, s.Name)
 	}
 	if b.Len() == 0 {
 		return "", orders, nil
 	}
-	return "\n\nCatatan chat ini (resmi dari server, tetap berlaku walau pesannya sudah lama):" + b.String(), orders, nil
+	return factsTitle + b.String(), orders, nil
 }
 
 // finished: pesanan yang sudah dibayar atau hangus tidak boleh menutupi pesanan
@@ -100,7 +122,7 @@ func (e *Engine) ownerSummary(ctx context.Context, c conversation, d *domain.Dem
 	}
 	var asked []domain.Rupiah
 	for _, text := range slices.Backward(texts) { // Said mengurutkan dari yang terbaru
-		for _, p := range askedPrices(text, m.ListPrice) {
+		for _, p := range asks(text, d, m.ListPrice) {
 			if len(asked) == 0 || asked[len(asked)-1] != p {
 				asked = append(asked, p)
 			}
@@ -146,9 +168,10 @@ var (
 	doneRe       = regexp.MustCompile(`(?i)\b(sudah|barusan|tadi|boleh)\b`)
 	// Toko tidak mencatat jadwal barang datang, dan agen tidak bisa mengabari belakangan.
 	restockRe   = regexp.MustCompile(`(?i)\bre-?stoc?k\w*|\bjadwal (stok|barang)\b|\b(stok|barang)( \w+)? (datang|masuk)( lagi)?\b|\bkabar(i|in)( \w+)? (kalau|kalo|bila|jika|begitu|saat|setelah)( \w+){0,3} (ada|tersedia|ready)\b`)
-	stockWordRe = regexp.MustCompile(`(?i)\b(stok\w*|sisa\w*|tersisa|tinggal)\b`)
+	stockWordRe = regexp.MustCompile(`(?i)\b(stok\w*|sisa\w*|tersisa|tinggal|tersedia|ready)\b`)
 	notStockRe  = regexp.MustCompile(`(?i)\b(rp ?[\d.,]+|(ukuran|size|nomor|no|tipe) ?\d+|\d+([.,]\d+)* ?((rb|ribu|k|jt|juta|menit|jam|hari|persen)\b|%))`)
-	stockNumRe  = regexp.MustCompile(`(?i)\b(?:hanya|cuma|tinggal|sisa\w*|tersisa|stok\w*|ada)((?: \w+){0,4}?) (\d[\d.]*|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\b`)
+	stockNumRe  = regexp.MustCompile(`(?i)\b(?:hanya|cuma|tinggal|sisa\w*|tersisa|tersedia|ready|stok\w*|ada)((?: \w+){0,4}?) (\d[\d.]*|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\b(?: (\w+))?`)
+	choiceRe    = regexp.MustCompile(`^(pilihan|ukuran|warna|jenis|macam|varian|model|produk)$`)
 	// "stok cukup untuk 3" menyebut permintaan buyer, bukan jumlah stok.
 	orderedRe = regexp.MustCompile(`\b(untuk|buat|beli|pesan|ambil|mau|cukup|kurang|lebih|dari|minimal|maksimal|x)\b`)
 )
@@ -192,7 +215,7 @@ func wrongStock(selling []catalog.SKU, free map[int64]int, talked int64, reply s
 			continue
 		}
 		for _, m := range stockNumRe.FindAllStringSubmatch(s, -1) {
-			if orderedRe.MatchString(m[1]) {
+			if orderedRe.MatchString(m[1]) || choiceRe.MatchString(m[3]) {
 				continue
 			}
 			n, err := strconv.Atoi(strings.ReplaceAll(strings.Trim(m[2], "."), ".", ""))

@@ -45,6 +45,7 @@ export function InvoicePage({ token }: { token: string }) {
 
   const booking = v.amount < v.total;
   const cod = v.payment === "cod";
+  const normal = v.items.reduce((n, i) => n + i.price * i.qty, 0); // 0 untuk satu produk
   return (
     <main className="ui invoice">
       <article>
@@ -77,8 +78,11 @@ export function InvoicePage({ token }: { token: string }) {
 
         <dl>
           <div><dt>Untuk</dt><dd>{v.buyer}</dd></div>
-          <div><dt>{v.product}</dt><dd>{v.qty > 1 ? `${v.qty} × ${rupiah(v.price)}` : rupiah(v.price)}</dd></div>
-          {v.qty > 1 && <div><dt>Total</dt><dd>{rupiah(v.total)}</dd></div>}
+          {v.items.length > 0
+            ? v.items.map((i) => <div key={i.name}><dt>{i.name}</dt><dd>{i.qty > 1 ? `${i.qty} × ${rupiah(i.price)}` : rupiah(i.price)}</dd></div>)
+            : <div><dt>{v.product}</dt><dd>{v.qty > 1 ? `${v.qty} × ${rupiah(v.price)}` : rupiah(v.price)}</dd></div>}
+          {normal > v.total && <div><dt>Potongan harga</dt><dd>-{rupiah(normal - v.total)}</dd></div>}
+          {(v.qty > 1 || v.items.length > 0) && <div><dt>Total</dt><dd>{rupiah(v.total)}</dd></div>}
           {booking && <div><dt>Sisa, dibayar sesuai kesepakatan dengan toko</dt><dd>{rupiah(v.total - v.amount)}</dd></div>}
           <div><dt>Nomor invoice</dt><dd>{v.invoice_number}</dd></div>
           <div><dt>Dibuat</dt><dd>{date.format(v.created_at)}</dd></div>

@@ -836,6 +836,14 @@ export interface components {
             expected_loss: components["schemas"]["Rupiah"];
             cogs: components["schemas"]["Rupiah"];
             contribution: components["schemas"]["Rupiah"];
+            /** @description Isi pesanan beberapa produk; price, biaya, dan contribution berlaku untuk semuanya. Kosong untuk satu produk */
+            items: components["schemas"]["PackageItem"][];
+        };
+        PackageItem: {
+            /** Format: int64 */
+            sku_id: number;
+            qty: number;
+            list_price: components["schemas"]["Rupiah"];
         };
         PromiseItem: {
             /** Format: int64 */
@@ -1085,6 +1093,12 @@ export interface components {
             pay_with: "doku" | "simulation" | "";
             /** @description Tidak ada uang sungguhan */
             sandbox: boolean;
+            /** @description Isi pesanan beberapa produk, dengan harga normalnya. Kosong untuk satu produk */
+            items: {
+                name: string;
+                qty: number;
+                price: components["schemas"]["Rupiah"];
+            }[];
         };
         NewDemand: {
             /**
@@ -1174,6 +1188,8 @@ export interface components {
             text: string;
         };
         OwnerDeal: {
+            /** @description Kunci pesanan beberapa produk yang sedang dibahas; price adalah harga semuanya dan qty 1 */
+            package?: boolean;
             /**
              * Format: int64
              * @description Wajib bila produk di chat ini belum jelas

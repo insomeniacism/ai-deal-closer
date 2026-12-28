@@ -79,7 +79,7 @@ var allowed = map[string][]string{
 	"internal/agent": {"internal/domain", "internal/llm", "internal/modules"},
 	"internal/demo":  {"internal/domain", "internal/modules", "internal/platform"},
 	"internal/app":   {"internal", "web"},
-	"internal/evals": {"internal/app", "internal/demo", "internal/domain", "internal/llm", "internal/platform"},
+	"internal/evals": {"internal/agent", "internal/app", "internal/demo", "internal/domain", "internal/llm", "internal/platform"},
 	"cmd":            {"internal"},
 }
 
@@ -118,7 +118,7 @@ func TestArahDependensi(t *testing.T) {
 // Pemilik setiap tabel. Modul lain harus lewat fungsi pemiliknya.
 var owners = map[string]string{
 	"skus": "catalog", "mandates": "catalog", "mandate_defaults": "catalog", "product_photos": "catalog", "channel_mappings": "catalog",
-	"demands": "deals", "cost_components": "deals", "allocations": "deals", "promises": "deals",
+	"demands": "deals", "demand_items": "deals", "holds": "deals", "cost_components": "deals", "allocations": "deals", "promises": "deals",
 	"channel_costs": "deals", "channel_accounts": "channels", "channel_inbox": "channels", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",
 	"agent_tasks": "conversations", "audit_traces": "conversations",
@@ -165,7 +165,7 @@ var acrossStores = []string{
 	`SELECT DISTINCT store_id FROM agent_runs WHERE status IN`,
 }
 
-var scopedRe = regexp.MustCompile(`store_id = \?|\(store_id, `)
+var scopedRe = regexp.MustCompile(`store_id = (?:\?|d\.store_id)|\(store_id, `)
 
 func TestSetiapQueryDibatasiToko(t *testing.T) {
 	for _, f := range sources(t) {

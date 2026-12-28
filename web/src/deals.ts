@@ -11,6 +11,7 @@ export const stageName: Record<Stage, string> = {
 export const stages: Stage[] = ["nego", "owner", "pay", "paid"];
 
 export type Terms = { confirm?: boolean; price: number; payment: Payment; contribution: number };
+export type Line = { sku: Sku; qty: number; list: number };
 export type Deal = {
   key: string; href: string;
   /** Kosong selama buyer belum jelas ingin produk yang mana. */
@@ -21,29 +22,63 @@ export type Deal = {
   problem: boolean;
   /** Pertanyaan buyer yang oleh agen dijanjikan jawabannya dari Anda. */
   question?: string;
+  /** Isi pesanan beberapa produk; sku-nya gabungan dari semuanya. */
+  items?: Line[];
   demand?: Demand; chat?: Conversation; approval?: Approval; order?: Order; offer?: Terms;
   messages: Message[]; run?: Run;
 };
 
 export const termsOf = (json: string | null | undefined) => (json ? parse<Terms | null>(json, null) : null);
 
+/** Gabungan beberapa produk, supaya batas dan hitungannya dibaca seperti satu produk. */
+function together(items: Line[]): Sku {
+  const sum = (f: (s: Sku) => number) => items.reduce((n, i) => n + f(i.sku) * i.qty, 0);
+  return {
+    ...items[0].sku, kind: "goods", booking_fee: 0,
+    name: items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.sku.name}` : i.sku.name)).join(" + "),
+    cogs: sum((s) => s.cogs), list_price: sum((s) => s.list_price), min_price: sum((s) => s.min_price), min_contribution: sum((s) => s.min_contribution),
+    cod_needs_approval: items.some((i) => i.sku.cod_needs_approval),
+    available: Math.min(...items.map((i) => (i.sku.kind === "service" ? Infinity : Math.floor(i.sku.available / i.qty)))),
+  };
+}
+
+const over = ["fulfilled", "expired", "released", "rejected", "conflict", "reserved"];
+
+/** Agen gagal menjawab, dan owner belum membalas sesudahnya. */
+const isStuck = (run: Run | undefined, messages: Message[]) =>
+  run?.status === "failed" && !messages.some((m) => m.sender === "owner" && m.created_at >= run.updated_at);
+
+/** Chat yang menunggu owner, lepas dari pesanan yang pernah dibuat di sana. */
+function calls(state: State, c: Conversation) {
+  const messages = state.messages.filter((m) => m.conversation_id === c.id); // terbaru lebih dulu
+  return !!c.question || (c.owner_handles ? messages[0]?.sender === "buyer" : isStuck(state.runs.find((r) => r.conversation_id === c.id), messages));
+}
+
 /** Satu permintaan adalah satu deal. Chat yang belum menyebut harga juga dihitung. */
 export function dealsOf(state: State): Deal[] {
   const skus = new Map(state.skus.map((s) => [s.id, s]));
-  const seen = new Set<number>();
+  const seen = new Set<number>(), asking = new Set<number>();
   const now = new Map(state.conversations.map((c) => [c.id, c.sku_id]));
   const deals: Deal[] = [];
   for (const d of state.demands) { // terbaru lebih dulu
     // Buyer yang pindah produk memulai deal baru; permintaan lamanya bukan yang sedang dibahas.
-    const latest = d.conversation_id !== null && !seen.has(d.conversation_id) && now.get(d.conversation_id) === d.sku_id;
-    if (latest) seen.add(d.conversation_id!);
-    deals.push(build(state, skus.get(d.sku_id)!, d, state.conversations.find((c) => c.id === d.conversation_id), latest));
+    const latest = d.conversation_id !== null && !seen.has(d.conversation_id) && !asking.has(d.conversation_id) && holds(d, now.get(d.conversation_id));
+    const chat = state.conversations.find((c) => c.id === d.conversation_id);
+    // Pesanan yang sudah terkunci atau selesai tidak menutupi permintaan bantuan yang
+    // baru: chatnya mendapat kartu sendiri di Menunggu Anda.
+    const apart = latest && over.includes(d.status) && calls(state, chat!);
+    if (latest && !apart) seen.add(d.conversation_id!);
+    if (apart) asking.add(d.conversation_id!);
+    const items = d.items.map((i) => ({ sku: skus.get(i.sku_id)!, qty: i.qty, list: i.list_price }));
+    deals.push(build(state, items.length ? together(items) : skus.get(d.sku_id)!, d, chat, latest && !apart, items));
   }
   for (const c of state.conversations) if (!seen.has(c.id)) deals.push(build(state, skus.get(c.sku_id ?? 0), undefined, c, true));
   return deals.sort((a, b) => b.at - a.at);
 }
 
-function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: Conversation | undefined, latest: boolean): Deal {
+const holds = (d: Demand, skuId: number | null | undefined) => d.sku_id === skuId || d.items.some((i) => i.sku_id === skuId);
+
+function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: Conversation | undefined, latest: boolean, items: Line[] = []): Deal {
   const messages = chat ? state.messages.filter((m) => m.conversation_id === chat.id).reverse() : [];
   const run = chat && latest ? state.runs.find((r) => r.conversation_id === chat.id) : undefined;
   const approval = d && state.approvals.find((a) => a.demand_id === d.id && a.status === "pending");
@@ -54,8 +89,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
   const last = messages.at(-1);
   const mine = latest && !!chat?.owner_handles;
   const question = (latest && chat?.question) || undefined;
-  // Agen gagal menjawab, dan owner belum membalas sesudahnya.
-  const stuck = run?.status === "failed" && !messages.some((m) => m.sender === "owner" && m.created_at >= run.updated_at);
+  const stuck = isStuck(run, messages);
   const ended = (order?.paid_at ?? 0) || (latest ? last?.created_at : 0) || d?.created_at || chat?.created_at || 0;
 
   const [stage, now, problem = false] = ((): [Stage, string, boolean?] => {
@@ -86,7 +120,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
   const href = d ? `#/deal/${d.id}` : `#/deal/c${chat!.id}`; // chat tanpa tawaran belum punya nomor deal
   return {
     key: href, href, sku, stage, now, problem, question, at: ended, buyer: d?.buyer ?? chat!.buyer, channel: d?.channel ?? chat!.channel,
-    demand: d, chat, approval, order, offer, messages, run,
+    demand: d, chat, approval, order, offer, messages, run, items: items.length ? items : undefined,
   };
 }
 
@@ -125,6 +159,10 @@ export type Rate = State["costs"][number];
 /** Biaya per unit. Hanya barang yang kena ongkir, kemasan, dan risiko COD. */
 export const totalCost = (c: Rate, kind: Kind, price: number) =>
   Math.floor((price * c.channel_fee_bps) / 10_000) + c.payment_fee + c.promo + (kind === "goods" ? c.shipping_subsidy + c.packing + c.expected_loss : 0);
+
+/** Biaya satu penjualan. Untuk beberapa produk, dijumlahkan dari semua isinya. */
+export const saleCost = (c: Rate, sku: Sku, items?: Line[]) =>
+  items ? items.reduce((n, i) => n + totalCost(c, i.sku.kind, i.sku.list_price) * i.qty, 0) : totalCost(c, sku.kind, sku.list_price);
 
 /** Cara jual yang berlaku untuk satu jenis produk, sama dengan aturan server. */
 export const ratesFor = (state: State, kind: Kind) => state.costs.filter((c) => c.active &&

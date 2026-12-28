@@ -27,7 +27,7 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 		if len(ds) == 0 {
 			return domain.ErrInvalidState
 		}
-		s, err := catalog.Load(ctx, tx, l.store, ds[0].SKUID)
+		s, err := product(ctx, tx, l.store, ds[0])
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func (l *Ledger) AskConfirm(ctx context.Context, demandID int64) error {
 			return domain.ErrInvalidState
 		}
 		d := ds[0]
-		s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
+		s, err := product(ctx, tx, l.store, d)
 		if err != nil {
 			return err
 		}
@@ -182,25 +182,31 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 
 // LeaveProducts menutup permintaan yang belum sepakat atas produk selain keep,
 // karena buyer di chat ini memilih produk lain. Deal yang stoknya sudah ditahan
-// tetap berjalan sampai dibayar atau lewat waktu.
+// tetap berjalan sampai dibayar atau lewat waktu, dan paket yang memuat keep
+// tetap dibahas. keep 0 menutup semuanya.
 func (l *Ledger) LeaveProducts(ctx context.Context, convID, keep int64) error {
 	return l.tx(ctx, func(tx *sql.Tx) error {
-		ds, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND d.sku_id <> ? AND d.status IN ('new', 'waitlisted', 'needs_approval')`, convID, keep)
+		ds, err := loadDemands(ctx, tx, l.store, `d.conversation_id = ? AND NOT `+containing+` AND d.status IN ('new', 'waitlisted', 'needs_approval')`, convID, keep, keep)
 		if err != nil {
 			return err
 		}
 		for _, d := range ds {
-			if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'superseded', note = 'Buyer memilih produk lain', decided_at = ?
-				WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, l.now().UnixMilli(), d.ID, l.store); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE offers SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'open'`, d.ID, l.store); err != nil {
-				return err
-			}
-			if err := l.setStatus(ctx, tx, d.ID, "released"); err != nil {
+			if err := l.leave(ctx, tx, d.ID); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// leave menutup satu permintaan yang belum sepakat.
+func (l *Ledger) leave(ctx context.Context, tx *sql.Tx, demandID int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'superseded', note = 'Buyer memilih produk lain', decided_at = ?
+		WHERE demand_id = ? AND store_id = ? AND status = 'pending'`, l.now().UnixMilli(), demandID, l.store); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE offers SET status = 'superseded' WHERE demand_id = ? AND store_id = ? AND status = 'open'`, demandID, l.store); err != nil {
+		return err
+	}
+	return l.setStatus(ctx, tx, demandID, "released")
 }

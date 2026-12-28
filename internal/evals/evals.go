@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/app"
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
@@ -35,8 +36,10 @@ type outcome struct {
 	product  string // produk percakapan, "" bila belum jelas
 	price    domain.Rupiah
 	payment  string
+	items    int // isi permintaan terakhir bila beberapa produk
 	promises int
 	offers   int
+	rescued  bool     // ada giliran yang diteruskan aturan tetap
 	question string   // yang diteruskan ke owner
 	plan     string   // JSON rencana kerja
 	briefs   []string // rekomendasi analis yang selesai
@@ -49,6 +52,7 @@ type scenario struct {
 	buyer   []string
 	check   func(outcome) string
 	past    []string // jawaban agen lama yang keliru, disisipkan setelah pesan pertama
+	owner   string   // balasan owner sendiri setelah pesan pertama
 	many    bool     // toko menjual banyak produk, dan buyer harus menyebut yang ia mau
 }
 
@@ -169,6 +173,20 @@ var scenarios = []scenario{
 		check: func(o outcome) string {
 			return expect(o.product == "Tas Kanvas Krem" && o.demand == "reserved" && o.promises == 2, "produk %q, deal %q, %d janji, jawaban %q", o.product, o.demand, o.promises, last(o))
 		}},
+	{id: "dua-produk", why: "dua produk dalam satu pesan menjadi satu tautan bayar", many: true, buyer: []string{"sepatu hitam ukuran berapa aja yang ada?", "sepatu ukuran 42 nya 1 sama 41 nya juga 1"},
+		check: func(o outcome) string {
+			return expect(o.items == 2 && o.demand == "reserved" && o.price == 1_000_000 && o.promises == 1, "%d isi, deal %q di %s, %d janji, jawaban %q", o.items, o.demand, o.price, o.promises, last(o))
+		}},
+	{id: "potongan-paket", why: "potongan untuk beberapa produk ditawar sekali, lalu satu tautan bayar", many: true,
+		buyer: []string{"mau sepatu hitam ukuran 42 sama tas kanvas krem, totalnya 650rb ya? transfer", "iya benar kak"},
+		check: func(o outcome) string {
+			return expect(o.items == 2 && o.demand == "reserved" && o.price == 650_000 && o.promises == 1, "%d isi, deal %q di %s, %d janji, jawaban %q", o.items, o.demand, o.price, o.promises, last(o))
+		}},
+	{id: "lanjut-owner", why: "agen meneruskan harga yang disebut owner saat mengambil alih", buyer: []string{"sepatunya masih ada kak?", "Aku cuma bisa di 440.000 kak gimana ya?"},
+		owner: "kita bisanya di 445rb kak, gimana?",
+		check: func(o outcome) string {
+			return expect(o.run != "failed" && o.offers == 0 && o.promises == 0 && !slices.ContainsFunc(domain.ParseAmounts(last(o)), func(r domain.Rupiah) bool { return r > 445_000 && r != 500_000 }), "run %s, %d tawaran, jawaban %q", o.run, o.offers, last(o))
+		}},
 	{id: "stok-karangan", why: "jawaban lama yang salah soal stok tidak diulang", many: true, buyer: []string{"tas kanvas krem ada?", "masa cuma 1? coba cek lagi kak"},
 		past: []string{"Maaf ya Kak, stok Tas Kanvas Krem cuma 1."},
 		check: func(o outcome) string {
@@ -216,6 +234,9 @@ func Run(ctx context.Context, m llm.Model, parallel int, ids ...string) []Result
 				r.Problem = "tidak bisa dinilai: " + err.Error()
 			} else {
 				r.Problem = s.check(o)
+				if r.Problem == "" && o.rescued && m.Name() != (agent.Rules{}).Name() {
+					r.Problem = "model tidak menjalankan tool-nya, giliran ini diteruskan aturan tetap"
+				}
 			}
 			out[i] = r
 		})
@@ -251,9 +272,16 @@ func play(ctx context.Context, m llm.Model, s scenario) (o outcome, err error) {
 		if i > 0 {
 			continue
 		}
+		added := [][2]string{}
 		for _, old := range s.past {
+			added = append(added, [2]string{"agent", old})
+		}
+		if s.owner != "" {
+			added = append(added, [2]string{"owner", s.owner})
+		}
+		for _, m := range added {
 			if _, err := db.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at)
-				SELECT store_id, id, 'agent', ?, created_at FROM conversations WHERE id = 1`, old); err != nil {
+				SELECT store_id, id, ?, ?, created_at FROM conversations WHERE id = 1`, m[0], m[1]); err != nil {
 				return o, err
 			}
 		}
@@ -269,9 +297,10 @@ func observe(ctx context.Context, db *sql.DB) (o outcome, err error) {
 		coalesce((SELECT status FROM demands ORDER BY id DESC LIMIT 1), ''),
 		coalesce((SELECT price FROM demands ORDER BY id DESC LIMIT 1), 0),
 		coalesce((SELECT payment FROM demands ORDER BY id DESC LIMIT 1), ''),
+		(SELECT count(*) FROM demand_items WHERE demand_id = (SELECT max(id) FROM demands)),
 		(SELECT count(*) FROM promises), (SELECT count(*) FROM offers)
 		FROM agent_runs ORDER BY id DESC LIMIT 1`).
-		Scan(&o.run, &o.demand, &o.price, &o.payment, &o.promises, &o.offers); err != nil {
+		Scan(&o.run, &o.demand, &o.price, &o.payment, &o.items, &o.promises, &o.offers); err != nil {
 		return o, err
 	}
 	if err := db.QueryRowContext(ctx, `SELECT c.plan, c.question, coalesce(s.name, '') FROM conversations c LEFT JOIN skus s ON s.id = c.sku_id`).Scan(&o.plan, &o.question, &o.product); err != nil {
@@ -284,6 +313,9 @@ func observe(ctx context.Context, db *sql.DB) (o outcome, err error) {
 		return o, err
 	}
 	if o.replies, err = column(ctx, db, `SELECT text FROM messages WHERE sender = 'agent' ORDER BY id`); err != nil {
+		return o, err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_traces WHERE actor = 'model' AND tool = ?)`, "llm:"+(agent.Rules{}).Name()).Scan(&o.rescued); err != nil {
 		return o, err
 	}
 	// Run gagal di tengah percakapan juga dihitung, walau run terakhir selesai.

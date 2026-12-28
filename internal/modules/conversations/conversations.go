@@ -225,6 +225,14 @@ func (s *Store) LastSaid(ctx context.Context, convID int64, sender string) (text
 	return text, err
 }
 
+// LastFromStore mengembalikan balasan terbaru toko, dari agen maupun owner, atau
+// domain.ErrNotFound.
+func (s *Store) LastFromStore(ctx context.Context, convID int64) (text string, err error) {
+	err = database.One(ctx, s.db, []any{&text}, `SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender IN ('agent', 'owner')
+		ORDER BY id DESC LIMIT 1`, convID, s.id)
+	return text, err
+}
+
 // SendLink menulis pesan tautan bayar, paling banyak sekali per order.
 func (s *Store) SendLink(ctx context.Context, convID, orderID int64, text string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, order_id, created_at)

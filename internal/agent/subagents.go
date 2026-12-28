@@ -136,13 +136,22 @@ func (e *Engine) stockPosition(ctx context.Context, approvalID int64) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	p, err := e.cfg.Deals.Position(ctx, d.SKUID)
+	// Untuk paket, yang dinilai adalah produk yang stoknya paling mepet.
+	line := d.Lines()[0]
+	if len(d.Items) > 1 {
+		free, err := e.cfg.Deals.Levels(ctx)
+		if err != nil {
+			return nil, err
+		}
+		line = slices.MinFunc(d.Items, func(a, b domain.Item) int { return cmp.Compare(free[a.SKUID]-a.Qty, free[b.SKUID]-b.Qty) })
+	}
+	p, err := e.cfg.Deals.Position(ctx, line.SKUID)
 	if err != nil {
 		return nil, err
 	}
 	v := stockView{NoStock: p.SKU.Kind == catalog.Service, Physical: p.SKU.Physical, Safety: p.SKU.Safety, Reserved: p.Held, Available: p.Available,
-		RequestQty: d.Qty, Contribution: domain.Contribution(d.Price, cogs, d.Costs), Competitors: []competitor{}}
-	if v.Restock, err = e.cfg.Deals.Restock(ctx, d.SKUID); err != nil {
+		RequestQty: line.Qty, Contribution: domain.Contribution(d.Price, cogs, d.Costs) / d.Units(), Competitors: []competitor{}}
+	if v.Restock, err = e.cfg.Deals.Restock(ctx, line.SKUID); err != nil {
 		return nil, err
 	}
 	for _, o := range p.Open {
@@ -288,15 +297,19 @@ func checkFindings(raw json.RawMessage, evidence string) (f Findings, err error)
 
 // ask memanggil model satu kali dan mencatat jejaknya.
 func (e *Engine) ask(ctx context.Context, actor string, step int, r llm.Request) (llm.Message, error) {
+	return e.askModel(ctx, e.model, actor, step, r)
+}
+
+func (e *Engine) askModel(ctx context.Context, model llm.Model, actor string, step int, r llm.Request) (llm.Message, error) {
 	mctx, cancel := context.WithTimeout(ctx, modelTimeout)
 	defer cancel()
 	start := time.Now()
-	m, err := e.model.Generate(mctx, r)
+	m, err := model.Generate(mctx, r)
 	if err == nil && len(m.Calls) == 0 && m.Text == "" {
 		err = llm.ErrEmpty
 	}
 	if m.Model == "" {
-		m.Model = e.model.Name()
+		m.Model = model.Name()
 	}
 	m.Role, m.CallID, m.Name = llm.Assistant, "", ""
 	m.Calls = slices.Clone(m.Calls) // slice milik model tidak boleh diubah
@@ -463,7 +476,7 @@ func (e *Engine) progress(ctx context.Context, convID int64, tool string, result
 	switch tool {
 	case "get_deal_context", "choose_product":
 		stage, status = "cek", "done"
-	case "submit_offer":
+	case "submit_offer", "submit_package":
 		stage, status = "nego", "active"
 		if r, ok := result.(offerCheck); ok && r.WithinMandate {
 			status = "done"
