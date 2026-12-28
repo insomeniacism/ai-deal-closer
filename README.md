@@ -187,6 +187,8 @@ Salin `.env.example` menjadi `.env`, isi minimal satu kunci, lalu jalankan serve
 ```bash
 go run ./cmd/eval          # tiap model yang punya kunci diuji terpisah
 go run ./cmd/eval -rules   # negosiator aturan, tanpa kunci
+go run ./cmd/eval -chat -model gemini -simpan hasil.jsonl   # chat asli dan pembeli tiruan; ulangi untuk melanjutkan
+go run ./cmd/eval -juri -simpan hasil.jsonl                 # nilai percakapannya dengan Claude Code, satu panggilan
 ```
 
 Hasil 23 Desember 2026 lewat NVIDIA, tiap model diuji sendiri tanpa failover:

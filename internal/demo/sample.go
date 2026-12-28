@@ -64,3 +64,19 @@ var SampleDeals = []SampleDeal{
 	{Ago: 24 * time.Minute, Buyer: "Andi", Says: []string{"Bisa 460rb? transfer sekarang", "Benar Kak"}},
 	{Ago: 9 * time.Minute, Buyer: "Maya", Says: []string{"Mau 1, 510rb, COD ya"}},
 }
+
+// ExtraProducts melengkapi katalog contoh dengan barang murah. odd meniru data
+// toko asli yang merugi di harga normal.
+func ExtraProducts(odd bool) []catalog.SKU {
+	item := func(code, name string, stock int, cogs, list, low, keep domain.Rupiah) catalog.SKU {
+		return catalog.SKU{Code: code, Kind: catalog.Goods, Category: "Lainnya", Name: name, Physical: stock, COGS: cogs,
+			Mandate: domain.Mandate{ListPrice: list, MinPrice: low, MinContribution: keep, ReservationTTL: 2 * time.Hour}}
+	}
+	if odd {
+		return []catalog.SKU{item("BJU-PTH-M", "Baju putih ukuran M", 899, 15, 10, 1, 9), item("STK-01", "Stiker", 90, 29_500, 29_000, 29_000, 100)}
+	}
+	return []catalog.SKU{
+		item("BJU-PTH-M", "Baju putih ukuran M", 60, 5_000, 45_000, 42_000, 2_000), item("STK-01", "Stiker", 90, 500, 29_000, 28_700, 100),
+		item("STK-02", "Stiker hologram", 12, 3_000, 35_000, 33_000, 1_000), item("TPI-HTM", "Topi hitam", 8, 25_000, 75_000, 68_000, 5_000),
+	}
+}
