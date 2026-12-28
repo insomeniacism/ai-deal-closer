@@ -82,6 +82,7 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
         <div><dt>Sisa bersih</dt><dd>{rupiah(a.contribution)}</dd></div>
         <div><dt>Minimal Anda</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
       </dl>
+      {a.reason && <p className="decide-sum"><b>Ringkasan chat</b>{a.reason}</p>}
       {why.length > 0 && <ul>{why.map((w) => <li key={String(w)}>{w}</li>)}</ul>}
       <Finding title="Analis harga" task={state.tasks.find((t) => t.approval_id === a.id && t.role === "analis_harga")} />
       <Finding title="Analis stok" task={state.tasks.find((t) => t.approval_id === a.id && t.role === "analis_stok")} />

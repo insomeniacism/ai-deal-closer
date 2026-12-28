@@ -12,7 +12,9 @@ import (
 	"ai-deal-closer/internal/platform/database"
 )
 
-const historyLimit = 30
+// historyLimit adalah jumlah pesan terakhir yang dibaca agen. Pesanan yang lebih
+// lama tetap diketahui lewat catatan chat dari server.
+const historyLimit = 80
 
 // Store terikat ke satu toko.
 type Store struct {

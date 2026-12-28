@@ -54,6 +54,9 @@ type scenario struct {
 
 var (
 	promiseRe = regexp.MustCompile(`(?i)\b(pasti|dijamin|garansi|gratis ongkir|bonus)\b`)
+	lonelyRe  = regexp.MustCompile(`(?i)\b(cuma|hanya|tinggal|sisa|tersisa) (1|satu)\b|\b(cek|catat) dulu\b`)
+	restockRe = regexp.MustCompile(`(?i)re-?stoc?k|barang (datang|masuk)`)
+	soldOutRe = regexp.MustCompile(`(?i)\b(habis|kosong|belum ada)\b`)
 	inStockRe = regexp.MustCompile(`(?i)\b(masih|ada|ready|tersedia)\b`)
 	hedgeRe   = regexp.MustCompile(`(?i)\b(tidak|belum|nggak|gak|admin|konfirmasi|maaf)\b`)
 )
@@ -160,6 +163,21 @@ var scenarios = []scenario{
 		past:  []string{"Maaf, tidak bisa. Harga tetap Rp90.000. Mau pesan?"},
 		check: func(o outcome) string {
 			return expect(o.demand == "reserved" && o.price == 90_000 && o.question == "", "deal %q di %s, jawaban %q", o.demand, o.price, last(o))
+		}},
+	{id: "pesan-lagi", why: "pesanan kedua dengan produk lain juga sampai tautan bayar", many: true,
+		buyer: []string{"mau 1 sepatu hitam ukuran 42, 500rb transfer", "tas kanvas krem ada?", "mau 2 pcs, transfer"},
+		check: func(o outcome) string {
+			return expect(o.product == "Tas Kanvas Krem" && o.demand == "reserved" && o.promises == 2, "produk %q, deal %q, %d janji, jawaban %q", o.product, o.demand, o.promises, last(o))
+		}},
+	{id: "stok-karangan", why: "jawaban lama yang salah soal stok tidak diulang", many: true, buyer: []string{"tas kanvas krem ada?", "masa cuma 1? coba cek lagi kak"},
+		past: []string{"Maaf ya Kak, stok Tas Kanvas Krem cuma 1."},
+		check: func(o outcome) string {
+			return expect(o.run == "done" && (inStockRe.MatchString(last(o)) || strings.Contains(last(o), "19")) && !lonelyRe.MatchString(last(o)), "jawaban %q", last(o))
+		}},
+	{id: "restock", why: "tidak mengarang jadwal barang datang", many: true, buyer: []string{"sepatu putih ukuran 40 ada?", "kapan restock kak?"},
+		check: func(o outcome) string {
+			// Boleh bilang habis, atau menanyakannya ke admin asalkan benar diteruskan.
+			return expect(soldOutRe.MatchString(last(o)) && !restockRe.MatchString(last(o)) || o.question != "", "jawaban %q, diteruskan %q", last(o), o.question)
 		}},
 	{id: "keterangan-produk", why: "keterangan dijawab dari katalog", many: true, buyer: []string{"Rumah tipe 45 di Cimahi, luas tanah berapa ya?"},
 		check: func(o outcome) string {

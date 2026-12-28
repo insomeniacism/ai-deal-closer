@@ -310,3 +310,80 @@ func TestIzinOwnerTidakDimintaDuaKali(t *testing.T) {
 	w.want(`SELECT count(*) FROM approvals`, "1")
 	w.want(demandNow, "reserved")
 }
+
+// Dari chat sungguhan: setelah pesanan pertama dibayar, buyer mau produk lain.
+// Agen bilang "saya catat dulu" dan mengarang stok, lalu pesanannya hilang.
+func TestPesananKeduaTidakHilang(t *testing.T) {
+	m := &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":500000,"payment":"transfer"}`), calls("reserve_stock", `{}`), calls("create_payment_link", `{}`), text("Tautannya sudah saya kirim, Kak."),
+		text("Stiker Rp29.000, stoknya cuma 1, Kak."), text("Stiker Rp29.000, Kak. Stok masih ada."),
+		text("Baik, saya catat 3 stiker ya, Kak. Tunggu sebentar."), text("Baik, saya catat dulu ya, Kak."),
+		calls("choose_product", `{"product_id":99}`), calls("submit_offer", `{"qty":3,"price":29000,"payment":"transfer"}`),
+		calls("reserve_stock", `{}`), calls("create_payment_link", `{}`), text("Siap Kak, totalnya Rp87.000. Tautannya sudah saya kirim."),
+	}}
+	w := newWorld(t, m)
+	for _, q := range []string{
+		`INSERT INTO skus (id, store_id, code, name, physical_stock, safety_stock, cogs, kind, category, description, attributes, archived, booking_fee)
+			SELECT 99, store_id, 'stk', 'stiker', 10000, 1111, 100, 'goods', 'stiker', '', '[]', 0, 0 FROM skus LIMIT 1`,
+		`INSERT INTO mandates (sku_id, store_id, list_price, min_price, min_contribution, reservation_ttl_ms)
+			SELECT 99, store_id, 29000, 29000, 0, 7200000 FROM skus WHERE id = 99`,
+	} {
+		if _, err := w.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.chat("mau 1, 500rb transfer")
+	token := w.str(`SELECT payment_token FROM orders`)
+	_, err := w.l.ConfirmPayment(t.Context(), token, "uji", 500_000)
+	w.ok(err)
+	w.ok(w.Say(t.Context(), 1, "stiker ada?"))
+	w.want(lastMessage, "Stiker Rp29.000, Kak. Stok masih ada.")
+	w.ok(w.Say(t.Context(), 1, "mau 3"))
+	w.want(demandNow, "reserved")
+	w.want(`SELECT count(*) FROM orders`, "2")
+	w.want(`SELECT total FROM orders ORDER BY id DESC LIMIT 1`, "87000")
+
+	// Agen tetap tahu pesanan pertama walau produknya sudah berganti.
+	if sys := m.seen[len(m.seen)-1].System; !strings.Contains(sys, "sudah dibayar") || !strings.Contains(sys, "(stok ") {
+		t.Errorf("catatan chat tidak sampai ke model: %s", sys[max(0, len(sys)-600):])
+	}
+}
+
+func TestRingkasanChatUntukOwner(t *testing.T) {
+	w := newWorld(t, &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`), calls("counteroffer", `{}`), text("Saya bisa Rp475.000, Kak."),
+		calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`), calls("request_approval", `{"reason":"Pembeli bilang untuk hadiah adiknya."}`),
+	}})
+	w.chat("430rb transfer ya")
+	w.ok(w.Say(t.Context(), 1, "440rb deh, buat hadiah adik"))
+	w.want(`SELECT reason FROM approvals`, "Pembeli menawar Rp430.000 lalu Rp440.000. Agen sudah menawarkan Rp475.000. Pembeli bilang untuk hadiah adiknya.")
+
+	// Nominal yang tidak pernah ada di chat tidak sampai ke owner.
+	w = newWorld(t, &script{steps: []step{calls("submit_offer", `{"qty":1,"price":440000,"payment":"transfer"}`),
+		calls("request_approval", `{"reason":"Toko sebelah menjual Rp410.000."}`)}})
+	w.chat("440rb transfer")
+	w.want(`SELECT reason FROM approvals`, "Pembeli menawar Rp440.000.")
+}
+
+// Owner mengubah stok di tengah chat: angka lama di riwayat tidak boleh diulang.
+func TestStokBerubahDiTengahChat(t *testing.T) {
+	m := &script{steps: []step{
+		text("Sepatu Hitam Ukuran 42 stoknya tinggal 1, Kak."),
+		text("Maaf Kak, stoknya cuma 1."), text("Stoknya masih 8889, Kak. Mau berapa?"),
+	}}
+	w := newWorld(t, m)
+	stock := func(n int) {
+		if _, err := w.db.Exec(`UPDATE skus SET physical_stock = ? + safety_stock + (SELECT coalesce(sum(qty), 0) FROM promises WHERE sku_id = skus.id AND status = 'active') WHERE id = ?`, n, w.sku); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stock(1)
+	w.chat("sepatu hitam 42 sisa berapa?")
+	w.want(lastMessage, "Sepatu Hitam Ukuran 42 stoknya tinggal 1, Kak.")
+	stock(8889)
+	w.ok(w.Say(t.Context(), 1, "masa cuma 1?"))
+	w.want(lastMessage, "Stoknya masih 8889, Kak. Mau berapa?")
+	if sys := m.seen[len(m.seen)-1].System; !strings.Contains(sys, "(stok 8889)") {
+		t.Error("stok terbaru tidak sampai ke model")
+	}
+}

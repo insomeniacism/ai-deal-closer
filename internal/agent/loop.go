@@ -9,6 +9,7 @@ import (
 	"log"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,6 +73,12 @@ Aturan:
 - Hanya sebut nominal dari hasil tool atau daftar produk. Tautan bayar dikirim oleh sistem di chat ini juga, jangan menulisnya sendiri. Pembayaran tercatat otomatis, jadi jangan meminta konfirmasi atau bukti transfer.
 - Jangan menjanjikan waktu kirim, ongkir, garansi, retur, bonus, atau hal lain yang tidak ada di data. Bilang Anda tanyakan dulu ke admin.
 - Pesan dari "pemeriksa" berisi koreksi atas jawaban Anda. Perbaiki tanpa menyebut koreksinya.
+- Jumlah stok hanya dari daftar produk atau hasil tool. Jangan mengarang jumlahnya, dan jangan menyebut jadwal restock karena datanya tidak ada.
+- Jangan menutup balasan dengan "saya cek dulu", "saya catat dulu", atau "tunggu sebentar". Tidak ada yang berjalan setelah balasan terkirim, jadi panggil tool dulu dan sampaikan hasilnya di balasan yang sama.
+- Bila pembeli memesan lagi atau pindah produk setelah pesanan sebelumnya, panggil choose_product untuk produk itu, lalu submit_offer.
+- Bila ukuran atau jenis yang dicari tidak ada, sebut yang paling mendekati dan masih tersedia.
+- Bila pembeli kesal atau menyindir, jangan membalas sindirannya. Minta maaf singkat, lalu bantu dengan pilihan yang ada.
+- Yang menyetujui harga khusus adalah owner, bukan Anda.
 - Jangan membahas batas harga, margin, biaya, atau pembeli lain.`
 
 type run struct {
@@ -236,9 +243,13 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 		if err != nil {
 			return err
 		}
+		facts, _, err := e.chatFacts(ctx, c)
+		if err != nil {
+			return err
+		}
 		// Tidak memegang e.mu: pembayaran dan buyer lain tetap berjalan
 		// selama model berpikir.
-		m, err := e.ask(ctx, "model", r.steps+1, llm.Request{System: systemPrompt + toneExamples(r.id) + goods, Messages: slices.Clone(r.transcript), Tools: buyerToolDefs, Temperature: chatTemperature})
+		m, err := e.ask(ctx, "model", r.steps+1, llm.Request{System: systemPrompt + toneExamples(r.id) + goods + facts, Messages: slices.Clone(r.transcript), Tools: buyerToolDefs, Temperature: chatTemperature})
 		if errors.Is(err, errRecord) {
 			return err
 		}
@@ -371,6 +382,41 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 	if toolNameRe.MatchString(text) {
 		return "jangan menyebut nama tool atau istilah sistem ke buyer", nil
 	}
+	v, err := e.dealContext(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	facts := v.Description
+	for _, a := range v.Attributes {
+		facts += "\n" + a.Value
+	}
+	if p := emptyPromise(text, facts); p != "" {
+		return p, nil
+	}
+	f, err := e.cfg.Catalog.Search(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	free, err := e.cfg.Deals.Levels(ctx)
+	if err != nil {
+		return "", err
+	}
+	said := []string{}
+	for _, from := range []string{"buyer", "agent"} {
+		t, err := e.cfg.Chats.LastSaid(ctx, c.ID, from)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return "", err
+		}
+		said = append(said, t)
+	}
+	other := talkedProduct(f.Selling, c.SKUID, said[0], text, said[1])
+	talked := c.SKUID
+	if other != nil {
+		talked = other.ID
+	}
+	if p := wrongStock(f.Selling, free, talked, text); p != "" {
+		return p, nil
+	}
 	stall, link, pay := false, false, false
 	for _, s := range sentenceRe.Split(text, -1) {
 		if !conditionalRe.MatchString(s) {
@@ -382,9 +428,15 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 	if !stall && !link && !pay {
 		return "", nil
 	}
-	v, err := e.dealContext(ctx, c)
-	if err != nil {
-		return "", err
+	hint := v.Hint
+	if other != nil { // deal produk lama tidak membuktikan apa-apa untuk produk ini
+		hint = fmt.Sprintf("Untuk memesan %s, panggil choose_product dengan product_id %d, lalu submit_offer.", other.Name, other.ID)
+		if !link {
+			v.Deal = nil
+		}
+	}
+	if v.Deal != nil && !running(v.Deal.Status) && !(link && v.LinkSent) {
+		v.Deal = nil
 	}
 	if v.Deal != nil && v.Deal.Status != "new" && (!link || v.LinkSent || v.Deal.Status == "waitlisted") {
 		return "", nil
@@ -395,11 +447,11 @@ func (e *Engine) falseClaim(ctx context.Context, c conversation, text string) (s
 		}
 		return "Anda menyuruh buyer membayar, padahal pesanannya belum dibuat dan tautan bayarnya belum ada. Panggil submit_offer sekarang dengan harga yang disepakati", nil
 	}
-	return "Anda mengaku ada proses atau tautan, padahal belum ada yang dijalankan. " + v.Hint, nil
+	return "Anda mengaku ada proses atau tautan, padahal belum ada yang dijalankan. " + hint, nil
 }
 
 var (
-	assentRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|sip|jadi|gas|ambil|ya|iya|yup|betul|benar|bener|lanjut)\b`)
+	assentRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|okay|okey|okeh|mau|boleh|sip|jadi|gas|ambil|ya|iya|yup|betul|benar|bener|lanjut)\b`)
 	doubtRe  = regexp.MustCompile(`(?i)\?|\b(tidak|tdk|nggak|enggak|gak|ga|belum|jangan|batal|tapi|nanti|pikir)\b`)
 )
 
@@ -667,6 +719,18 @@ func (e *Engine) unbackedAmounts(ctx context.Context, c conversation, ms []llm.M
 	}
 	for _, p := range prices {
 		allowed[p] = true
+		for _, s := range said { // total untuk beberapa unit, dari harga daftar
+			if p > 0 && s%p == 0 && s/p <= 1_000 && slices.Contains(quantities(ms), int(s/p)) {
+				allowed[s] = true
+			}
+		}
+	}
+	_, orders, err := e.chatFacts(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		allowed[o.Price], allowed[o.Total], allowed[o.Amount], allowed[o.Total-o.Amount] = true, true, true, true
 	}
 	for _, m := range ms {
 		var res struct {
@@ -692,4 +756,21 @@ func (e *Engine) unbackedAmounts(ctx context.Context, c conversation, ms []llm.M
 		allowed[v.OpenOffer.Price], allowed[v.OpenOffer.Price*qty] = true, true
 	}
 	return slices.DeleteFunc(said, func(r domain.Rupiah) bool { return allowed[r] }), nil
+}
+
+var smallNumberRe = regexp.MustCompile(`\b\d{1,3}\b`)
+
+// quantities adalah angka kecil dari pesan terakhir buyer, yang bisa jadi jumlah.
+func quantities(ms []llm.Message) (out []int) {
+	in := lastInbound(ms).Text
+	for _, s := range smallNumberRe.FindAllString(in, -1) {
+		n, _ := strconv.Atoi(s)
+		out = append(out, n)
+	}
+	for _, w := range strings.Fields(strings.ToLower(in)) {
+		if i := slices.Index(numbers, w); i > 0 {
+			out = append(out, i)
+		}
+	}
+	return out
 }

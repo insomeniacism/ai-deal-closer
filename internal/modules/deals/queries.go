@@ -3,6 +3,7 @@ package deals
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"ai-deal-closer/internal/domain"
@@ -156,4 +157,39 @@ func StoresWithPendingApproval(ctx context.Context, q database.Querier) ([]domai
 // Clear mengosongkan data satu toko.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
 	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demands", "channel_costs")
+}
+
+// ChatOrder adalah satu pesanan dari sebuah chat, untuk ingatan agen.
+type ChatOrder struct {
+	SKUID         int64
+	Qty           int
+	Price         domain.Rupiah
+	Amount, Total domain.Rupiah
+	Payment       domain.PaymentMethod
+	State         string // seperti Invoice.State
+}
+
+// ChatOrders mengembalikan pesanan terbaru sebuah chat, yang terlama lebih dulu.
+func (l *Ledger) ChatOrders(ctx context.Context, convID int64, limit int) ([]ChatOrder, error) {
+	type row struct {
+		ChatOrder
+		hold string
+	}
+	rows, err := database.List(ctx, l.db, func(r *row) []any {
+		return []any{&r.SKUID, &r.Qty, &r.Price, &r.Amount, &r.Total, &r.Payment, &r.State, &r.hold}
+	}, `SELECT p.sku_id, p.qty, p.price, o.amount, o.total, p.payment, o.status, p.status
+		FROM orders o JOIN promises p ON p.id = o.promise_id JOIN demands d ON d.id = p.demand_id
+		WHERE d.conversation_id = ? AND o.store_id = ? ORDER BY o.id DESC LIMIT ?`, convID, l.store, limit)
+	var out []ChatOrder
+	for _, r := range slices.Backward(rows) {
+		r.State = invoiceState(r.State, r.hold)
+		out = append(out, r.ChatOrder)
+	}
+	return out, err
+}
+
+// OfferedPrices mengembalikan harga yang sudah kita tawarkan, berurutan.
+func (l *Ledger) OfferedPrices(ctx context.Context, demandID int64) ([]domain.Rupiah, error) {
+	return database.List(ctx, l.db, database.Scalar[domain.Rupiah], `SELECT terms ->> 'price' FROM offers
+		WHERE demand_id = ? AND store_id = ? AND NOT coalesce(terms ->> 'confirm', 0) ORDER BY id`, demandID, l.store)
 }

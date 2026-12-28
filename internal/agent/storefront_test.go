@@ -93,3 +93,72 @@ func TestJumlahDanStokDariKalimat(t *testing.T) {
 		}
 	}
 }
+
+// Kalimat dari chat sungguhan yang tidak pernah ditepati, dan yang memang boleh.
+func TestJanjiKosongDikenali(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Saya cek dulu stoknya ya Kak.":                                 true,
+		"Saya cek dulu ya Kak.":                                         true,
+		"Mohon tunggu sebentar ya, Kak. Saya cek dulu stoknya.":         true,
+		"Baik, saya catat dulu ya, Kak. Tunggu sebentar.":               true,
+		"Stiker sedang habis dan belum ada jadwal restock terdekat.":    true,
+		"Nanti saya kabari kalau barangnya sudah ada ya.":               true,
+		"Untuk ongkir, saya cek dulu ke admin ya, Kak.":                 false,
+		"Soal restock saya tanyakan ke admin dulu ya, Kak.":             false,
+		"Sudah saya cek, stoknya masih ada.":                            false,
+		"Boleh dicek dulu tautannya, Kak.":                              false,
+		"Saya pastikan dulu ya: 2 stiker, total Rp58.000. Sudah benar?": false,
+	} {
+		if got := emptyPromise(text, "") != ""; got != want {
+			t.Errorf("%q: %v, mau %v", text, got, want)
+		}
+	}
+	if emptyPromise("Restock tiap Senin, Kak.", "Restock tiap Senin") != "" {
+		t.Error("jadwal yang ditulis owner di keterangan boleh disebut")
+	}
+}
+
+func TestStokKaranganDikenali(t *testing.T) {
+	selling := []catalog.SKU{{ID: 1, Name: "Sepatu Hitam Ukuran 42", Kind: catalog.Goods}, {ID: 20, Name: "stiker", Kind: catalog.Goods}}
+	free := map[int64]int{1: 3, 20: 8889}
+	for reply, wrong := range map[string]bool{
+		"Maaf ya Kak, stiker stoknya hanya 1. Bisa beli 1 atau cari produk lain.": true,
+		"Iya, Kak. Stiker yang tersisa cuma 1 saja.":                              true,
+		"Stiker Rp29.000, stoknya cuma 1, Kak.":                                   true,
+		"Data stok yang saya lihat cuma satu saja.":                               true,
+		"Stok stiker masih 8889, Kak.":                                            false,
+		"Stok stiker ada 8.889, Kak.":                                             false,
+		"Sepatu Hitam Ukuran 42 Rp500.000, stok tinggal 3.":                       false,
+		"Stok sepatu hitam ukuran 42 masih ada, Rp500.000.":                       false,
+		"Maaf ya Kak, stok stiker memang 1. Mau?":                                 true,
+		"Stoknya di data kami itu 1, Kak.":                                        true,
+		"Stok cukup untuk 3, Kak.":                                                false,
+		"Stok stiker ada 8889, Kakak mau beli 3?":                                 false,
+		"Stoknya masih ada. Mau beli 2?":                                          false,
+	} {
+		if got := wrongStock(selling, free, 20, reply) != ""; got != wrong {
+			t.Errorf("%q: %v, mau %v", reply, got, wrong)
+		}
+	}
+}
+
+func TestSetujuDikenali(t *testing.T) {
+	for text, want := range map[string]bool{"okay mau deh, aku tf yak": true, "oke setuju": true, "boleh kak": true, "mau tapi mahal": false, "boleh kurang?": false, "nanti dulu": false} {
+		if got := assentRe.MatchString(text) && !doubtRe.MatchString(text); got != want {
+			t.Errorf("%q: %v, mau %v", text, got, want)
+		}
+	}
+}
+
+func TestTautanYangSudahTerkirim(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Bisa, Kak. Stok sudah saya reservasi. Saya buat tautan bayarnya ya.": true,
+		"Stok sudah tersedia, Kak. Saya buatkan tautan bayarnya ya.":          true,
+		"Beres, Kak. Tautannya sudah saya kirim di atas.":                     false,
+		"Sudah saya kirim tautan bayarnya, Kak.":                              false,
+	} {
+		if got := willSendLink(text); got != want {
+			t.Errorf("%q: %v, mau %v", text, got, want)
+		}
+	}
+}

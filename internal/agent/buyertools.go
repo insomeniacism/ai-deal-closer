@@ -47,7 +47,7 @@ var buyerToolDefs = []llm.ToolDef{
 	{Name: "counteroffer", Description: "Buat tawaran balik yang sesuai mandat. Harga dan syaratnya ditentukan server.", Parameters: json.RawMessage(noArgs)},
 	{Name: "accept_offer", Description: "Terapkan tawaran balik terbuka setelah buyer menyetujuinya.", Parameters: json.RawMessage(noArgs)},
 	{Name: "request_approval", Description: "Minta persetujuan owner untuk syarat di luar mandat. Percakapan berhenti sampai owner menjawab.",
-		Parameters: json.RawMessage(`{"type":"object","properties":{"reason":{"type":"string","description":"Alasan singkat untuk owner"}},` +
+		Parameters: json.RawMessage(`{"type":"object","properties":{"reason":{"type":"string","description":"Ringkasan untuk owner, 1-2 kalimat: apa yang diminta pembeli dan alasannya menurut chat, mis. pelanggan lama atau beli untuk hadiah. Jangan menambah hal yang tidak ia katakan."}},` +
 			`"required":["reason"],"additionalProperties":false}`)},
 	{Name: "reserve_stock", Description: "Minta alokasi stok. Hasil: reserved atau waitlisted.", Parameters: json.RawMessage(noArgs)},
 	{Name: "create_payment_link", Description: "Buat tautan bayar untuk stok yang sudah direservasi. Sistem mengirimnya ke buyer.", Parameters: json.RawMessage(noArgs)},
@@ -274,8 +274,8 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		o, err := e.cfg.Deals.AcceptOffer(ctx, d.ID)
 		return acceptedOffer{viewOffer(o, d.Qty), "reserve_stock"}, err
 	case "request_approval":
-		if r := []rune(why.Reason); len(r) > 500 {
-			why.Reason = string(r[:500])
+		if why.Reason, err = e.ownerSummary(ctx, c, d, why.Reason); err != nil {
+			return nil, err
 		}
 		id, err := call[int64](ctx, e, "request_approval", approvalArg{d.ID, why.Reason})
 		return approvalWait(id), err
@@ -385,6 +385,9 @@ func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.
 // belum dicatat, sehingga jawaban model pasti memakai syarat lama.
 func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, error) {
 	d, err := e.currentDemand(ctx, c)
+	if finished(d) { // pesanan lama sudah selesai, harga baru berarti pesanan baru
+		d = nil
+	}
 	if err != nil || d != nil && d.Status != "new" || c.SKUID == 0 {
 		return false, err
 	}

@@ -21,7 +21,7 @@ type Rules struct{}
 func (Rules) Name() string { return "aturan-tetap" }
 
 var (
-	acceptRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|ok|sip|boleh|jadi|mau|ya|iya|betul|benar|bener|lanjut)\b`)
+	acceptRe = regexp.MustCompile(`(?i)\b(setuju|deal|oke?|okay|okey|okeh|sip|boleh|jadi|mau|ya|iya|betul|benar|bener|lanjut)\b`)
 	askRe    = regexp.MustCompile(`(?i)\b(apa|apakah|berapa|kapan|mana|dimana|gimana|bagaimana|kenapa|siapa)\b`)
 	refuseRe = regexp.MustCompile(`(?i)\b(tidak|nggak|enggak|gak|ga|belum|jangan|batal)\b`)
 	qtyRe    = regexp.MustCompile(`(?i)\b(\d{1,3})\s*(pcs|unit|pasang|buah)\b`)
@@ -118,7 +118,7 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		case d.NextTool == "reserve_stock":
 			return use("reserve_stock", nil), nil
 		case d.NextTool == "request_approval":
-			return use("request_approval", map[string]any{"reason": "Buyer tetap meminta syarat ini setelah diberi harga terendah."}), nil
+			return use("request_approval", map[string]any{"reason": "Pembeli tetap meminta syarat ini."}), nil
 		}
 		return use("counteroffer", nil), nil
 	case "counteroffer":

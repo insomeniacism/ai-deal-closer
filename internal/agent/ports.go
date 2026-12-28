@@ -28,6 +28,7 @@ type Deals interface {
 	AcceptOffer(ctx context.Context, demandID int64) (domain.Offer, error)
 	OfferAccepted(ctx context.Context, demandID int64, price domain.Rupiah) (bool, error)
 	FinalOfferMade(ctx context.Context, demandID int64) (bool, error)
+	OfferedPrices(ctx context.Context, demandID int64) ([]domain.Rupiah, error)
 	LeaveProducts(ctx context.Context, convID, keepSKU int64) error
 	TermsApproved(ctx context.Context, demandID int64) (bool, error)
 	RequestApproval(ctx context.Context, demandID int64, reason string) (int64, error)
@@ -53,6 +54,7 @@ type Deals interface {
 	Notices(context.Context) ([]deals.Notice, error)
 	SetNoticed(ctx context.Context, orderID int64, state string) error
 	DemandOrders(ctx context.Context, demandID int64) ([]int64, error)
+	ChatOrders(ctx context.Context, convID int64, limit int) ([]deals.ChatOrder, error)
 }
 
 // Rates adalah biaya dan cara bayar yang diatur owner.
