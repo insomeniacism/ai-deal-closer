@@ -1,19 +1,165 @@
 # Dealora
 
-Agen penutup transaksi untuk bisnis yang penjualannya masih dinegosiasikan. Karya untuk **Tech League 2026 (GDGoC IPB)**.
+Agen AI yang melayani tawar-menawar di chat sampai pembeli membayar, di dalam batas harga yang ditentukan pemilik toko. Karya untuk **Tech League 2026 (GDGoC IPB)**, cabang Software Development, dengan tema *Agentic Era: Human-AI Collaboration in the Digital Economy*.
 
-> Owner memberi mandat, lalu agent menilai tawaran buyer, bernegosiasi harga dan syarat, meminta approval untuk pengecualian, mengunci kesepakatan, dan membawa buyer sampai pembayaran.
+**Aplikasi berjalan:** [dealora.insm.web.id](https://dealora.insm.web.id) (klik **Coba demo**, tanpa akun)
 
-Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
+![Dashboard owner Dealora](web/public/landing/dashboard.webp)
 
-## Tech Stack
+Model mengusulkan, server memeriksa batasnya, dan owner memutuskan pengecualian. Dokumen kebutuhan produk ada di [PRD.md](./PRD.md).
 
-- **Backend & Agent Runtime:** Go (single binary + standard `net/http`)
-- **Database:** SQLite (WAL mode, transaksi atomik `BEGIN IMMEDIATE` untuk anti-oversell)
-- **Real-time:** Server-Sent Events (SSE)
-- **Frontend:** React + Vite + TypeScript + Tailwind CSS (disematkan ke binary Go melalui `//go:embed`)
+**Daftar isi:** [Fitur utama](#fitur-utama-key-features) | [Tech stack](#tech-stack) | [Prasyarat](#prasyarat-system-prerequisites) | [Variabel lingkungan](#variabel-lingkungan-environment-variables) | [Mulai](#mulai-getting-started) | [Contoh pemakaian](#contoh-pemakaian-usage-example) | [Akun demo](#akun-demo-demo-credentials) | [Dokumentasi teknis](#dokumentasi-teknis) | [Lisensi dan sumber](#lisensi-dan-sumber-license--acknowledgments)
 
-## Struktur Direktori
+## Fitur utama (Key features)
+
+1. **Negosiasi di chat.** Agen mencari produk, mencatat tawaran, dan menawar balik lewat *tool calling*. Harga balasannya dihitung server, tidak lebih rendah dari harga terendah maupun modal.
+2. **Persetujuan owner (*human-in-the-loop*).** Tawaran di luar batas dan setiap pesanan COD menghentikan agen. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat.
+3. **Stok ditahan, lalu invoice terkirim.** Invoice baru dibuat setelah buyer mengiyakan isi, jumlah, harga, dan cara bayarnya. Bila tidak dibayar tepat waktu, stok dilepas lagi. Dua buyer tidak bisa mendapat unit terakhir yang sama.
+4. **Jejak keputusan.** Setiap langkah agen, hitungan harga, dan keputusan owner tercatat dan bisa dibuka di halaman deal.
+5. **Katalog dan kanal.** Beberapa produk dalam satu pesanan, impor CSV, serta Telegram dan WhatsApp. Marketplace (Shopify, Shopee, Tokopedia, TikTok Shop) masih **simulator**.
+
+Pembayaran memakai DOKU *sandbox* atau simulasi, jadi tidak ada uang sungguhan yang berpindah.
+
+## Tech stack
+
+| Bagian | Teknologi |
+|---|---|
+| Backend dan agen | Go 1.26+ dengan `net/http`, tanpa *framework* agen; satu berkas program |
+| Database | SQLite mode WAL lewat `modernc.org/sqlite` 1.64.0; stok dijaga transaksi `BEGIN IMMEDIATE` |
+| Pembaruan langsung | Server-Sent Events (SSE) |
+| Frontend | React 19.3, TypeScript 7.1, Vite 8.4, Tailwind CSS 4.3; disematkan ke program Go lewat `//go:embed` |
+| Model AI | Nemotron 3.5 Super lewat NVIDIA NIM, dengan cadangan Gemini dan provider lain; aturan tetap bila semuanya gagal |
+| Layanan luar | DOKU Checkout (*sandbox*), Telegram Bot API, WhatsApp Cloud API |
+| Kontrak dan CI | OpenAPI (diperiksa `kin-openapi` 0.154.0), GitHub Actions |
+
+## Prasyarat (System prerequisites)
+
+| Kebutuhan | Keterangan |
+|---|---|
+| Go 1.26 atau lebih baru | Tidak perlu compiler C |
+| Node.js 22 atau lebih baru dan npm | Hanya untuk membangun tampilan |
+| Git | Untuk mengunduh kode |
+| `make` dan compiler C (`gcc`) | Opsional, hanya untuk menjalankan semua pemeriksaan lewat `make check` |
+
+Database tidak perlu dipasang. Kunci AI juga opsional: tanpa kunci, tawaran dijawab aturan tetap.
+
+## Variabel lingkungan (Environment variables)
+
+Semua variabel opsional di mode `development`. Salin `.env.example` menjadi `.env`, lalu isi yang dipakai. Jangan pernah memasukkan `.env` ke git.
+
+| Variabel | Bawaan | Fungsi |
+|---|---|---|
+| `APP_ENV` | `development` | Mode jalan; lihat tabel di bawah |
+| `PORT` | `8080` | Port server |
+| `DB_PATH` | `deal-closer.db` | Lokasi berkas SQLite |
+| `PUBLIC_URL` | `http://localhost:PORT` | Alamat yang dibuka buyer, Meta, dan DOKU |
+| `NVIDIA_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY` | kosong | Kunci AI. Cukup satu; beberapa kunci dipisah koma |
+| `AI_PROVIDERS` | `nvidia,openrouter,gemini,groq,cerebras,lokal` | Urutan provider. Yang tidak punya kunci dilewati |
+| `<PROVIDER>_MODELS`, `<PROVIDER>_BASE_URL` | per provider | Mengganti daftar model atau alamatnya, misalnya `GEMINI_MODELS` |
+| `LOKAL_API_KEY`, `LOKAL_BASE_URL`, `LOKAL_MODELS` | kosong | Model di komputer sendiri yang memakai format API OpenAI; isi ketiganya |
+| `LLM_MAX_CALLS_PER_HOUR` | `300` | Batas panggilan AI per jam untuk seluruh aplikasi; `0` tanpa batas |
+| `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | kosong | DOKU *sandbox*. Kosong berarti pembayaran disimulasikan |
+| `SECRET_KEY` | kosong | Mengunci token kanal di database, minimal 32 karakter. Wajib untuk Telegram dan WhatsApp |
+| `PAYMENT_WEBHOOK_SECRET` | kosong | Memeriksa webhook pembayaran dari luar; wajib di `production` |
+| `REGISTER` | `true` di `development`, selain itu `false` | Pendaftaran akun owner lewat web |
+| `TRUST_PROXY` | `false` | Isi `true` bila server di belakang *reverse proxy*, supaya batas percobaan login dihitung per alamat pengunjung |
+| `DOKU_API_URL`, `TELEGRAM_API_URL`, `WHATSAPP_API_URL` | alamat resmi | Mengganti alamat API, dipakai saat pengujian |
+
+| `APP_ENV` | Perilaku |
+|---|---|
+| `development`, `demo` | Toko demo, kanal simulator, dan pembayaran *sandbox* aktif |
+| `production` | Wajib ada `PAYMENT_WEBHOOK_SECRET`, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan karena kanalnya baru dipasang di mode demo |
+
+Nilai yang tidak dikenal membuat server menolak jalan.
+
+## Mulai (Getting started)
+
+```bash
+git clone https://github.com/insomeniacism/ai-deal-closer.git
+cd ai-deal-closer
+cd web && npm ci && npm run build && cd ..   # bangun tampilan, lalu disematkan ke program Go
+go run ./cmd/server                          # buka http://localhost:8080
+```
+
+Memakai kunci AI atau layanan lain:
+
+```bash
+cp .env.example .env     # isi kuncinya; server membacanya sendiri saat dinyalakan
+go run ./cmd/server
+```
+
+Memastikan server hidup:
+
+```bash
+curl http://localhost:8080/health
+```
+
+Tanpa membangun tampilan, API tetap jalan dan halaman utama menampilkan petunjuknya. Saat mengubah tampilan, jalankan server lalu `cd web && npm run dev`.
+
+### Menyambungkan layanan sungguhan
+
+Salin `.env.example` ke `.env`, isi yang dipakai, lalu jalankan ulang server. Semuanya boleh dikerjakan terpisah dan dalam urutan apa pun; yang kosong tetap simulasi. Jangan pernah memasukkan kunci ke git atau chat.
+
+**1. AI.** Buat kunci gratis di [build.nvidia.com](https://build.nvidia.com) (`NVIDIA_API_KEY`), dan satu cadangan di [Google AI Studio](https://aistudio.google.com/apikey) (`GEMINI_API_KEY`) atau [openrouter.ai](https://openrouter.ai) (`OPENROUTER_API_KEY`). Bila semua gagal, agen memakai aturan tetap. Uji dengan `go run ./cmd/eval`.
+
+**2. Telegram.** Tidak butuh alamat publik.
+1. Isi `SECRET_KEY` dengan hasil `openssl rand -hex 32`.
+2. Kirim `/newbot` ke [@BotFather](https://t.me/BotFather) dan salin tokennya.
+3. Masuk dengan akun owner, buka **Kanal**, tempel tokennya. Satu bot hanya boleh dipakai satu server yang sedang jalan.
+
+**3. DOKU sandbox.** Daftar di [sandbox.doku.com](https://sandbox.doku.com/bo/sandbox-registration), lalu isi `DOKU_CLIENT_ID` dan `DOKU_SECRET_KEY`. Hanya sandbox yang dipakai, jadi tidak ada uang sungguhan. Status pembayaran ditanyakan berkala ke DOKU, sehingga tetap jalan tanpa alamat publik; notifikasi DOKU dipakai bila `PUBLIC_URL` https.
+
+**4. WhatsApp.** Butuh alamat https, karena Meta mengirim pesan ke server ini.
+1. Buat aplikasi di [Meta for Developers](https://developers.facebook.com/apps), tambahkan WhatsApp, dan daftarkan nomor penerima uji di API Setup.
+2. Jalankan `scripts/publik.sh` (butuh `cloudflared`). Selama jalan, aplikasi bisa dibuka siapa pun yang tahu alamatnya.
+3. Buka alamat yang tercetak, masuk, lalu di **Kanal** isi phone number ID, access token, dan app secret.
+4. Tempel Callback URL dan verify token dari halaman itu ke Meta (WhatsApp, Configuration), lalu subscribe `messages`.
+
+Token sementara dari API Setup berlaku beberapa jam; untuk lebih lama pakai token system user. Alamat dari `scripts/publik.sh` berganti setiap dijalankan, jadi Callback URL harus ikut diganti. Setelah di-deploy, isi `PUBLIC_URL` dengan alamat tetapnya. WhatsApp hanya menerima balasan biasa dalam 24 jam sejak pesan terakhir buyer.
+
+## Contoh pemakaian (Usage example)
+
+### Mencoba alur lengkap di demo
+
+1. Buka [dealora.insm.web.id](https://dealora.insm.web.id) dan klik **Coba demo**. Tokonya sudah berisi delapan deal contoh.
+2. Buka **Tes agen**, lalu tulis sebagai buyer: `sepatu hitam 42 bisa 460rb? ambil 1, transfer`.
+3. Agen mengulang rinciannya atau menawar balik. Jawab `iya benar`, lalu tautan invoice muncul di chat.
+4. Buka tautan itu dan bayar. Di aplikasi live, pembayarannya lewat halaman uji DOKU; di komputer sendiri tanpa kunci DOKU, tombol **Bayar (simulasi)** langsung melunasinya. Dealnya lalu pindah ke **Terbayar**.
+5. Untuk melihat persetujuan owner, buka deal **Budi** di **Menunggu Anda**. Ia minta Rp445.000, di bawah harga terendah Rp450.000. Setujui, tawarkan harga lain, atau tolak.
+6. Buka **Langkah agen** di halaman deal untuk melihat tool yang dipanggil dan hasilnya.
+
+### Tahap sebuah deal
+
+1. **Produk dan batas:** owner menambah produk satu per satu atau mengimpor CSV, lalu mengisi harga jual, harga terendah, modal, dan stok. Untung adalah harga dikurangi modal; kemasan dan biaya lain dimasukkan owner ke modal, dan ongkir dibayar buyer di luar invoice. Produk bisa berupa barang, unit tunggal (rumah, mobil), atau jasa.
+2. **Negosiasi:** buyer menawar di chat. Agen boleh turun sampai harga terendah, dan tidak di bawah modal.
+3. **Menunggu owner:** tawaran di luar batas berhenti di sini sampai owner memutuskan.
+4. **Menunggu bayar:** stok ditahan dan tautan invoice (`/i/TOKEN`) terkirim ke chat. Unit tunggal bisa memakai *booking fee*. COD hanya ada bila owner menyalakannya; uangnya dibayar ke kurir, lalu owner menandainya. Bila lewat waktu, stok dilepas dan buyer dikabari.
+5. **Terbayar:** buyer dikabari, stok fisik berkurang, dan stok di semua kanal disamakan.
+
+### Lewat API
+
+```bash
+curl -c sesi.txt -X POST http://localhost:8080/api/demo/session   # buat toko demo
+curl -b sesi.txt http://localhost:8080/api/state                  # lihat isinya
+```
+
+## Akun demo (Demo credentials)
+
+**Tidak perlu email atau password.** Klik **Coba demo** di [dealora.insm.web.id](https://dealora.insm.web.id). Setiap pengunjung mendapat toko sendiri yang tidak terlihat pengunjung lain, dan toko itu dihapus setelah 7 hari. Isinya bisa dikembalikan ke awal lewat **Pengaturan**, **Kembalikan data contoh**.
+
+Semua nama buyer, produk, dan transaksi di toko demo adalah data buatan.
+
+Saat dijalankan sendiri, akun owner bisa dibuat dari terminal:
+
+```bash
+go run ./cmd/owner -email owner@contoh.id -store "Toko Contoh" -sample   # lalu ketik password
+```
+
+`-sample` mengisi toko dengan deal contoh dan ditolak di `production`. Tanpa itu, tokonya kosong.
+
+## Dokumentasi teknis
+
+### Struktur direktori
 
 ```text
 .
@@ -43,88 +189,31 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 
 Batas ini dijaga `internal/arch_test.go`: arah import, dan setiap tabel hanya boleh disentuh modul pemiliknya. Agen tidak punya akses SQL, dan portnya tidak memuat aksi untuk memutuskan approval atau mengonfirmasi pembayaran.
 
-## Menjalankan Secara Lokal
+### Keamanan
 
-Butuh Go 1.26+ dan Node 22+.
+Sesi disimpan di cookie `HttpOnly`, dan password memakai Argon2id. Semua tabel operasional punya `store_id`, dan toko selalu diambil dari sesi, bukan dari body atau header. Token kanal dienkripsi di database.
 
-```bash
-cd web && npm ci && npm run build && cd ..   # bangun dashboard, lalu disematkan ke binary
-go run ./cmd/server                          # buka http://localhost:8080
-```
+### Cara kerja agen
 
-Tanpa langkah pertama, API tetap jalan dan halaman utama menampilkan petunjuk build. Saat mengubah tampilan, jalankan server lalu `cd web && npm run dev`.
+- **Alokasi antar-permintaan** (`internal/agent/agent.go`) deterministik.
+- **Mencari produk** (`internal/modules/catalog/search.go`): agen mencari di katalog dari kata buyer, bertanya bila beberapa cocok, dan menutup tawaran lama saat buyer pindah produk. Keterangan produk hanya dijawab dari isi katalog.
+- **Percakapan buyer** (`internal/agent/loop.go`) dijalankan model lewat tool, maksimal 12 langkah per run. Run disimpan tiap langkah, berhenti saat butuh approval owner, dan bisa diteruskan setelah restart.
+- **Rencana kerja:** agen memecah deal menjadi tahap (cek, nego, approval, reservasi, bayar). Kemajuannya ditandai server dari hasil tool, bukan dari pengakuan model.
+- **Sub-agent** (`internal/agent/subagents.go`), dipisah menurut hak akses:
 
-Gambar produk di halaman depan (`web/public/landing/*.webp`) adalah tangkapan layar dashboard. Ambil ulang bila tampilan dashboard atau data contoh berubah.
+  | Peran | Boleh melihat | Hasilnya untuk |
+  |---|---|---|
+  | Sales | Harga jual, stok, dan deal buyer itu sendiri | Buyer |
+  | Analis harga | Harga, modal, dan batas toko (hanya baca) | Kartu approval owner |
+  | Analis stok | Stok dan permintaan pesaing (hanya baca) | Kartu approval owner |
+  | Pemeriksa | Jawaban sales dan fakta deal | Menahan jawaban yang berisi janji kosong |
 
-Halaman pertama menawarkan dua jalan masuk:
+  Kedua analis bekerja paralel begitu ada approval. Hasilnya tidak pernah dikirim ke agen sales.
+- **Persetujuan buyer dijaga server:** model hanya bisa mencatat harga yang ditulis buyer, dan hanya bisa menerima tawaran yang sudah dilihat buyer. Jawaban seperti "sedang diproses" ditahan bila belum ada yang diproses.
+- **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
+- **Multi-model:** urutan bawaan `nvidia > openrouter > gemini > groq > cerebras`, dengan Nemotron 3.5 Super sebagai utama. Model yang gagal, lambat, atau kena limit diistirahatkan dan diganti otomatis, termasuk di tengah percakapan. Bila semuanya gagal, negosiator berbasis aturan mengambil alih.
 
-- **Coba demo tanpa akun:** aplikasi yang sama, tetapi tokonya sudah berisi delapan deal contoh. Setiap pengunjung mendapat toko sendiri, yang dihapus setelah sesinya habis (7 hari).
-- **Owner:** toko kosong yang dimulai dari mengisi produk dan batas agen. Akun dibuat dari terminal, tidak ada pendaftaran lewat web.
-
-  ```bash
-  go run ./cmd/owner -email owner@contoh.id -store "Toko Contoh"   # lalu ketik password
-  ```
-
-  Untuk pengembangan, tambahkan `-sample` supaya tokonya langsung berisi deal contoh. Data tersimpan di `DB_PATH`, jadi tetap ada setelah server dinyalakan ulang. Pilihan ini ditolak di production.
-
-Sesi disimpan di cookie `HttpOnly`, password memakai Argon2id. Semua tabel operasional punya `store_id`, dan toko selalu diambil dari sesi, bukan dari body atau header. Data dari versi sebelum ada toko dipindah ke toko 1 dan belum punya pemilik.
-
-### Alur aplikasi
-
-Menu samping (tab bawah di HP): Ringkasan, Deal per tahap, Chat, Produk, Invoice, Kanal, dan Pengaturan. Di HP, Invoice dibuka dari Deal dan Kanal dari Pengaturan. Kerangkanya di `web/src/Shell.tsx`.
-
-1. **Produk dan batas:** owner menambah produk satu per satu atau mengimpor CSV, lalu mengisi harga jual, harga terendah, modal, dan stok. Untung dihitung dari harga dikurangi modal; kemasan dan biaya lain dimasukkan owner ke modal, dan ongkir dibayar buyer di luar invoice. Produk bisa berupa barang, unit tunggal (rumah, mobil), atau jasa.
-2. **Negosiasi:** buyer menawar di chat. Agen boleh turun sampai harga terendah, dan tidak di bawah modal. Invoice baru dibuat setelah buyer mengiyakan isi, jumlah, harga, dan cara bayarnya.
-3. **Menunggu owner:** tawaran di luar batas berhenti di sini. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat dan mengunci deal sendiri.
-4. **Menunggu bayar:** stok ditahan dan tautan invoice (`/i/TOKEN`) terkirim ke chat. Unit tunggal bisa memakai booking fee. COD hanya ada bila owner menyalakannya di Pengaturan, dan setiap pesanan COD menunggu persetujuan owner; uangnya dibayar ke kurir, lalu owner menandainya. Bila lewat waktu, stok dilepas dan buyer dikabari.
-5. **Terbayar:** buyer dikabari, stok fisik berkurang, dan semua kanal disamakan.
-
-Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Tes agen** meniru HP buyer tanpa kanal sungguhan; di HP tautannya ada di Pengaturan.
-
-### Menyambungkan layanan sungguhan
-
-Salin `.env.example` ke `.env`, isi yang dipakai, lalu jalankan ulang server. Semuanya boleh dikerjakan terpisah dan dalam urutan apa pun; yang kosong tetap simulasi. Jangan pernah memasukkan kunci ke git atau chat.
-
-**1. AI.** Buat kunci gratis di [build.nvidia.com](https://build.nvidia.com) (`NVIDIA_API_KEY`), dan satu cadangan di [openrouter.ai](https://openrouter.ai) (`OPENROUTER_API_KEY`). Bila semua gagal, agen memakai aturan tetap. Uji dengan `go run ./cmd/eval`.
-
-**2. Telegram.** Tidak butuh alamat publik.
-1. Isi `SECRET_KEY` dengan hasil `openssl rand -hex 32`.
-2. Kirim `/newbot` ke [@BotFather](https://t.me/BotFather) dan salin tokennya.
-3. Masuk dengan akun owner, buka **Kanal**, tempel tokennya. Satu bot hanya boleh dipakai satu server yang sedang jalan.
-
-**3. DOKU sandbox.** Daftar di [sandbox.doku.com](https://sandbox.doku.com/bo/sandbox-registration), lalu isi `DOKU_CLIENT_ID` dan `DOKU_SECRET_KEY`. Hanya sandbox yang dipakai, jadi tidak ada uang sungguhan. Status pembayaran ditanyakan berkala ke DOKU, sehingga tetap jalan tanpa alamat publik; notifikasi DOKU dipakai bila `PUBLIC_URL` https.
-
-**4. WhatsApp.** Butuh alamat https, karena Meta mengirim pesan ke server ini.
-1. Buat aplikasi di [Meta for Developers](https://developers.facebook.com/apps), tambahkan WhatsApp, dan daftarkan nomor penerima uji di API Setup.
-2. Jalankan `scripts/publik.sh` (butuh `cloudflared`). Selama jalan, aplikasi bisa dibuka siapa pun yang tahu alamatnya.
-3. Buka alamat yang tercetak, masuk, lalu di **Kanal** isi phone number ID, access token, dan app secret.
-4. Tempel Callback URL dan verify token dari halaman itu ke Meta (WhatsApp, Configuration), lalu subscribe `messages`.
-
-Token sementara dari API Setup berlaku beberapa jam; untuk lebih lama pakai token system user. Alamat dari `scripts/publik.sh` berganti setiap dijalankan, jadi Callback URL harus ikut diganti. Setelah di-deploy, isi `PUBLIC_URL` dengan alamat tetapnya. WhatsApp hanya menerima balasan biasa dalam 24 jam sejak pesan terakhir buyer.
-
-Cek health endpoint:
-
-```bash
-curl http://localhost:8080/health
-```
-
-Variabel lingkungan: `PORT` (8080), `DB_PATH` (`deal-closer.db`), `PUBLIC_URL` (`http://localhost:PORT`), `PAYMENT_WEBHOOK_SECRET` (wajib bila memakai webhook eksternal), dan `APP_ENV`:
-
-| `APP_ENV` | Perilaku |
-|---|---|
-| `development` (bawaan), `demo` | Data demo, kanal simulator, dan pembayaran sandbox aktif |
-| `production` | Wajib ada webhook secret, cookie `Secure`, tanpa endpoint demo. Belum bisa dipakai berjualan: biaya per kanal dan adapternya baru dipasang di mode demo |
-
-Pendaftaran akun owner lewat web (`POST /api/register`) hanya terbuka di `development`. Di `demo` dan `production` formulirnya memberi tahu bahwa pendaftaran belum dibuka; atur dengan `REGISTER=true` atau `false`.
-
-Nilai lain membuat server menolak jalan. Isi `TRUST_PROXY=true` bila server di belakang reverse proxy, supaya batas percobaan login dihitung per alamat pengunjung.
-
-Membuka toko demo lewat API:
-
-```bash
-curl -c sesi.txt -X POST http://localhost:8080/api/demo/session
-curl -b sesi.txt http://localhost:8080/api/state
-```
+### Endpoint
 
 Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token`, `demo`) di [`openapi/openapi.yaml`](./openapi/openapi.yaml). Jawaban gagal selalu berbentuk `{"code","message","request_id"}`.
 
@@ -161,50 +250,48 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token
 
 Telegram dan WhatsApp tersambung sungguhan bila diisi. Shopify, Shopee, serta Tokopedia & TikTok Shop adalah simulator.
 
-### Agen
+Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
 
-- **Alokasi antar-permintaan** (`internal/agent/agent.go`) deterministik.
-- **Mencari produk** (`internal/modules/catalog/search.go`): agen mencari di katalog dari kata buyer, bertanya bila beberapa cocok, dan menutup tawaran lama saat buyer pindah produk. Keterangan produk hanya dijawab dari isi katalog.
-- **Percakapan buyer** (`internal/agent/loop.go`) dijalankan model lewat tool, maksimal 12 langkah per run. Run disimpan tiap langkah, berhenti saat butuh approval owner, dan bisa diteruskan setelah restart.
-- **Rencana kerja:** agen memecah deal menjadi tahap (cek, nego, approval, reservasi, bayar). Kemajuannya ditandai server dari hasil tool, bukan dari pengakuan model.
-- **Sub-agent** (`internal/agent/subagents.go`), dipisah menurut hak akses:
-
-  | Peran | Boleh melihat | Hasilnya untuk |
-  |---|---|---|
-  | Sales | Harga normal, stok, dan deal buyer itu sendiri | Buyer |
-  | Analis harga | Harga, modal, dan batas toko (hanya baca) | Kartu approval owner |
-  | Analis stok | Stok dan permintaan pesaing (hanya baca) | Kartu approval owner |
-  | Pemeriksa | Jawaban sales dan fakta deal | Menahan jawaban yang berisi janji kosong |
-
-  Kedua analis bekerja paralel begitu ada approval. Hasilnya tidak pernah dikirim ke agen sales.
-- **Persetujuan buyer dijaga server:** model hanya bisa mencatat harga yang ditulis buyer, dan hanya bisa menerima tawaran yang sudah dilihat buyer. Jawaban seperti "sedang diproses" ditahan bila belum ada yang diproses.
-- **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
-- **Multi-model:** urutan bawaan `nvidia > openrouter > gemini > groq > cerebras`, dengan Nemotron 3.5 Super sebagai utama. Model yang gagal, lambat, atau kena limit diistirahatkan dan diganti otomatis, termasuk di tengah percakapan. Bila semuanya gagal, negosiator berbasis aturan mengambil alih.
-
-Salin `.env.example` menjadi `.env`, isi minimal satu kunci, lalu jalankan server. Eval perilaku dengan model asli:
+### Pengujian
 
 ```bash
+make check      # lint, vet, test, race, eval aturan, dan build tampilan (sama dengan CI)
+make types      # perbarui tipe TypeScript setelah mengubah openapi.yaml
+```
+
+Perilaku agen diuji dengan 36 skenario percakapan. Tiap skenario memeriksa hasil di database, bukan hanya kalimatnya.
+
+```bash
+go run ./cmd/eval -rules   # aturan tetap, tanpa kunci; ikut dijalankan CI
 go run ./cmd/eval          # tiap model yang punya kunci diuji terpisah
-go run ./cmd/eval -rules   # negosiator aturan, tanpa kunci
-go run ./cmd/eval -chat -model gemini -simpan hasil.jsonl   # chat asli dan pembeli tiruan; ulangi untuk melanjutkan
+go run ./cmd/eval -chat -model gemini -simpan hasil.jsonl   # percakapan utuh; ulangi untuk melanjutkan
 go run ./cmd/eval -juri -simpan hasil.jsonl                 # nilai percakapannya dengan Claude Code, satu panggilan
 ```
 
-Hasil 23 Desember 2026 lewat NVIDIA, tiap model diuji sendiri tanpa failover:
-
-| Model | Hasil |
+| Diuji | Hasil |
 |---|---|
-| Nemotron 3.5 Super (utama) | 10/11 dan 11/11 di kode terakhir (sekali tidak menyusun rencana, deal tetap benar) |
-| Nemotron 3 Ultra (cadangan) | 11/11, diuji sebelum perbaikan terakhir |
-| Nemotron 3.5 Lightning (cadangan terakhir) | 8/11 karena perilaku, lalu 4/11 karena timeout; belum diuji ulang |
+| Aturan tetap, 29 Desember 2026 | 36 dari 36 skenario |
+| Nemotron 3.5 Super, 28 Desember 2026 | 24 dari 25 skenario yang ada saat itu |
 
-NVIDIA sempat timeout dan membalas 429 saat beberapa eval berjalan bersamaan, jadi siapkan provider kedua untuk demo.
+Layanan AI gratis punya batas pemakaian, jadi siapkan lebih dari satu provider untuk demo.
 
-Pesanan yang sudah final di marketplace langsung mengurangi stok fisik dan tidak bisa dikalahkan buyer lain. Bila stoknya sudah dijanjikan, pesanan ditandai `conflict` untuk admin.
+Gambar di halaman depan (`web/public/landing/*.webp`) adalah tangkapan layar dashboard dengan data contoh. Ambil ulang bila tampilannya berubah.
 
-Pemeriksaan (sama dengan yang dijalankan CI):
+## Lisensi dan sumber (License & acknowledgments)
 
-```bash
-make check      # lint, vet, test, race, eval aturan, dan build frontend
-make types      # perbarui tipe TypeScript setelah mengubah openapi.yaml
-```
+**Hak cipta © 2026 Tim Dealora.** Kode ini dibuka untuk ditinjau dalam rangka Tech League 2026. Penggunaan ulang, penyalinan, atau penyebaran di luar penilaian lomba memerlukan izin tertulis dari tim. Komponen pihak ketiga di bawah ini tetap mengikuti lisensinya masing-masing.
+
+| Komponen | Lisensi |
+|---|---|
+| Go dan `golang.org/x/crypto` | BSD-3-Clause |
+| `modernc.org/sqlite` | BSD-3-Clause |
+| `kin-openapi` (hanya untuk tes) | MIT |
+| React, React DOM, Vite, Tailwind CSS | MIT |
+| TypeScript | Apache-2.0 |
+| Font Funnel Display dan Funnel Sans, lewat Fontsource | OFL-1.1 |
+| Ikon Lucide | ISC |
+| Logo kanal dari Simple Icons | CC0-1.0 |
+
+- **Desain:** tata letak dan gerak halaman depan mengacu pada template [Sola](https://sola.framer.media) untuk Framer. Teks, warna, gambar produk, dan logo Dealora dibuat untuk proyek ini.
+- **Layanan:** NVIDIA NIM, Gemini API, DOKU, Telegram Bot API, dan WhatsApp Cloud API dipakai menurut ketentuan masing-masing.
+- **Merek:** WhatsApp, Telegram, Shopee, Shopify, Tokopedia, dan TikTok Shop milik pemiliknya masing-masing. Dealora tidak berafiliasi dengan mereka.
