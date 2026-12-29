@@ -367,6 +367,19 @@ func (e *Engine) checkBuyerPrice(ctx context.Context, c conversation, qty int, p
 	if price == v.ListPrice || contains(said, price) || (qty > 0 && contains(said, price*domain.Rupiah(qty))) {
 		return nil
 	}
+	d, err := e.currentDemand(ctx, c)
+	if err != nil {
+		return err
+	}
+	if d != nil {
+		o, err := e.cfg.Deals.OpenOffer(ctx, d.ID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if err == nil && o.Price == price {
+			return fmt.Errorf("%w: %s adalah tawaran kita yang masih terbuka, bukan tawaran buyer. Bila ia menyetujuinya, panggil accept_offer. Bila belum, jawab pesannya", domain.ErrInvalidInput, price)
+		}
+	}
 	return fmt.Errorf("%w: buyer tidak pernah menyebut harga %s. Jangan menawar atas namanya, tanyakan harga yang ia mau", domain.ErrInvalidInput, price)
 }
 

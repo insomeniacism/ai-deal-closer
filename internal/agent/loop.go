@@ -463,7 +463,7 @@ var (
 // tawaran kita masih terbuka karena model belum menerapkannya.
 func (e *Engine) offerAgreed(ctx context.Context, c conversation) (bool, error) {
 	d, err := e.currentDemand(ctx, c)
-	if err != nil || d == nil || d.Status != "new" {
+	if err != nil || d == nil || !undecided(d.Status) {
 		return false, err
 	}
 	if _, err := e.cfg.Deals.OpenOffer(ctx, d.ID); errors.Is(err, domain.ErrNotFound) {

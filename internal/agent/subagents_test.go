@@ -213,3 +213,31 @@ func TestPersetujuanBuyerTidakDiabaikan(t *testing.T) {
 	w.want(lastMessage, "Siap, Rp475.000.")
 	w.want(`SELECT count(*) FROM messages WHERE text LIKE 'Admin akan%'`, "0")
 }
+
+// Terjadi di demo: buyer membalas follow-up dengan "oke kak, lanjut ya", tetapi
+// model mencatat harga tawaran toko sebagai tawaran buyer. Alokasi untuk buyer
+// lain sudah mengubah status deal-nya menjadi needs_approval.
+func TestSetujuSetelahFollowUpTidakDitanyaHargaLagi(t *testing.T) {
+	m := &script{steps: []step{
+		calls("submit_offer", `{"qty":1,"price":430000,"payment":"transfer"}`),
+		calls("counteroffer", `{}`),
+		text("Bisa di 475rb untuk 1 pasang, bayar transfer. Setuju?"),
+		calls("submit_offer", `{"qty":1,"price":475000,"payment":"transfer"}`),
+		text("Maaf Kak, saya salah tangkap. Harga berapa yang Kak mau?"),
+		calls("accept_offer", `{}`),
+		calls("reserve_stock", `{}`),
+		text("Siap, Rp475.000."),
+	}}
+	w := newWorld(t, m)
+	w.chat("1 pasang 430rb transfer")
+	_, err := w.db.ExecContext(t.Context(), `UPDATE demands SET status = 'needs_approval'`)
+	w.ok(err)
+	w.ok(w.Say(t.Context(), 1, "oke kak, lanjut ya"))
+	w.want(lastMessage, "Siap, Rp475.000.")
+	w.want(`SELECT price || ' ' || status FROM demands`, "475000 reserved")
+	w.want(`SELECT count(*) FROM messages WHERE text LIKE '%salah tangkap%'`, "0")
+	ms := m.seen[4].Messages
+	if got := ms[len(ms)-1].Text; !strings.Contains(got, "accept_offer") {
+		t.Errorf("penolakan tidak menunjuk alat yang benar: %s", got)
+	}
+}
