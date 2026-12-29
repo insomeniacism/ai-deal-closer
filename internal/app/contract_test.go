@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -185,6 +186,15 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.post(chat+"/replies", `{"text":"Saya bantu langsung ya"}`, 200)
 	c.post(chat+"/deal", `{"qty":1,"price":440000,"payment":"transfer"}`, 200)
 	c.post(chat+"/release", "", 200)
+	for _, buyer := range []string{"Rina", "Tono"} {
+		_, chat := c.quietChat(buyer, "Sepatu ukuran 42 bisa 430rb? Transfer", 4*time.Hour)
+		if buyer == "Rina" {
+			c.post(chat+"/follow-up", `{"text":"Masih berminat?"}`, 200)
+		} else {
+			c.post(chat+"/follow-up/skip", "", 200)
+		}
+	}
+	c.get("/api/sales?days=30")
 	c.state()
 	c.post("/api/logout", "", 200)
 

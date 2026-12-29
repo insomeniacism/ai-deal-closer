@@ -21,7 +21,7 @@ export const nav = [
 export const action = { demo: "Coba demo", busy: "Menyiapkan…", login: "Masuk", owner: "Masuk sebagai owner" };
 
 export const hero = {
-  badge: { tag: "Demo", text: "Delapan deal siap dibuka", href: "#demo" },
+  badge: { tag: "Demo", text: "Sembilan deal siap dibuka", href: "#demo" },
   title: "Agen AI yang melayani tawar-menawar sampai buyer membayar.",
   text: "Anda menentukan harga terendahnya. Agen membalas tawaran di chat, menghitung untungnya, menahan stok, lalu mengirim invoice.",
   more: "Lihat cara kerja",
@@ -144,7 +144,7 @@ export const timeline = {
   action: "Buka toko demo",
   image: shot("papan", 2080, 1048, "Papan deal toko demo: negosiasi, menunggu owner, menunggu bayar, dan terbayar"),
   items: [
-    { step: "Langkah 1", title: "Lihat deal yang berjalan", text: "Delapan deal contoh sudah terisi, dari yang masih ditawar sampai yang sudah terbayar." },
+    { step: "Langkah 1", title: "Lihat deal yang berjalan", text: "Sembilan deal contoh sudah terisi, dari yang masih ditawar sampai yang sudah terbayar." },
     { step: "Langkah 2", title: "Putuskan tawaran Budi", text: "Ia minta Rp445.000, Rp5.000 di bawah harga terendah. Setujui, tawarkan harga lain, atau tolak." },
     { step: "Langkah 3", title: "Tawar sebagai buyer", text: "Buka Tes agen dan tawar serendah mungkin. Batasnya sama dengan yang baru Anda lihat." },
     { step: "Langkah 4", title: "Bayar, lalu cek hasilnya", text: "Setelah pembayaran simulasi masuk, dealnya pindah ke Terbayar dan invoicenya lunas." },

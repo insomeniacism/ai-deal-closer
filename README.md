@@ -12,11 +12,13 @@ Model mengusulkan, server memeriksa batasnya, dan owner memutuskan pengecualian.
 
 ## Fitur utama (Key features)
 
-1. **Negosiasi di chat.** Agen mencari produk, mencatat tawaran, dan menawar balik lewat *tool calling*. Harga balasannya dihitung server, tidak lebih rendah dari harga terendah maupun modal.
-2. **Persetujuan owner (*human-in-the-loop*).** Tawaran di luar batas dan setiap pesanan COD menghentikan agen. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat.
+1. **Negosiasi di chat.** Agen mencari produk, mencatat tawaran, dan menawar balik lewat *tool calling*, juga untuk beberapa produk dalam satu pesanan. Harga balasannya dihitung server, tidak lebih rendah dari harga terendah maupun modal.
+2. **Persetujuan owner (*human-in-the-loop*).** Tawaran di luar batas dan setiap pesanan COD menghentikan agen. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat. Setiap langkah agen dan keputusan owner tercatat di halaman deal.
 3. **Stok ditahan, lalu invoice terkirim.** Invoice baru dibuat setelah buyer mengiyakan isi, jumlah, harga, dan cara bayarnya. Bila tidak dibayar tepat waktu, stok dilepas lagi. Dua buyer tidak bisa mendapat unit terakhir yang sama.
-4. **Jejak keputusan.** Setiap langkah agen, hitungan harga, dan keputusan owner tercatat dan bisa dibuka di halaman deal.
-5. **Katalog dan kanal.** Beberapa produk dalam satu pesanan, impor CSV, serta Telegram dan WhatsApp. Marketplace (Shopify, Shopee, Tokopedia, TikTok Shop) masih **simulator**.
+4. **Follow-up dengan persetujuan owner.** Buyer yang diam tiga jam setelah dijawab, atau yang invoicenya hampir lewat batas, muncul di Ringkasan dengan pesan siap kirim. Owner mengirim, mengubah, atau melewatinya.
+5. **Pemantauan penjualan.** Omzet, untung, dan jumlah pesanan 7 atau 30 hari dibandingkan periode sebelumnya, omzet per hari, produk terlaris, hasil per kanal, dan berapa chat yang sampai dibayar.
+
+Chat berjalan di Telegram dan WhatsApp. Marketplace (Shopify, Shopee, Tokopedia, TikTok Shop) masih **simulator**.
 
 Pembayaran memakai DOKU *sandbox* atau simulasi, jadi tidak ada uang sungguhan yang berpindah.
 
@@ -121,12 +123,13 @@ Token sementara dari API Setup berlaku beberapa jam; untuk lebih lama pakai toke
 
 ### Mencoba alur lengkap di demo
 
-1. Buka [dealora.insm.web.id](https://dealora.insm.web.id) dan klik **Coba demo**. Tokonya sudah berisi delapan deal contoh.
+1. Buka [dealora.insm.web.id](https://dealora.insm.web.id) dan klik **Coba demo**. Tokonya sudah berisi sembilan deal contoh dan riwayat penjualan dua bulan.
 2. Buka **Tes agen**, lalu tulis sebagai buyer: `sepatu hitam 42 bisa 460rb? ambil 1, transfer`.
 3. Agen mengulang rinciannya atau menawar balik. Jawab `iya benar`, lalu tautan invoice muncul di chat.
 4. Buka tautan itu dan bayar. Di aplikasi live, pembayarannya lewat halaman uji DOKU; di komputer sendiri tanpa kunci DOKU, tombol **Bayar (simulasi)** langsung melunasinya. Dealnya lalu pindah ke **Terbayar**.
 5. Untuk melihat persetujuan owner, buka deal **Budi** di **Menunggu Anda**. Ia minta Rp445.000, di bawah harga terendah Rp450.000. Setujui, tawarkan harga lain, atau tolak.
-6. Buka **Langkah agen** di halaman deal untuk melihat tool yang dipanggil dan hasilnya.
+6. Di **Ringkasan**, kirim pesan di **Perlu follow-up** untuk Rina yang belum membalas, lalu balas sebagai Rina di **Tes agen**. Hasil penjualannya ada di menu **Penjualan**.
+7. Buka **Langkah agen** di halaman deal untuk melihat tool yang dipanggil dan hasilnya.
 
 ### Tahap sebuah deal
 
@@ -174,7 +177,8 @@ go run ./cmd/owner -email owner@contoh.id -store "Toko Contoh" -sample   # lalu 
 │   │   ├── deals/          # Permintaan, tawaran, approval, janji stok, order (ledger anti-oversell)
 │   │   ├── conversations/  # Chat, run agen, tugas sub-agent, jejak audit
 │   │   ├── channels/       # Telegram, WhatsApp, simulator marketplace, webhook pesanan
-│   │   └── reports/        # Potret dashboard; tidak punya tabel
+│   │   ├── followups/      # Usulan follow-up dan keputusan owner atasnya
+│   │   └── reports/        # Potret dashboard dan laporan penjualan; tidak punya tabel
 │   ├── agent/              # Loop agen, tool, sub-agent; akses data hanya lewat ports.go
 │   ├── doku/               # Klien DOKU Checkout (sandbox)
 │   ├── llm/                # Klien provider dan failover
@@ -210,6 +214,7 @@ Sesi disimpan di cookie `HttpOnly`, dan password memakai Argon2id. Semua tabel o
 
   Kedua analis bekerja paralel begitu ada approval. Hasilnya tidak pernah dikirim ke agen sales.
 - **Persetujuan buyer dijaga server:** model hanya bisa mencatat harga yang ditulis buyer, dan hanya bisa menerima tawaran yang sudah dilihat buyer. Jawaban seperti "sedang diproses" ditahan bila belum ada yang diproses.
+- **Follow-up** (`internal/modules/followups`) diusulkan aturan server, bukan model. Teksnya disusun dari harga, stok, dan tagihan yang tercatat, jadi tidak memakai kuota AI dan tidak bisa menjanjikan diskon baru. Satu deal paling banyak mendapat satu follow-up, dan tidak ada usulan untuk buyer yang sudah menolak atau chat yang dipegang owner.
 - **Batas wewenang model:** tool terikat ke satu buyer, hasilnya tidak memuat HPP atau batas mandat, tautan bayar ditulis server, dan jawaban dengan nominal tanpa dasar tidak dikirim.
 - **Multi-model:** urutan bawaan `nvidia > openrouter > gemini > groq > cerebras`, dengan Nemotron 3.5 Super sebagai utama. Model yang gagal, lambat, atau kena limit diistirahatkan dan diganti otomatis, termasuk di tengah percakapan. Bila semuanya gagal, negosiator berbasis aturan mengambil alih.
 
@@ -222,6 +227,7 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token
 | `POST /api/demo/session` | Buat toko demo sendiri |
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | Sesi owner |
 | `GET /api/state` | Potret lengkap untuk dashboard |
+| `GET /api/sales?days=7` | Laporan penjualan 7 atau 30 hari (WIB) dan periode sebelumnya |
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
 | `POST /api/demo/reset` | Kembalikan data contoh (hanya toko demo) |
 | `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, isian awal produk baru (diskon dan waktu bayar; produk yang sudah ada tidak berubah), dan apakah toko menerima COD |
@@ -236,6 +242,7 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token
 | `POST /api/conversations/{id}/messages` | Pesan buyer berikutnya: `text` |
 | `POST /api/conversations/{id}/takeover`, `/release` | Owner mengambil alih chat / mengembalikannya ke agen |
 | `POST /api/conversations/{id}/replies` | Balasan owner di chat yang diambil alih: `text` |
+| `POST /api/conversations/{id}/follow-up`, `/follow-up/skip` | Kirim (`text`) atau lewati follow-up yang diusulkan; `409` bila keadaan chatnya sudah berubah |
 | `POST /api/conversations/{id}/deal` | Owner mengunci kesepakatan dan mengirim tautan bayar |
 | `GET /i/{token}`, `GET /api/invoices/{token}` | Halaman invoice buyer dan isinya |
 | `POST /api/invoices/{token}/pay` | Buka halaman bayar DOKU; tanpa DOKU langsung lunas (simulasi) |

@@ -304,7 +304,12 @@ func (l *Ledger) fulfill(ctx context.Context, tx *sql.Tx, promiseID int64) error
 	if err := l.leaveReplacements(ctx, tx, demandID); err != nil {
 		return err
 	}
-	return l.setStatus(ctx, tx, demandID, "fulfilled")
+	s, err := product(ctx, tx, l.store, domain.Demand{SKUID: skuID, Items: items[demandID]})
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE demands SET status = 'fulfilled', sold_cogs = ? WHERE id = ? AND store_id = ?`, s.COGS, demandID, l.store)
+	return err
 }
 
 // Release melepas janji aktif (mis. buyer batal) dan mempromosikan waitlist.

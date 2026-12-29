@@ -56,12 +56,16 @@ type row struct {
 	WebhookPath   string `json:"webhook_path"`
 	VerifyToken   string `json:"verify_token"`
 	ConvID        int64  `json:"conversation_id"`
+	Kind          string `json:"kind"`
+	DueAt         int64  `json:"due_at"`
 }
 
 type snapshot struct {
 	SKUs, Demands, Promises, Approvals, Orders, Channels, Traces []row
 	Conversations, Messages, Runs, Tasks, Accounts               []row
 	StoreID                                                      int64 `json:"store_id"`
+	FollowUps                                                    []row `json:"follow_ups"`
+	Sales                                                        salesTotal
 	Restock                                                      struct{ Qty int }
 }
 

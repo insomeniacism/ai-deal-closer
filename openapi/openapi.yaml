@@ -103,6 +103,20 @@ paths:
         '200': { $ref: '#/components/responses/State' }
         '401': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /api/sales:
+    get:
+      operationId: getSales
+      summary: Perkembangan penjualan 7 atau 30 hari terakhir, dibandingkan periode sebelumnya
+      x-access: owner
+      parameters:
+        - { name: days, in: query, schema: { type: integer, enum: [7, 30], default: 7 } }
+      responses:
+        '200':
+          description: Laporan penjualan
+          content: { application/json: { schema: { $ref: '#/components/schemas/SalesReport' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/events:
     get:
       operationId: streamEvents
@@ -371,6 +385,39 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/follow-up:
+    post:
+      operationId: sendFollowUp
+      summary: Kirim follow-up yang diusulkan, apa adanya atau setelah diubah owner
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/OwnerReply' } } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/conversations/{id}/follow-up/skip:
+    post:
+      operationId: skipFollowUp
+      summary: Lewati follow-up yang diusulkan
+      x-access: owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { $ref: '#/components/responses/State' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
@@ -943,7 +990,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, accounts, restock, defaults]
+      required: [skus, channels, demands, promises, approvals, orders, offers, conversations, messages, tasks, runs, traces, accounts, restock, defaults, sales, follow_ups]
       properties:
         skus: { type: array, items: { $ref: '#/components/schemas/Sku' } }
         channels: { type: array, items: { $ref: '#/components/schemas/Channel' } }
@@ -960,6 +1007,76 @@ components:
         accounts: { type: array, items: { $ref: '#/components/schemas/ChannelAccount' } }
         restock: { $ref: '#/components/schemas/Restock' }
         defaults: { $ref: '#/components/schemas/Defaults' }
+        sales: { $ref: '#/components/schemas/SalesTotal' }
+        follow_ups: { type: array, items: { $ref: '#/components/schemas/FollowUp' } }
+    SalesTotal:
+      type: object
+      additionalProperties: false
+      required: [revenue, profit, orders]
+      properties:
+        revenue: { type: integer, format: int64, description: Uang yang diterima; untuk booking fee hanya booking fee-nya }
+        profit: { type: integer, format: int64, description: 'Harga dikurangi modal saat terjual; deal yang baru dibayar booking fee-nya belum dihitung' }
+        orders: { type: integer }
+    SalesReport:
+      type: object
+      additionalProperties: false
+      required: [days, total, previous, booking, daily, products, channels, funnel]
+      properties:
+        days: { type: integer, enum: [7, 30] }
+        total: { $ref: '#/components/schemas/SalesTotal' }
+        previous: { $ref: '#/components/schemas/SalesTotal' }
+        booking: { type: integer, format: int64, description: Bagian omzet yang baru booking fee }
+        daily: { type: array, items: { $ref: '#/components/schemas/SalesDay' } }
+        products: { type: array, items: { $ref: '#/components/schemas/ProductSales' } }
+        channels: { type: array, items: { $ref: '#/components/schemas/ChannelSales' } }
+        funnel: { $ref: '#/components/schemas/Funnel' }
+    SalesDay:
+      type: object
+      additionalProperties: false
+      required: [date, revenue, profit, orders]
+      properties:
+        date: { type: string, format: date }
+        revenue: { type: integer, format: int64 }
+        profit: { type: integer, format: int64 }
+        orders: { type: integer }
+    ProductSales:
+      type: object
+      additionalProperties: false
+      required: [sku_id, name, qty, revenue]
+      properties:
+        sku_id: { type: integer, format: int64 }
+        name: { type: string }
+        qty: { type: integer }
+        revenue: { type: integer, format: int64 }
+    ChannelSales:
+      type: object
+      additionalProperties: false
+      required: [channel, orders, revenue]
+      properties:
+        channel: { type: string }
+        orders: { type: integer }
+        revenue: { type: integer, format: int64 }
+    Funnel:
+      type: object
+      additionalProperties: false
+      description: Chat yang dimulai di periode ini, menurut tahap terjauhnya
+      required: [chats, bids, invoiced, paid]
+      properties:
+        chats: { type: integer }
+        bids: { type: integer }
+        invoiced: { type: integer }
+        paid: { type: integer }
+    FollowUp:
+      type: object
+      additionalProperties: false
+      required: [conversation_id, demand_id, kind, text, since, due_at]
+      properties:
+        conversation_id: { type: integer, format: int64 }
+        demand_id: { type: integer, format: int64, nullable: true }
+        kind: { type: string, enum: [quiet, unpaid] }
+        text: { type: string, description: Pesan yang disiapkan server }
+        since: { $ref: '#/components/schemas/Millis' }
+        due_at: { type: integer, format: int64, nullable: true }
     ChannelAccount:
       type: object
       additionalProperties: false

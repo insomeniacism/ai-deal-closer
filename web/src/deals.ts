@@ -1,4 +1,4 @@
-import type { Approval, Conversation, Demand, Invoice, Message, Offer, Order, Payment, Run, Sku, State } from "./api";
+import type { Approval, Conversation, Demand, FollowUp, Invoice, Message, Offer, Order, Payment, Run, Sku, State } from "./api";
 import { parse, paymentName, profitName, rupiah, when } from "./format";
 
 /** Tahap deal. */
@@ -26,6 +26,8 @@ export type Deal = {
   items?: Line[];
   demand?: Demand; chat?: Conversation; approval?: Approval; order?: Order; offer?: Terms;
   messages: Message[]; run?: Run;
+  /** Pesan yang disiapkan untuk buyer yang diam, menunggu Anda mengirimnya. */
+  followUp?: FollowUp;
 };
 
 export const termsOf = (json: string | null | undefined) => (json ? parse<Terms | null>(json, null) : null);
@@ -120,7 +122,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
   const href = d ? `#/deal/${d.id}` : `#/deal/c${chat!.id}`; // chat tanpa tawaran belum punya nomor deal
   return {
     key: href, href, sku, stage, now, problem, question, at: ended, buyer: d?.buyer ?? chat!.buyer, channel: d?.channel ?? chat!.channel,
-    demand: d, chat, approval, order, offer, messages, run, items: items.length ? items : undefined,
+    demand: d, chat, approval, order, offer, messages, run, followUp: chat && latest ? state.follow_ups.find((f) => f.conversation_id === chat.id) : undefined, items: items.length ? items : undefined,
   };
 }
 

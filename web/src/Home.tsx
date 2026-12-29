@@ -1,16 +1,18 @@
 import type { ReactNode } from "react";
+import type { Act } from "./App";
 import type { Session, State } from "./api";
 import { ChatList } from "./Chats";
 import { Rows } from "./DealBoard";
-import { needsYou, chatDeals, countLabel, paidOf, sumOf, valueOf, type Deal, type Stage } from "./deals";
+import { needsYou, chatDeals, countLabel, sumOf, valueOf, type Deal, type Stage } from "./deals";
 import { ago, paymentName, rupiah } from "./format";
+import { FollowUps } from "./FollowUp";
 import { Head } from "./Shell";
 import { GradientCanvas } from "./ui/GradientCanvas";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/ui";
 
 /** Layar pertama: yang perlu diputuskan, angka penting, deal terbaru, dan chat aktif. */
-export function Home({ deals, state, session }: { deals: Deal[]; state: State; session: Session }) {
+export function Home({ deals, state, session, act }: { deals: Deal[]; state: State; session: Session; act: Act }) {
   const selling = state.skus.filter((s) => !s.archived);
   if (selling.length === 0) return <Start session={session} state={state} />;
   const by = (s: Stage) => deals.filter((d) => d.stage === s);
@@ -34,12 +36,15 @@ export function Home({ deals, state, session }: { deals: Deal[]; state: State; s
 
         <section aria-label="Angka penting" className="panel figures">
           <dl>
-            <Figure label="Terbayar" href="#/deal/paid" value={rupiah(sumOf(paid, paidOf))} note={paid.length ? countLabel(paid) : "Belum ada"} />
-            <Figure label="Untung" value={rupiah(sumOf(paid, (d) => d.demand!.contribution * d.demand!.qty))} note="Harga dikurangi modal" />
+            <Figure label="Terbayar" href="#/penjualan" value={rupiah(state.sales.revenue)} note={state.sales.orders ? `${state.sales.orders} pesanan` : "Belum ada"} />
+            <Figure label="Untung" href="#/penjualan" value={rupiah(state.sales.profit)} note="Harga dikurangi modal" />
             <Figure label="Menunggu bayar" href="#/deal/pay" value={rupiah(sumOf(pay, valueOf))} note={pay.length ? countLabel(pay) : "Tidak ada tagihan"} />
             <Figure label="Produk dijual" href="#/produk" value={String(selling.length)} note={losing ? `${losing} harganya rugi` : empty ? `${empty} habis` : "Semua tersedia"} />
           </dl>
+          <p className="only-small"><a className="link" href="#/penjualan">Lihat perkembangan penjualan</a></p>
         </section>
+
+        <FollowUps deals={deals} act={act} />
 
         <section aria-labelledby="terbaru" className="panel">
           <h2 id="terbaru">Deal terbaru{deals.length > 0 && <a className="link" href="#/deal">Lihat semua</a>}</h2>

@@ -57,6 +57,18 @@ func (t *tenant) reply(r *http.Request, convID int64, text string) (any, error) 
 	})
 }
 
+// followUp mengirim usulan follow-up ke buyer, atau melewatinya bila teksnya
+// kosong. Balasan buyer sesudahnya dijawab agen seperti biasa.
+func (t *tenant) followUp(r *http.Request, convID int64, text string) (any, error) {
+	action, args := "follow_up_skipped", map[string]any{"conversation_id": convID}
+	if text != "" {
+		action, args["text"] = "follow_up_sent", text
+	}
+	return t.act(r, "owner", action, args, func(ctx context.Context) (any, error) {
+		return nil, t.followUps().Decide(ctx, convID, text)
+	})
+}
+
 // ownedChat mengembalikan pihak-pihak di chat yang sedang dipegang owner. skuID
 // tidak nol mengganti produk yang dibicarakan.
 func (t *tenant) ownedChat(ctx context.Context, convID, skuID int64) (domain.Demand, error) {

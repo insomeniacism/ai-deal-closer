@@ -12,6 +12,7 @@ import (
 	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/followups"
 	"ai-deal-closer/internal/platform/database"
 )
 
@@ -59,7 +60,7 @@ func Wipe(ctx context.Context, tx *sql.Tx, store domain.StoreID) error {
 	if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
 		return err
 	}
-	for _, clear := range []func(context.Context, database.Querier, domain.StoreID) error{conversations.Clear, channels.Clear, deals.Clear, catalog.Clear} {
+	for _, clear := range []func(context.Context, database.Querier, domain.StoreID) error{followups.Clear, conversations.Clear, channels.Clear, deals.Clear, catalog.Clear} {
 		if err := clear(ctx, tx, store); err != nil {
 			return err
 		}

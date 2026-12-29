@@ -35,6 +35,67 @@ var SampleCatalog = []catalog.SKU{
 		Mandate:     domain.Mandate{ListPrice: 725_000_000, MinPrice: 690_000_000, ReservationTTL: 72 * time.Hour}},
 }
 
+// SampleSale adalah pesanan lama yang sudah dibayar di checkout kanal, supaya
+// laporan penjualan toko contoh punya riwayat.
+type SampleSale struct {
+	Ago     time.Duration
+	Channel string
+	Code    string
+	Qty     int
+	Price   domain.Rupiah // per unit
+}
+
+const day = 24 * time.Hour
+
+// SampleHistory berurutan dari yang paling lama, semuanya sebelum SampleDeals.
+// Stok awal di atas adalah sisa setelah riwayat ini.
+var SampleHistory = []SampleSale{
+	{58*day + 3*time.Hour, "shopee", "TAS-KNV-01", 1, 185_000},
+	{56*day + 6*time.Hour, "shopee", code, 1, 500_000},
+	{53*day + 2*time.Hour, "tokopedia", "SPT-HTM-41", 1, 500_000},
+	{51*day + 5*time.Hour, "shopify", "TAS-KNV-01", 2, 185_000},
+	{48*day + 4*time.Hour, "shopee", "SPT-PTH-40", 1, 450_000},
+	{46*day + 7*time.Hour, "shopee", "TAS-KNV-01", 1, 185_000},
+	{44*day + 1*time.Hour, "tokopedia", code, 2, 485_000},
+	{41*day + 3*time.Hour, "shopee", code, 1, 500_000},
+	{39*day + 6*time.Hour, "shopify", "SPT-PTH-40", 1, 450_000},
+	{37*day + 5*time.Hour, "shopee", "SPT-HTM-41", 1, 500_000},
+	{35*day + 2*time.Hour, "tokopedia", "TAS-KNV-01", 2, 180_000},
+	{34*day + 2*time.Hour, "shopee", code, 1, 500_000},
+	{32*day + 7*time.Hour, "shopee", code, 1, 485_000},
+	{31*day + 4*time.Hour, "shopee", "TAS-KNV-01", 1, 185_000},
+	{29*day + 3*time.Hour, "shopee", "TAS-KNV-01", 2, 185_000},
+	{27*day + 6*time.Hour, "tokopedia", code, 1, 500_000},
+	{25*day + 1*time.Hour, "shopify", "SPT-PTH-40", 1, 450_000},
+	{24*day + 8*time.Hour, "shopee", code, 1, 500_000},
+	{22*day + 4*time.Hour, "shopee", "TAS-KNV-01", 1, 175_000},
+	{20*day + 2*time.Hour, "tokopedia", "SPT-HTM-41", 1, 490_000},
+	{18*day + 5*time.Hour, "shopee", "SPT-PTH-40", 2, 440_000},
+	{16*day + 3*time.Hour, "shopify", "TAS-KNV-01", 1, 185_000},
+	{15*day + 6*time.Hour, "shopee", code, 1, 500_000},
+	{13*day + 5*time.Hour, "shopee", code, 1, 490_000},
+	{12*day + 2*time.Hour, "tokopedia", "TAS-KNV-01", 2, 180_000},
+	{11*day + 7*time.Hour, "shopee", "SPT-HTM-41", 1, 500_000},
+	{10*day + 3*time.Hour, "shopify", code, 1, 500_000},
+	{9*day + 4*time.Hour, "shopee", "SPT-PTH-40", 1, 450_000},
+	{8*day + 1*time.Hour, "tokopedia", code, 1, 500_000},
+	{6*day + 3*time.Hour, "shopee", code, 2, 490_000},
+	{5*day + 5*time.Hour, "shopify", "TAS-KNV-01", 1, 185_000},
+	{4*day + 2*time.Hour, "shopee", "SPT-PTH-40", 1, 450_000},
+	{3*day + 6*time.Hour, "tokopedia", "SPT-HTM-41", 1, 500_000},
+	{2*day + 4*time.Hour, "shopee", "TAS-KNV-01", 3, 180_000},
+}
+
+// Sold adalah jumlah produk yang terjual di riwayat contoh.
+func Sold(code string) (n int) {
+	for _, s := range SampleHistory {
+		if s.Code == code {
+			n += s.Qty
+		}
+	}
+	return n
+}
+
 type Ending string
 
 const (
@@ -59,6 +120,7 @@ var SampleDeals = []SampleDeal{
 	{Ago: 25 * time.Hour, Buyer: "Dimas", Says: []string{"Mau 2 pasang, 480rb transfer ya", "Iya benar"}}, // tidak dibayar sampai waktunya habis
 	{Ago: 22 * time.Hour, Buyer: "Fajar", Says: []string{"400rb transfer", "420rb deh", "tetap 420rb"}, Ending: Rejected},
 	{Ago: 5 * time.Hour, Buyer: "Pembeli Shopee", Channel: "shopee", Price: 500_000},
+	{Ago: 4 * time.Hour, Buyer: "Rina", Says: []string{"Sepatu hitam ukuran 42 bisa 430rb? Transfer"}}, // berhenti membalas setelah ditawar balik
 	{Ago: 3 * time.Hour, Buyer: "Sari", Says: []string{"Halo, ukuran 42 masih ada?", "Saya ambil 1, 470rb transfer", "Iya, benar Kak"}, Ending: Paid},
 	{Ago: 35 * time.Minute, Buyer: "Budi", Says: []string{"Sepatu ukuran 42 bisa 430rb?", "440rb deh", "mentok 445rb"}},
 	{Ago: 24 * time.Minute, Buyer: "Andi", Says: []string{"Bisa 460rb? transfer sekarang", "Benar Kak"}},

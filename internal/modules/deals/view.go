@@ -20,7 +20,7 @@ type DemandView struct {
 	ConversationID  *int64               `json:"conversation_id"`
 	ExternalOrderID *string              `json:"external_order_id"`
 	CreatedAt       int64                `json:"created_at"`
-	COGS            domain.Rupiah        `json:"cogs"`
+	COGS            domain.Rupiah        `json:"cogs"`         // saat terjual, atau yang sekarang bila belum
 	Contribution    domain.Rupiah        `json:"contribution"` // per unit, atau per paket
 	Items           []domain.Item        `json:"items"`        // isi paket; kosong untuk satu produk
 }
@@ -84,15 +84,21 @@ type Views struct {
 }
 
 func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v Views, err error) {
-	if v.Demands, err = database.List(ctx, q, func(d *DemandView) []any {
-		return []any{&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &d.ConversationID, &d.ExternalOrderID, &d.CreatedAt}
-	}, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.conversation_id, d.external_order_id, d.created_at
-		FROM demands d WHERE d.store_id = ? ORDER BY d.id DESC LIMIT 200`, store); err != nil {
+	type row struct {
+		DemandView
+		sold *domain.Rupiah // modal saat terjual
+	}
+	rows, err := database.List(ctx, q, func(d *row) []any {
+		return []any{&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &d.ConversationID, &d.ExternalOrderID, &d.CreatedAt, &d.sold}
+	}, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.conversation_id, d.external_order_id, d.created_at, d.sold_cogs
+		FROM demands d WHERE d.store_id = ? ORDER BY d.id DESC LIMIT 200`, store)
+	if err != nil {
 		return v, err
 	}
 	var ids []int64
-	for _, d := range v.Demands {
-		ids = append(ids, d.ID)
+	v.Demands = make([]DemandView, len(rows))
+	for i, d := range rows {
+		v.Demands[i], ids = d.DemandView, append(ids, d.ID)
 	}
 	items, err := itemsOf(ctx, q, store, ids)
 	if err != nil {
@@ -117,6 +123,9 @@ func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v
 				cogs[it.SKUID] = s.COGS
 			}
 			d.COGS += cogs[it.SKUID] * domain.Rupiah(it.Qty)
+		}
+		if sold := rows[i].sold; sold != nil {
+			d.COGS = *sold
 		}
 		d.Contribution = domain.Contribution(d.Price, d.COGS)
 	}

@@ -141,6 +141,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perkembangan penjualan 7 atau 30 hari terakhir, dibandingkan periode sebelumnya */
+        get: operations["getSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -391,6 +408,40 @@ export interface paths {
         put?: never;
         /** Balasan owner di chat yang ia pegang */
         post: operations["replyAsOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kirim follow-up yang diusulkan, apa adanya atau setelah diubah owner */
+        post: operations["sendFollowUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/follow-up/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lewati follow-up yang diusulkan */
+        post: operations["skipFollowUp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -999,6 +1050,79 @@ export interface components {
             accounts: components["schemas"]["ChannelAccount"][];
             restock: components["schemas"]["Restock"];
             defaults: components["schemas"]["Defaults"];
+            sales: components["schemas"]["SalesTotal"];
+            follow_ups: components["schemas"]["FollowUp"][];
+        };
+        SalesTotal: {
+            /**
+             * Format: int64
+             * @description Uang yang diterima; untuk booking fee hanya booking fee-nya
+             */
+            revenue: number;
+            /**
+             * Format: int64
+             * @description Harga dikurangi modal saat terjual; deal yang baru dibayar booking fee-nya belum dihitung
+             */
+            profit: number;
+            orders: number;
+        };
+        SalesReport: {
+            /** @enum {integer} */
+            days: 7 | 30;
+            total: components["schemas"]["SalesTotal"];
+            previous: components["schemas"]["SalesTotal"];
+            /**
+             * Format: int64
+             * @description Bagian omzet yang baru booking fee
+             */
+            booking: number;
+            daily: components["schemas"]["SalesDay"][];
+            products: components["schemas"]["ProductSales"][];
+            channels: components["schemas"]["ChannelSales"][];
+            funnel: components["schemas"]["Funnel"];
+        };
+        SalesDay: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            revenue: number;
+            /** Format: int64 */
+            profit: number;
+            orders: number;
+        };
+        ProductSales: {
+            /** Format: int64 */
+            sku_id: number;
+            name: string;
+            qty: number;
+            /** Format: int64 */
+            revenue: number;
+        };
+        ChannelSales: {
+            channel: string;
+            orders: number;
+            /** Format: int64 */
+            revenue: number;
+        };
+        /** @description Chat yang dimulai di periode ini, menurut tahap terjauhnya */
+        Funnel: {
+            chats: number;
+            bids: number;
+            invoiced: number;
+            paid: number;
+        };
+        FollowUp: {
+            /** Format: int64 */
+            conversation_id: number;
+            /** Format: int64 */
+            demand_id: number | null;
+            /** @enum {string} */
+            kind: "quiet" | "unpaid";
+            /** @description Pesan yang disiapkan server */
+            text: string;
+            since: components["schemas"]["Millis"];
+            /** Format: int64 */
+            due_at: number | null;
         };
         ChannelAccount: {
             /** @enum {string} */
@@ -1392,6 +1516,31 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
+    getSales: {
+        parameters: {
+            query?: {
+                days?: 7 | 30;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Laporan penjualan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesReport"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     streamEvents: {
         parameters: {
             query?: never;
@@ -1767,6 +1916,50 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    sendFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerReply"];
+            };
+        };
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    skipFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["State"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             500: components["responses"]["Error"];

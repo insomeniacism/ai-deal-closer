@@ -138,7 +138,7 @@ Permintaan tersebut menjadi paling sehat, tetapi **agen tetap tidak melanggar re
 
 ### Alur Demo (90 Detik – 3 Menit)
 
-Demo adalah aplikasi yang sama dengan yang dipakai owner. Bedanya hanya tokonya sudah berisi delapan deal contoh di berbagai tahap (stok awal 14, stok ditahan 2 jam):
+Demo adalah aplikasi yang sama dengan yang dipakai owner. Bedanya hanya tokonya sudah berisi sembilan deal contoh di berbagai tahap dan riwayat penjualan dua bulan (stok awal 14, stok ditahan 2 jam):
 
 1. **Lihat deal yang berjalan.** Layar utama membuka tawaran yang menunggu owner: Budi minta Rp445.000, sisa bersihnya Rp67.000, kurang Rp3.000 dari batas.
 2. **Putuskan.** Owner membaca chat, hitungan, dan pendapat dua analis, lalu menyetujui, menawarkan Rp448.000, menolak, atau mengambil alih chat.
@@ -161,6 +161,8 @@ Karena tenggat kunci karya adalah **6 Januari 2027**, ruang lingkup dipotong teg
 6. **Order & Payment Sandbox + Webhook:** pembuatan tautan pembayaran sandbox; webhook pembayaran memicu pengurangan stok fisik, penutupan reservasi, dan sinkronisasi stok ke semua kanal.
 7. **Kartu Ringkas *Unmet Demand → Usulan Restock*:** merangkum permintaan waitlist/gagal menjadi rekomendasi jumlah restock (tanpa alur PO supplier penuh).
 8. **Command Center UI (React + Vite) + SSE:** daftar deal per tahap, halaman deal (chat, ambil alih, keputusan, hitungan, riwayat, langkah agen), produk dan batas agen, serta simulasi HP buyer.
+9. **Follow-up dengan persetujuan owner:** buyer yang diam 3 jam setelah dijawab, atau yang sisa waktu bayarnya tinggal seperempat, diusulkan ke owner beserta pesannya. Server menyusun teksnya dari harga dan stok tercatat; tidak ada yang terkirim tanpa tombol Kirim, dan satu deal paling banyak mendapat satu follow-up.
+10. **Pemantauan penjualan:** omzet, untung, dan pesanan 7 atau 30 hari dibandingkan periode sebelumnya, omzet harian, produk terlaris, hasil per kanal, dan tahap terjauh chat.
 
 ### Opsional (Hanya Jika Core Selesai Sebelum 2 Januari 2027)
 

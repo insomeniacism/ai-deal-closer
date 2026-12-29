@@ -27,7 +27,7 @@ export function Settings({ session, state, at, act, onSession, onRefill, onLeave
           </div>
         </Section>
         {session.guest ? (
-          <Section title="Data contoh" text="Mulai lagi dari delapan deal contoh. Perubahan Anda di toko demo ini hilang.">
+          <Section title="Data contoh" text="Mulai lagi dari deal dan riwayat penjualan contoh. Perubahan Anda di toko demo ini hilang.">
             <Button tone="light" onClick={onRefill}>Kembalikan data contoh</Button>
           </Section>
         ) : <Password email={session.email} />}

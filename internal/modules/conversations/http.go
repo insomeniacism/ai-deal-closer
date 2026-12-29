@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/platform/httpapi"
@@ -18,6 +19,8 @@ type HTTP struct {
 	Start    func(ctx context.Context, skuID int64, channel, buyer, text string) error
 	Say      func(ctx context.Context, convID int64, text string) error
 	State    func(context.Context) (any, error)
+	// FollowUp mengirim usulan follow-up; teks kosong berarti dilewati.
+	FollowUp func(r *http.Request, convID int64, text string) (any, error)
 }
 
 func (h HTTP) Routes() []httpapi.Route {
@@ -27,6 +30,8 @@ func (h HTTP) Routes() []httpapi.Route {
 		{Method: "POST", Path: "/api/conversations/{id}/takeover", Access: httpapi.Owner, Handler: httpapi.Handle(h.handover(true))},
 		{Method: "POST", Path: "/api/conversations/{id}/release", Access: httpapi.Owner, Handler: httpapi.Handle(h.handover(false))},
 		{Method: "POST", Path: "/api/conversations/{id}/replies", Access: httpapi.Owner, Handler: httpapi.Handle(h.reply)},
+		{Method: "POST", Path: "/api/conversations/{id}/follow-up", Access: httpapi.Owner, Handler: httpapi.Handle(h.followUp)},
+		{Method: "POST", Path: "/api/conversations/{id}/follow-up/skip", Access: httpapi.Owner, Handler: httpapi.Handle(h.skipFollowUp)},
 	}
 }
 
@@ -79,7 +84,20 @@ func (h HTTP) handover(owner bool) func(*http.Request) (any, error) {
 	}
 }
 
-func (h HTTP) reply(r *http.Request) (any, error) {
+func (h HTTP) reply(r *http.Request) (any, error) { return write(r, h.Reply) }
+
+func (h HTTP) followUp(r *http.Request) (any, error) { return write(r, h.FollowUp) }
+
+func (h HTTP) skipFollowUp(r *http.Request) (any, error) {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return nil, err
+	}
+	return h.FollowUp(r, id, "")
+}
+
+// write membaca pesan yang ditulis owner untuk satu chat.
+func write(r *http.Request, send func(*http.Request, int64, string) (any, error)) (any, error) {
 	id, err := httpapi.PathID(r)
 	if err != nil {
 		return nil, err
@@ -90,8 +108,8 @@ func (h HTTP) reply(r *http.Request) (any, error) {
 	if err := httpapi.ReadJSON(r, &in); err != nil {
 		return nil, err
 	}
-	if in.Text == "" || len(in.Text) > 1000 {
+	if in.Text = strings.TrimSpace(in.Text); in.Text == "" || len(in.Text) > 1000 {
 		return nil, fmt.Errorf("%w: pesan harus 1-1000 karakter", domain.ErrInvalidInput)
 	}
-	return h.Reply(r, id, in.Text)
+	return send(r, id, in.Text)
 }

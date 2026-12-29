@@ -75,6 +75,8 @@ const tools: Record<string, string> = {
   chat_taken_over: "Chat diambil alih",
   chat_released: "Chat dikembalikan ke agen",
   owner_replied: "Owner membalas",
+  follow_up_sent: "Owner mengirim follow-up",
+  follow_up_skipped: "Owner melewati follow-up",
   cod_received: "Uang COD diterima",
   order_canceled: "Pesanan dibatalkan",
   channel_connected: "Kanal disambungkan",

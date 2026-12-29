@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"ai-deal-closer/internal/agent"
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
 	"ai-deal-closer/internal/modules/identity"
@@ -22,16 +24,14 @@ import (
 // ledger dan agen yang asli, hanya jamnya yang dimundurkan. Negosiatornya aturan
 // tetap, supaya cepat, selalu sama, dan tidak memakai kuota LLM.
 func (a *App) fillSample(ctx context.Context, store domain.StoreID) error {
-	var sku int64
+	ids := map[string]int64{}
 	if err := database.Tx(ctx, a.db, func(tx *sql.Tx) (err error) {
 		if err := demo.Wipe(ctx, tx, store); err != nil {
 			return err
 		}
-		if sku, err = demo.AddSKU(ctx, tx, store, demo.SampleSKU); err != nil {
-			return err
-		}
-		for _, s := range demo.SampleCatalog {
-			if _, err := demo.AddSKU(ctx, tx, store, s); err != nil {
+		for _, s := range append([]catalog.SKU{demo.SampleSKU}, demo.SampleCatalog...) {
+			s.Physical += demo.Sold(s.Code)
+			if ids[s.Code], err = demo.AddSKU(ctx, tx, store, s); err != nil {
 				return err
 			}
 		}
@@ -45,13 +45,28 @@ func (a *App) fillSample(ctx context.Context, store domain.StoreID) error {
 	ledger, chats := deals.New(a.db, store, clock), conversations.New(a.db, store, clock)
 	e := newEngine(a.db, store, ledger, a.env, agent.Rules{}, a.publicURL, clock, func(agent.Trace) {})
 
+	// Riwayat dicatat sekali jalan, supaya stok kanal tidak disamakan ulang untuk tiap pesanan lama.
+	if _, err := e.Do(ctx, "channel", "order_confirmed", map[string]int{"history": len(demo.SampleHistory)}, func(ctx context.Context) (any, error) {
+		for i, s := range demo.SampleHistory {
+			at = end.Add(-s.Ago)
+			order := domain.Demand{SKUID: ids[s.Code], Channel: s.Channel, Buyer: "Pembeli " + strings.ToUpper(s.Channel[:1]) + s.Channel[1:], Qty: s.Qty, Price: s.Price, Payment: domain.PaymentChannel}
+			if c, err := ledger.CommitOrder(ctx, order, fmt.Sprintf("RIWAYAT-%d", i+1)); err != nil {
+				return nil, fmt.Errorf("riwayat contoh %d: %w", i+1, err)
+			} else if c.Status != "fulfilled" {
+				return nil, fmt.Errorf("riwayat contoh %d: stok kurang", i+1)
+			}
+		}
+		return nil, nil
+	}); err != nil {
+		return err
+	}
 	for i, d := range demo.SampleDeals {
 		at = end.Add(-d.Ago)
 		// Reservasi yang lewat waktu sebelum deal ini dimulai dilepas lebih dulu.
 		if err := e.Tick(ctx); err != nil {
 			return err
 		}
-		if err := playSample(ctx, e, ledger, chats, sku, fmt.Sprintf("CONTOH-%d", i+1), d, func(t time.Duration) { at = at.Add(t) }); err != nil {
+		if err := playSample(ctx, e, ledger, chats, ids[demo.SampleSKU.Code], fmt.Sprintf("CONTOH-%d", i+1), d, func(t time.Duration) { at = at.Add(t) }); err != nil {
 			return fmt.Errorf("data contoh %s: %w", d.Buyer, err)
 		}
 	}
@@ -73,13 +88,16 @@ func AddSampleOwner(ctx context.Context, db *sql.DB, env config.Env, email, pass
 	return a.fillSample(ctx, store)
 }
 
+func commitSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, order domain.Demand, ref string) error {
+	_, err := e.Do(ctx, "channel", "order_confirmed", map[string]string{"order_id": ref}, func(ctx context.Context) (any, error) {
+		return l.CommitOrder(ctx, order, ref)
+	})
+	return err
+}
+
 func playSample(ctx context.Context, e *agent.Engine, l *deals.Ledger, chats *conversations.Store, sku int64, ref string, d demo.SampleDeal, wait func(time.Duration)) error {
 	if d.Channel != "" {
-		order := domain.Demand{SKUID: sku, Channel: d.Channel, Buyer: d.Buyer, Qty: 1, Price: d.Price, Payment: domain.PaymentChannel}
-		_, err := e.Do(ctx, "channel", "order_confirmed", map[string]string{"order_id": ref}, func(ctx context.Context) (any, error) {
-			return l.CommitOrder(ctx, order, ref)
-		})
-		return err
+		return commitSample(ctx, e, l, domain.Demand{SKUID: sku, Channel: d.Channel, Buyer: d.Buyer, Qty: 1, Price: d.Price, Payment: domain.PaymentChannel}, ref)
 	}
 	conv, err := chats.Open(ctx, sku, "whatsapp", d.Buyer)
 	if err != nil {

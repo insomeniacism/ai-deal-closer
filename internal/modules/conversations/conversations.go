@@ -193,15 +193,18 @@ func (s *Store) SetOwnerHandles(ctx context.Context, convID int64, on bool) erro
 
 // AddMessage menyimpan pesan tanpa menjalankan agen, untuk chat yang dipegang owner.
 func (s *Store) AddMessage(ctx context.Context, convID int64, sender, text string) error {
-	return database.Tx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
-			s.id, convID, sender, text, s.now())
-		if err != nil || sender != "owner" {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE conversations SET question = '' WHERE id = ? AND store_id = ?`, convID, s.id)
+	return database.Tx(ctx, s.db, func(tx *sql.Tx) error { return Append(ctx, tx, s.id, convID, sender, text, s.clock()) })
+}
+
+// Append menyimpan pesan di dalam transaksi pemanggilnya.
+func Append(ctx context.Context, q database.Querier, store domain.StoreID, convID int64, sender, text string, at time.Time) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO messages (store_id, conversation_id, sender, text, created_at) VALUES (?,?,?,?,?)`,
+		store, convID, sender, text, at.UnixMilli())
+	if err != nil || sender != "owner" {
 		return err
-	})
+	}
+	_, err = q.ExecContext(ctx, `UPDATE conversations SET question = '' WHERE id = ? AND store_id = ?`, convID, store)
+	return err
 }
 
 // AskOwner mencatat pertanyaan buyer yang harus dijawab owner. Pertanyaan lama

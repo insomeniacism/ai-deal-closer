@@ -7,7 +7,7 @@ import { Track } from "./Track";
 import { ChannelIcon, Icon, type IconName } from "./ui/Icon";
 import { Mark } from "./ui/ui";
 
-export type Page = "" | "deal" | "chat" | "produk" | "beli" | "invoice" | "kanal" | "pengaturan";
+export type Page = "" | "deal" | "chat" | "penjualan" | "produk" | "beli" | "invoice" | "kanal" | "pengaturan";
 
 const NARROW = "menu-ringkas";
 
@@ -46,6 +46,7 @@ export function Shell({ session, state, deals, page, stage, onRefill, onLeave, c
           {link("deal", "coins", "Deal")}
           <Track deals={deals} current={page === "deal" ? stage : undefined} narrow={narrow} />
           {link("chat", "chat", "Chat")}
+          {link("penjualan", "chart", "Penjualan")}
           <h2 className="side-group">Toko</h2>
           {link("produk", "package", "Produk")}
           {link("invoice", "receipt", "Invoice")}

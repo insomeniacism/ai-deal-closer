@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/platform/config"
 )
 
@@ -16,7 +17,7 @@ func TestDataContohMengisiSetiapTahap(t *testing.T) {
 		s := c.post("/api/demo/reset", "", 200)
 		c.check(s, 11, 9, map[string]string{
 			"Rani": "fulfilled", "Dimas": "expired", "Fajar": "rejected", "Pembeli Shopee": "fulfilled",
-			"Sari": "fulfilled", "Budi": "needs_approval", "Andi": "reserved", "Maya": "new",
+			"Sari": "fulfilled", "Rina": "needs_approval", "Budi": "needs_approval", "Andi": "reserved", "Maya": "new",
 		})
 		pending := 0
 		for _, a := range s.Approvals {
@@ -24,8 +25,11 @@ func TestDataContohMengisiSetiapTahap(t *testing.T) {
 				pending++
 			}
 		}
-		if len(s.Demands) != 8 || pending != 1 {
+		if len(s.Demands) != 9+len(demo.SampleHistory) || pending != 1 {
 			t.Fatalf("%d deal, %d approval menunggu", len(s.Demands), pending)
+		}
+		if len(s.FollowUps) != 1 || !strings.Contains(s.FollowUps[0].Text, "Kak Rina") {
+			t.Fatalf("follow-up contoh %+v", s.FollowUps)
 		}
 	}
 	// Tahap terakhir contoh bisa diteruskan seperti deal biasa.
@@ -45,7 +49,7 @@ func TestOwnerDenganDataContoh(t *testing.T) {
 	}
 	c.post("/api/login", loginBody, 200)
 	s := c.state()
-	if len(s.Demands) != 8 {
+	if len(s.Demands) != 9+len(demo.SampleHistory) {
 		t.Fatalf("%d deal contoh", len(s.Demands))
 	}
 	c.post("/pay/"+orderOf(s, "Andi").Token, "", 200)

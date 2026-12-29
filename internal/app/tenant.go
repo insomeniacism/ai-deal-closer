@@ -17,6 +17,7 @@ import (
 	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/conversations"
 	"ai-deal-closer/internal/modules/deals"
+	"ai-deal-closer/internal/modules/followups"
 	"ai-deal-closer/internal/modules/reports"
 	"ai-deal-closer/internal/platform/config"
 	"ai-deal-closer/internal/platform/httpapi"
@@ -92,7 +93,7 @@ func (t *tenant) routes() []httpapi.Route {
 		d,
 		catalog.HTTP{Catalog: t.catalog, Save: t.saveProduct, Import: t.importProducts, Archive: t.archiveProduct,
 			SavePhoto: t.savePhoto, SaveDefaults: t.saveDefaults},
-		conversations.HTTP{Start: t.startChat, Say: t.simulateSay, State: t.state, Handover: t.handover, Reply: t.reply},
+		conversations.HTTP{Start: t.startChat, Say: t.simulateSay, State: t.state, Handover: t.handover, Reply: t.reply, FollowUp: t.followUp},
 		channels.SettingsHTTP{Connect: t.connect, Disconnect: t.disconnect},
 		demo.HTTP{Restart: t.refillSample, State: t.state, Ledger: t.ledger, Pay: d.Pay, Direct: t.engine.DirectPayment},
 	} {
@@ -106,7 +107,11 @@ func (t *tenant) deals() deals.HTTP {
 }
 
 func (t *tenant) reports() reports.Reports {
-	return reports.Reports{DB: t.app.db, Store: t.store, Events: &t.hub}
+	return reports.Reports{DB: t.app.db, Store: t.store, Events: &t.hub, Now: t.app.now, FollowUps: t.followUps()}
+}
+
+func (t *tenant) followUps() followups.Store {
+	return followups.Store{DB: t.app.db, ID: t.store, Now: t.app.now, PublicURL: t.app.publicURL}
 }
 
 func (t *tenant) orders() channels.Shop {

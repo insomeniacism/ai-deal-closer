@@ -164,12 +164,17 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 			return err
 		}
 		c.Status = "conflict"
+		var cogs *domain.Rupiah
 		if taken {
-			c.Status = "fulfilled"
+			s, err := catalog.Load(ctx, tx, l.store, d.SKUID)
+			if err != nil {
+				return err
+			}
+			c.Status, cogs = "fulfilled", &s.COGS
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO demands
-			(store_id, sku_id, channel, buyer, qty, price, payment, status, external_order_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-			l.store, d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, c.Status, externalID, l.now().UnixMilli())
+			(store_id, sku_id, channel, buyer, qty, price, payment, status, external_order_id, created_at, sold_cogs) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			l.store, d.SKUID, d.Channel, d.Buyer, d.Qty, d.Price, d.Payment, c.Status, externalID, l.now().UnixMilli(), cogs)
 		if err != nil {
 			return err
 		}

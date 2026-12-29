@@ -74,8 +74,9 @@ var allowed = map[string][]string{
 	"internal/modules/conversations": {"internal/domain", "internal/platform"},
 	"internal/modules/identity":      {"internal/domain", "internal/platform"},
 	"internal/modules/deals":         {"internal/domain", "internal/platform", "internal/modules/catalog"},
-	"internal/modules/reports": {"internal/domain", "internal/platform", "internal/modules/catalog",
-		"internal/modules/channels", "internal/modules/conversations", "internal/modules/deals"},
+	"internal/modules/followups":     {"internal/domain", "internal/platform", "internal/modules/catalog", "internal/modules/conversations", "internal/modules/deals"},
+	"internal/modules/reports": {"internal/domain", "internal/platform", "internal/modules/catalog", "internal/modules/channels",
+		"internal/modules/conversations", "internal/modules/deals", "internal/modules/followups"},
 	"internal/agent": {"internal/domain", "internal/llm", "internal/modules"},
 	"internal/demo":  {"internal/domain", "internal/modules", "internal/platform"},
 	"internal/app":   {"internal", "web"},
@@ -121,7 +122,7 @@ var owners = map[string]string{
 	"demands": "deals", "demand_items": "deals", "holds": "deals", "allocations": "deals", "promises": "deals",
 	"channel_accounts": "channels", "channel_inbox": "channels", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",
-	"agent_tasks": "conversations", "audit_traces": "conversations",
+	"agent_tasks": "conversations", "follow_ups": "followups", "audit_traces": "conversations",
 	"stores": "identity", "users": "identity", "store_members": "identity", "sessions": "identity",
 }
 

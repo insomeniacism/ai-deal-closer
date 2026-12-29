@@ -11,6 +11,7 @@ import { ImportCsv } from "./ImportCsv";
 import { Invoices } from "./Invoices";
 import { Channels } from "./Channels";
 import { Product } from "./Product";
+import { Sales } from "./Sales";
 import { Settings } from "./Settings";
 import { Shell, type Page } from "./Shell";
 import { ask, Confirm } from "./ui/Confirm";
@@ -19,7 +20,7 @@ import "./dashboard.css";
 
 export type Act = (path: string, body?: unknown) => Promise<State | null>; // state terbaru, atau null bila gagal
 
-const pages: Page[] = ["", "deal", "chat", "produk", "beli", "invoice", "kanal", "pengaturan"];
+const pages: Page[] = ["", "deal", "chat", "penjualan", "produk", "beli", "invoice", "kanal", "pengaturan"];
 
 /** Alamat layar ada di hash, supaya tombol kembali di browser bekerja. */
 function useRoute(): { page: Page; id: string } {
@@ -91,6 +92,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
           : <main className="page"><p>Produk ini tidak ada. <a className="link" href="#/produk">Lihat semua produk</a></p></main>;
       }
       case "pengaturan": return <Settings session={session} state={state} at={id} act={act} onSession={onSession} onRefill={refill} onLeave={leave} />;
+      case "penjualan": return <Sales state={state} onExpired={onExit} />;
       case "invoice": return <Invoices state={state} deals={deals} publicUrl={session.public_url} />;
       case "kanal": return <Channels session={session} state={state} act={act} />;
       case "chat": return <Chats id={Number(id)} deals={deals} act={act} simulated={session.simulated} />;
@@ -106,7 +108,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
           : <main className="page"><p>Deal ini tidak ada lagi. <a className="link" href="#/deal">Lihat semua deal</a></p></main>;
       }
     }
-    return <Home deals={deals} state={state} session={session} />;
+    return <Home deals={deals} state={state} session={session} act={act} />;
   };
 
   return (

@@ -3,6 +3,7 @@ import type { Act } from "./App";
 import type { Message } from "./api";
 import { paymentName, rupiah, stamp } from "./format";
 import type { Deal } from "./deals";
+import { FollowUpCard } from "./FollowUp";
 import { ChannelIcon, Icon } from "./ui/Icon";
 import { Button } from "./ui/ui";
 
@@ -78,6 +79,7 @@ export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated
       </ol>
       {below && <button className="talk-new" onClick={toEnd}>Pesan baru<Icon name="chevronDown" size={14} /></button>}
       <div className="talk-foot">
+        {deal.followUp && <FollowUpCard key={deal.followUp.kind} deal={deal} f={deal.followUp} act={act} />}
         {chat.owner_handles ? (
           <>
             <form onSubmit={send}>
