@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { action, cases, channels, closing, connect, faq, features, footer, hero, position, roles, scenario, security, statement, stats, steps, timeline, type Shot } from "./content";
+import { action, cases, channels, closing, connect, faq, features, footer, hero, limits, position, roles, scenario, security, statement, steps, timeline, type Shot } from "./content";
 import { GradientCanvas } from "../ui/GradientCanvas";
-import { useCycle, useInView } from "./hooks";
+import { useCycle, useInView, useScrollVar } from "./hooks";
+import { useStretchHero } from "./stretch";
 import { Icon } from "../ui/Icon";
 import type { LandingProps } from "./Landing";
 import { Brand, Button, Mark } from "../ui/ui";
-import { ArrowLink, CheckList, Fold, Heading, IconDisc, Points, Reveal, Shimmer, Stat } from "./ui";
+import { CheckList, Fold, Heading, IconDisc, Points, Reveal, Stat } from "./ui";
 import { Select } from "../ui/Select";
 
 const Img = ({ image, className }: { image: Shot; className?: string }) => (
@@ -13,21 +14,27 @@ const Img = ({ image, className }: { image: Shot; className?: string }) => (
 );
 
 export function Hero({ busy, onDemo }: LandingProps) {
+  const { chat } = hero;
+  const wait = (s: number) => ({ animationDelay: `${s}s` });
+  const box = useStretchHero();
   return (
     <section className="hero">
-      <div className="wrap hero-box rails">
+      <div className="hero-box" ref={box}>
         <GradientCanvas seed={0} liquid />
         <div className="hero-content">
-          <a href={hero.badge.href} className="badge t-sm rise">
-            <Shimmer>{hero.badge.tag}</Shimmer>{hero.badge.text}<Icon name="chevronRight" size={14} stroke={3} />
-          </a>
-          <h1 className="t-xl rise" style={{ animationDelay: ".4s" }}>{hero.title}</h1>
-          <p className="t-md hero-text rise" style={{ animationDelay: ".5s" }}>{hero.text}</p>
-          <div className="btns rise" style={{ animationDelay: ".6s" }}>
+          <h1 className="t-xl rise" style={wait(0.2)}>{hero.title}</h1>
+          <p className="t-md hero-text rise" style={wait(0.3)}>{hero.text}</p>
+          <div className="btns rise" style={wait(0.4)}>
             <Button tone="mint" onClick={onDemo} disabled={busy}>{busy ? action.busy : action.demo}</Button>
             <Button tone="light" href="#cara-kerja">{hero.more}</Button>
           </div>
-          <p className="risk t-xsm rise" style={{ animationDelay: ".8s" }}><Icon name="card" size={13} stroke={2.5} />{hero.note}</p>
+          <p className="hero-note t-xsm rise" style={wait(0.5)}>{hero.note}</p>
+        </div>
+        <div className="talk t-md">
+          <p className="rise" style={wait(0.8)}>{chat.ask}</p>
+          <p className="is-agent rise" style={wait(1.6)}>{chat.answer}</p>
+          <p className="rise" style={wait(2.5)}>{chat.agree}</p>
+          <div className="is-agent rise" style={wait(3.2)}><span className="t-xsm">{chat.invoice.title}</span><b className="t-lg">{chat.invoice.total}</b><span className="paid t-xsm">{chat.invoice.status}</span></div>
         </div>
       </div>
     </section>
@@ -36,61 +43,63 @@ export function Hero({ busy, onDemo }: LandingProps) {
 
 export function Channels() {
   const ref = useRef<HTMLElement>(null);
-  const [turn] = useCycle(2, 3200, useInView(ref));
+  const [turn] = useCycle(2, 3200, useInView(ref)); // nama kanal bergantian dengan kegunaannya
   return (
-    <section className="wrap sec customers" ref={ref}>
-      <p className="t-sm customers-text">{channels.text}</p>
-      <div className="customers-logos">
-        {channels.items.map((c, i) => (
-          <div key={c.name} className="customers-cell">
-            <span className={turn === 0 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="channel"><Icon name={c.icon} size={20} />{c.name}</b></span>
-            <span className={turn === 1 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="t-sm muted">{c.role}</b></span>
-          </div>
-        ))}
-      </div>
-      <ArrowLink {...channels.link} className="customers-link" />
+    <section className="wrap sec strip" ref={ref} aria-label="Kanal">
+      {channels.map((g) => (
+        <div key={g.label} className={g.ready ? "" : "is-soon"}>
+          <p className="t-xsm">{g.label}</p>
+          {g.items.map((c, i) => (
+            <div key={c.name} className="strip-cell">
+              <span className={turn === 0 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="channel"><Icon name={c.icon} size={20} />{c.name}</b></span>
+              <span className={turn === 1 ? "is-on" : ""} style={{ transitionDelay: `${i * 0.1}s` }}><b className="t-sm">{c.role}</b></span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function Statement() {
+  return (
+    <section className="wrap sec why">
+      <Reveal><h2>{statement.ask}</h2></Reveal>
+      <Reveal delay={0.2}><p>{statement.text}</p></Reveal>
     </section>
   );
 }
 
 export function Steps() {
   return (
-    <>
-      <section className="wrap sec steps-head" id="cara-kerja"><Heading className="center" eyebrow={steps.eyebrow} title={steps.title} text={steps.text} /></section>
-      <section className="wrap sec steps">
+    <section className="wrap sec how" id="cara-kerja">
+      <Heading eyebrow={steps.eyebrow} title={steps.title} text={steps.text} />
+      <ol>
         {steps.items.map((s, i) => (
-          <article key={s.title} className="step">
-            <div className="step-img"><Img image={s.image} /><span className="step-time t-xs">Langkah {i + 1}</span></div>
-            <h3 className="step-title t-md"><Icon name={s.icon} size={16} />{s.title}</h3>
-            <CheckList items={s.list} />
-          </article>
+          <li key={s.title}>
+            <div className="how-text"><span className="how-no t-lg">{i + 1}</span><h3 className="t-lg">{s.title}</h3><CheckList items={s.list} /></div>
+            <div className="how-img"><Img image={s.image} /></div>
+          </li>
         ))}
-      </section>
-    </>
-  );
-}
-
-export function Statement() {
-  const ref = useRef<HTMLHeadingElement>(null);
-  const seen = useInView(ref, { once: true, amount: 0.5 });
-  let n = 0;
-  return (
-    <section className="wrap sec inset">
-      <div className="statement">
-        <h2 ref={ref} className={`t-quote ${seen ? "is-in" : ""}`}>
-          <span className="sr-only">{statement}</span>
-          <span aria-hidden="true">
-            {statement.split(" ").map((word, w) => (
-              <span key={w}><span className="word">{Array.from(word).map((ch, i) => <i key={i} style={{ animationDelay: `${n++ * 6}ms` }}>{ch}</i>)}</span>{" "}</span>
-            ))}
-          </span>
-        </h2>
-      </div>
+      </ol>
     </section>
   );
 }
 
-export const Stats = () => <section className="wrap sec stats" aria-label="Angka dari demo">{stats.map((s) => <Stat key={s.value} {...s} />)}</section>;
+/** Penggaris dari modal ke harga jual, dibelah di harga terendah. */
+export function Limits() {
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useInView(ref, { once: true, amount: 0.6 });
+  return (
+    <section className="wrap sec limits" aria-label={limits.title}>
+      <div><h3 className="t-lg">{limits.title}</h3><p className="t-sm muted">{limits.text}</p><p className="t-sm muted">{limits.hold}</p></div>
+      <div className={`ruler ${seen ? "is-in" : ""}`} ref={ref} style={{ "--split": `${limits.marks[1].at}%` } as CSSProperties}>
+        <p className="ruler-bar t-sm"><span>{limits.ask}</span><span>{limits.free}</span></p>
+        <ul>{limits.marks.map((m) => <li key={m.label} style={{ left: `${m.at}%` }}><b className="t-lg">{m.price}</b><span className="t-sm muted">{m.label}</span></li>)}</ul>
+      </div>
+    </section>
+  );
+}
 
 export function Features() {
   const ref = useRef<HTMLElement>(null);
@@ -121,9 +130,10 @@ export function Features() {
 export function Connect() {
   return (
     <section className="wrap sec integrations" id="kanal">
-      <Heading className="center" eyebrow={connect.eyebrow} title={connect.title} text={connect.text} />
-      <div className="orbit-stage" aria-hidden="true">
-        <div className="orbit-mask">
+      <div className="connect-top">
+        <Heading eyebrow={connect.eyebrow} title={connect.title} text={connect.text} />
+        <div className="orbit-stage" aria-hidden="true">
+          <div className="orbit-gate"><i /><em /></div>
           <div className="orbit">
             {connect.orbit.map((o, i) => (
               <div key={o.icon} className="orbit-arm" style={{ rotate: `${i * 45}deg` }}>
@@ -131,8 +141,8 @@ export function Connect() {
               </div>
             ))}
           </div>
+          <span className="orbit-core"><Mark size={36} /></span>
         </div>
-        <div className="orbit-gate"><span className="orbit-core"><Mark size={28} /></span><i /><b /><em /></div>
       </div>
       <Points items={connect.points} />
     </section>
@@ -151,7 +161,7 @@ export function Roles() {
   return (
     <section className="wrap sec inset">
       <div className="platform">
-        <Heading className="center" eyebrow={roles.eyebrow} title={roles.title} text={roles.text} />
+        <div className="split-head"><Heading eyebrow={roles.eyebrow} title={roles.title} /><p className="t-md muted">{roles.text}</p></div>
         <div className="slides" ref={ref}
           onPointerEnter={(e) => e.pointerType === "mouse" && setHeld(true)}
           onPointerLeave={() => { clearTimeout(wait.current); setHeld(false); }}>
@@ -187,15 +197,16 @@ export function Changes({ busy, onDemo }: LandingProps) {
 
 export const Security = () => (
   <section className="wrap sec inset" id="keamanan">
-    <div className="security"><Heading className="center" eyebrow={security.eyebrow} title={security.title} text={security.text} /><Points items={security.points} /></div>
+    <div className="security"><Heading eyebrow={security.eyebrow} title={security.title} text={security.text} /><Points items={security.points} /></div>
   </section>
 );
 
 export function Position({ busy, onDemo }: LandingProps) {
   return (
     <section className="wrap sec pricing" id="posisi">
-      <Heading className="center" eyebrow={position.eyebrow} title={position.title} text={position.text} />
       <div className="plans">
+        <Heading eyebrow={position.eyebrow} title={position.title} />
+        <p className="plans-text t-md muted">{position.text}</p>
         {position.plans.map((p) => (
           <article key={p.name} className={`plan ${p.ours ? "is-popular" : ""}`}>
             <div className="plan-card">
@@ -280,12 +291,10 @@ export function Faq() {
   const pick = (i: number) => { setCat(i); setOpen(0); };
   return (
     <section className="wrap sec faq" id="faq">
-      <div className="faq-side">
-        <div className="faq-head"><h2 className="t-lg">{faq.title}</h2><p className="t-sm muted">{faq.text}</p></div>
-        <div className="faq-tabs">{faq.categories.map((c, i) => <button key={c.name} type="button" aria-pressed={i === cat} className="t-md" onClick={() => pick(i)}><span>{c.name}</span></button>)}</div>
-        <div className="faq-select t-md">
-          <Select label="Kategori pertanyaan" value={cat} onChange={pick} options={faq.categories.map((c, value) => ({ value, label: c.name }))} />
-        </div>
+      <div className="faq-tabs">{faq.categories.map((c, i) => <button key={c.name} type="button" aria-pressed={i === cat} className="t-md" onClick={() => pick(i)}>{c.name}</button>)}</div>
+      <div className="faq-head"><h2 className="t-xl">{faq.title}</h2><p className="t-md muted">{faq.text}</p></div>
+      <div className="faq-select t-md">
+        <Select label="Kategori pertanyaan" value={cat} onChange={pick} options={faq.categories.map((c, value) => ({ value, label: c.name }))} />
       </div>
       <div className="faq-list" key={cat}>
         {faq.categories[cat].items.map((it, i) => (
@@ -299,49 +308,30 @@ export function Faq() {
   );
 }
 
-/** Penutup dan footer berbagi satu latar gradien. */
+/** Dashboard naik dari samping mengikuti gulir, lalu footer terang menutup kakinya. */
 export function Closing({ busy, onDemo, onLogin }: LandingProps) {
-  const stage = useRef<HTMLDivElement>(null);
-
-  // Dashboard tegak perlahan mengikuti gulir halaman (--p dari 0 ke 1).
-  useEffect(() => {
-    const el = stage.current!;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const p = (innerHeight * 0.883 - el.getBoundingClientRect().top) / (innerHeight * 0.747);
-      el.style.setProperty("--p", String(Math.min(1, Math.max(0, p))));
-    };
-    const onScroll = () => { raf ||= requestAnimationFrame(update); };
-    update();
-    addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("resize", onScroll);
-    return () => {
-      cancelAnimationFrame(raf);
-      removeEventListener("scroll", onScroll);
-      removeEventListener("resize", onScroll);
-    };
-  }, []);
-
+  const stage = useScrollVar<HTMLDivElement>((r) => (innerHeight * 0.95 - r.top) / (innerHeight * 0.75));
+  const { invoice } = hero.chat;
   return (
     <div className="closing">
       <GradientCanvas seed={842} />
       <section className="closing-cta">
-        <Mark size={30} />
-        <Reveal><h2 className="t-xl">{closing.title}</h2></Reveal>
-        <div className="btns"><Button tone="mint" onClick={onDemo} disabled={busy}>{busy ? action.busy : action.demo}</Button><Button tone="light" onClick={onLogin}>{action.owner}</Button></div>
-        <p className="risk t-xsm"><Icon name="card" size={13} stroke={2.5} />{closing.note}</p>
-        <div className="dash" ref={stage}><div><Img image={closing.image} /></div></div>
+        <div>
+          <Reveal><h2 className="t-xl">{closing.title}</h2></Reveal>
+          <div className="btns"><Button tone="mint" onClick={onDemo} disabled={busy}>{busy ? action.busy : action.demo}</Button><Button tone="light" onClick={onLogin}>{action.owner}</Button></div>
+          <p className="t-xsm">{closing.note}</p>
+        </div>
+        <div className="dash" ref={stage}>
+          <div className="dash-app"><Img image={closing.image} /></div>
+          <div className="dash-paid" aria-hidden="true"><span className="t-xsm">{invoice.title}</span><b className="t-lg">{invoice.total}</b><span className="paid t-xsm">{invoice.status}</span></div>
+        </div>
       </section>
       <footer>
-        <div className="foot-top"><a href="#top"><Brand /></a><p>{footer.slogan}</p></div>
-        <div className="foot-mid t-xsm">
-          <p className="foot-about">{footer.about}</p>
-          <div className="foot-cols">
-            {footer.columns.map((c) => <div key={c.title}><p>{c.title}</p><ul>{c.links.map((l) => <li key={l.label}><a href={l.href}>{l.label}</a></li>)}</ul></div>)}
-          </div>
+        <div className="wrap foot-grid t-xsm">
+          <div><a href="#top"><Brand /></a><p className="t-md">{footer.slogan}</p><p className="muted">{footer.about}</p></div>
+          {footer.columns.map((c) => <div key={c.title}><p className="muted">{c.title}</p><ul>{c.links.map((l) => <li key={l.label}><a href={l.href}>{l.label}</a></li>)}</ul></div>)}
+          <p className="legal t-xs muted">{footer.legal}</p>
         </div>
-        <p className="legal t-xs">{footer.legal}</p>
       </footer>
     </div>
   );

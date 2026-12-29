@@ -30,19 +30,6 @@ export function Login({ onEnter }: { onEnter: (s: Session) => void }) {
   const demo = () => void enter("/api/demo/session");
   const show = (m?: Mode) => { setError(""); setMode(m); };
 
-  // Tombol L membuka login, sesuai petunjuk di navigasi.
-  useEffect(() => {
-    if (mode) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "l" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return;
-      e.preventDefault(); // supaya huruf L tidak ikut terketik di kolom email
-      show("masuk");
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [mode]);
-
   return (
     <>
       <Landing busy={busy} onDemo={demo} onLogin={() => show("masuk")} />

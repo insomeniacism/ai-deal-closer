@@ -21,26 +21,38 @@ export const nav = [
 export const action = { demo: "Coba demo", busy: "Menyiapkan…", login: "Masuk", owner: "Masuk sebagai owner" };
 
 export const hero = {
-  badge: { tag: "Demo", text: "Sembilan deal siap dibuka", href: "#demo" },
   title: "Agen AI yang melayani tawar-menawar sampai buyer membayar.",
   text: "Anda menentukan harga terendahnya. Agen membalas tawaran di chat, menghitung untungnya, menahan stok, lalu mengirim invoice.",
   more: "Lihat cara kerja",
   note: "Tanpa daftar akun. Demo ini simulasi.",
+  // Percakapan Rani di toko demo.
+  chat: {
+    ask: "Kak, sepatu hitam ukuran 42 bisa 430rb? Transfer",
+    answer: "Untuk syarat itu belum bisa, Kak. Kami bisa proses 1 x Sepatu Hitam Ukuran 42, total Rp475.000, bayar transfer. Setuju?",
+    agree: "Oke setuju",
+    invoice: { title: "Invoice Sepatu Hitam Ukuran 42", total: "Rp475.000", status: "Sudah dibayar" },
+  },
 };
 
 // Tiap kolom bergantian menampilkan nama kanal dan statusnya.
-export const channels: { text: string; link: { label: string; href: string }; items: { name: string; icon: IconName; role: string }[] } = {
-  text: "Mulai dari chat. Marketplace menyusul.",
-  link: { label: "Lihat peran tiap kanal", href: "#kanal" },
-  items: [
-    { name: "WhatsApp", icon: "whatsapp", role: "Untuk tawar-menawar" },
-    { name: "Telegram", icon: "telegram", role: "Untuk tawar-menawar" },
-    { name: "Shopee", icon: "shopee", role: "Segera hadir" },
-    { name: "Shopify", icon: "shopify", role: "Segera hadir" },
-    { name: "Tokopedia", icon: "tokopedia", role: "Segera hadir" },
-    { name: "TikTok Shop", icon: "tiktok", role: "Segera hadir" },
-  ],
-};
+export const channels: { label: string; ready: boolean; items: { name: string; icon: IconName; role: string }[] }[] = [
+  {
+    label: "Sudah bisa dipakai", ready: true,
+    items: [
+      { name: "WhatsApp", icon: "whatsapp", role: "Untuk tawar-menawar" },
+      { name: "Telegram", icon: "telegram", role: "Untuk tawar-menawar" },
+    ],
+  },
+  {
+    label: "Segera hadir", ready: false,
+    items: [
+      { name: "Shopee", icon: "shopee", role: "Sinkron stok" },
+      { name: "Shopify", icon: "shopify", role: "Sinkron stok" },
+      { name: "Tokopedia", icon: "tokopedia", role: "Sinkron stok" },
+      { name: "TikTok Shop", icon: "tiktok", role: "Sinkron stok" },
+    ],
+  },
+];
 
 export const steps: { eyebrow: string; title: string; text: string; items: { icon: IconName; title: string; image: Shot; list: Item[] }[] } = {
   eyebrow: "Cara kerja",
@@ -49,7 +61,7 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
   items: [
     {
       icon: "mandate", title: "Anda menentukan batasnya",
-      image: shot("langkah-batas", 840, 852, "Isian harga produk: harga jual Rp500.000, harga terendah Rp450.000, dan modal Rp350.000"),
+      image: shot("langkah-batas", 840, 884, "Isian harga produk: harga jual Rp500.000, harga terendah Rp450.000, dan modal Rp350.000"),
       list: [
         { text: "Harga terendah yang boleh ditawarkan" },
         { text: "Modal, supaya agen tidak menjual rugi", tip: "Isi modal yang sudah termasuk kemasan dan biaya lain. Ongkir dibayar buyer di luar harga ini." },
@@ -67,7 +79,7 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
     },
     {
       icon: "receipt", title: "Buyer setuju, invoice terkirim",
-      image: shot("langkah-invoice", 784, 750, "Halaman invoice buyer sebesar Rp460.000 dengan tombol bayar simulasi"),
+      image: shot("langkah-invoice", 784, 705, "Halaman invoice buyer sebesar Rp460.000 dengan tombol bayar simulasi"),
       list: [
         { text: "Stok langsung ditahan untuk buyer itu" },
         { text: "Buyer membayar lewat halaman invoice" },
@@ -78,16 +90,25 @@ export const steps: { eyebrow: string; title: string; text: string; items: { ico
 };
 
 // Masalahnya disebut dulu, sebelum cara kerjanya.
-export const statement =
-  "“Bisa kurang, kak?” Setiap kali buyer bertanya begitu, Anda harus mengecek modal dan stok dulu. Telat membalas, buyer pergi. Asal setuju, untungnya habis. Dealora mengerjakan bagian itu untuk Anda.";
+export const statement = {
+  ask: "“Bisa kurang, kak?”",
+  text: "Setiap kali buyer bertanya begitu, Anda harus mengecek modal dan stok dulu. Telat membalas, buyer pergi. Asal setuju, untungnya habis. Dealora mengerjakan bagian itu untuk Anda.",
+};
 
 // Batas produk contoh. Angka yang sama dipakai di hitungan dan contoh deal di bawahnya.
-export const stats = [
-  { value: "Rp500rb", label: "Harga jual sepatu contoh di toko demo" },
-  { value: "Rp450rb", label: "Harga terendah yang boleh ditawarkan agen" },
-  { value: "Rp350rb", label: "Modalnya. Di bawah ini agen selalu bertanya dulu" },
-  { value: "2 jam", label: "Waktu buyer membayar sebelum stoknya dilepas" },
-];
+// `at` adalah letaknya di penggaris: (harga - modal) / (harga jual - modal).
+export const limits = {
+  title: "Batas harga sepatu contoh",
+  text: "Agen hanya menawar di bagian hijau. Di bawah itu harus ada izin Anda.",
+  hold: "Setelah buyer setuju, stoknya ditahan 2 jam sampai ia membayar.",
+  ask: "Perlu izin Anda",
+  free: "Agen menawar",
+  marks: [
+    { label: "Modal", price: "Rp350rb", at: 0 },
+    { label: "Harga terendah", price: "Rp450rb", at: 66.7 },
+    { label: "Harga jual", price: "Rp500rb", at: 100 },
+  ],
+};
 
 export const features: { eyebrow: string; title: string; text: string; items: { icon: IconName; title: string; text: string; image: Shot }[] } = {
   eyebrow: "Fitur",

@@ -3,14 +3,6 @@ import type { Item, Point } from "./content";
 import { Icon, type IconName } from "../ui/Icon";
 import { useInView } from "./hooks";
 
-export function ArrowLink({ href, label, className = "" }: { href: string; label: string; className?: string }) {
-  return <a className={`arrow-link t-sm ${className}`} href={href}>{label}<Icon name="arrowUpRight" size={14} stroke={3} /></a>;
-}
-
-export function Shimmer({ children }: { children: ReactNode }) {
-  return <span className="shimmer">{children}</span>;
-}
-
 export function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const seen = useInView(ref, { once: true, amount: 0.3 });

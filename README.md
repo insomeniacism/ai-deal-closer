@@ -301,6 +301,6 @@ Gambar di halaman depan (`web/public/landing/*.webp`) adalah tangkapan layar das
 | Ikon Lucide | ISC |
 | Logo kanal dari Simple Icons | CC0-1.0 |
 
-- **Desain:** tata letak dan gerak halaman depan mengacu pada template [Sola](https://sola.framer.media) untuk Framer. Teks, warna, gambar produk, dan logo Dealora dibuat untuk proyek ini.
+- **Desain:** konsep halaman depan (gradien, garis bingkai, dan huruf) terinspirasi template [Sola](https://sola.framer.media) untuk Framer. Susunan tiap bagian dan geraknya dikerjakan ulang untuk Dealora. Teks, warna, gambar produk, dan logo Dealora dibuat untuk proyek ini.
 - **Layanan:** NVIDIA NIM, Gemini API, DOKU, Telegram Bot API, dan WhatsApp Cloud API dipakai menurut ketentuan masing-masing.
 - **Merek:** WhatsApp, Telegram, Shopee, Shopify, Tokopedia, dan TikTok Shop milik pemiliknya masing-masing. Dealora tidak berafiliasi dengan mereka.
