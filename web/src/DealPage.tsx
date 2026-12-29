@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { Act } from "./App";
 import type { Approval, Payment, Sku, State, Task } from "./api";
-import { floorPrice, invoiceStatus, ratesFor, saleCost, stageName, termsOf, type Deal, type Line } from "./deals";
-import { ago, channelName, costParts, invoiceName, modelName, parse, paymentName, rupiah, when } from "./format";
+import { chatPayments, floorPrice, invoiceStatus, stageName, termsOf, type Deal, type Line } from "./deals";
+import { ago, channelName, invoiceName, modelName, parse, paymentName, profitName, rupiah, when } from "./format";
 import { Talk } from "./Talk";
 import { Traces } from "./Traces";
 import { ChannelIcon, Icon } from "./ui/Icon";
@@ -64,12 +64,11 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
   const sku = deal.sku!; // approval selalu menyangkut satu produk
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
-  const gap = sku.min_contribution - a.contribution;
   // Alasan agen tidak memutuskan sendiri, dengan batas yang sama seperti di halaman produk.
   const why = [
     a.price < sku.min_price && `Harganya di bawah harga terendah Anda, ${rupiah(sku.min_price)}.`,
-    a.contribution < 0 ? `Toko rugi ${rupiah(-a.contribution)}${deal.items ? "" : " per unit"} di harga ini.` : gap > 0 && `Sisa bersihnya kurang ${rupiah(gap)} dari minimal Anda.`,
-    a.payment === "cod" && sku.cod_needs_approval && "Bayarnya COD, dan pesanan COD perlu izin Anda.",
+    a.contribution < 0 ? `Toko rugi ${rupiah(-a.contribution)}${deal.items ? "" : " per unit"} di harga ini.` : "",
+    a.payment === "cod" && "Bayarnya COD, dan setiap pesanan COD perlu izin Anda.",
     sku.available < a.qty && "Stok bebas tidak cukup. Bila disetujui, buyer masuk daftar tunggu.",
   ].filter(Boolean);
   const decide = async (body: object) => {
@@ -82,8 +81,8 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
       <h2 id="putuskan" className="t-lg">Setujui {rupiah(a.price)}?</h2>
       <dl>
         <div><dt>Permintaan</dt><dd>{deal.items ? `${deal.items.length} produk` : `${a.qty} unit`}, {paymentName[a.payment]}</dd></div>
-        <div><dt>Sisa bersih</dt><dd>{rupiah(a.contribution)}</dd></div>
-        <div><dt>Minimal Anda</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
+        <div><dt>{profitName(a.contribution)}{!deal.items && a.qty > 1 && " per unit"}</dt><dd>{rupiah(Math.abs(a.contribution))}</dd></div>
+        <div><dt>Harga terendah Anda</dt><dd>{rupiah(sku.min_price)}</dd></div>
       </dl>
       {a.reason && <p className="decide-sum"><b>Ringkasan chat</b>{a.reason}</p>}
       {why.length > 0 && <ul>{why.map((w) => <li key={String(w)}>{w}</li>)}</ul>}
@@ -91,7 +90,7 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
       <Finding title="Analis stok" task={state.tasks.find((t) => t.approval_id === a.id && t.role === "analis_stok")} />
       {other ? (
         <TermsForm
-          state={state} sku={sku} items={deal.items} channel={deal.channel} payment="transfer" busy={busy} submit="Kirim tawaran ini"
+          state={state} sku={sku} items={deal.items} payment="transfer" busy={busy} submit="Kirim tawaran ini"
           onCancel={() => setOther(false)}
           onSubmit={(t) => decide({ approve: false, counter: { price: t.price, payment: t.payment } })}
         />
@@ -139,7 +138,7 @@ function Close({ deal, state, act }: Props) {
         </label>
       )}
       {sku && <TermsForm
-        key={choice} state={state} sku={sku} items={items} channel={deal.channel} busy={busy} submit="Kunci dan kirim tautan" withQty={!items && sku.kind !== "single"}
+        key={choice} state={state} sku={sku} items={items} busy={busy} submit="Kunci dan kirim tautan" withQty={!items && sku.kind !== "single"}
         price={known?.price} payment={known?.payment ?? "transfer"} qty={known?.qty}
         onSubmit={async (t) => { setBusy(true); await act(`/api/conversations/${deal.chat!.id}/deal`, { ...t, sku_id: sku.id, ...(items && { package: true }) }); setBusy(false); }}
       />}
@@ -147,25 +146,24 @@ function Close({ deal, state, act }: Props) {
   );
 }
 
-function TermsForm({ state, sku, items, channel, busy, submit, onSubmit, onCancel, withQty, ...init }: {
-  state: State; sku: Sku; items?: Line[]; channel: string; busy: boolean; submit: string; withQty?: boolean;
+function TermsForm({ state, sku, items, busy, submit, onSubmit, onCancel, withQty, ...init }: {
+  state: State; sku: Sku; items?: Line[]; busy: boolean; submit: string; withQty?: boolean;
   price?: number; payment: Payment; qty?: number;
   onSubmit: (t: { qty: number; price: number; payment: Payment }) => void; onCancel?: () => void;
 }) {
-  const ways = ratesFor(state, sku.kind).filter((c) => c.channel === channel && (items ?? []).every((i) => ratesFor(state, i.sku.kind).includes(c)));
-  const cost = (p: Payment) => { const c = ways.find((c) => c.payment === p); return c ? saleCost(c, sku, items) : 0; };
-  const [payment, setPayment] = useState<Payment>(ways.some((c) => c.payment === init.payment) ? init.payment : "transfer");
-  const [price, setPrice] = useState(init.price ?? floorPrice(sku, cost(init.payment)));
+  const ways = chatPayments(state, items?.map((i) => i.sku) ?? [sku]);
+  const [payment, setPayment] = useState<Payment>(ways.includes(init.payment) ? init.payment : "transfer");
+  const [price, setPrice] = useState(init.price ?? floorPrice(sku));
   const [qty, setQty] = useState(init.qty ?? 1);
-  const left = price - sku.cogs - cost(payment);
+  const profit = price - sku.cogs;
   return (
     <form className="terms" onSubmit={(e) => { e.preventDefault(); onSubmit({ qty, price, payment }); }}>
       <label>{items ? "Harga semuanya" : "Harga per unit"}<MoneyInput value={price} onChange={setPrice} /></label>
       {withQty && <label className="is-qty">Jumlah<input type="number" min={1} max={1000} required value={qty} onChange={(e) => setQty(Number(e.target.value))} /></label>}
       <label>Cara bayar
-        <Select value={payment} onChange={setPayment} options={ways.map((c) => ({ value: c.payment, label: paymentName[c.payment] }))} />
+        <Select value={payment} onChange={setPayment} options={ways.map((p) => ({ value: p, label: paymentName[p] }))} />
       </label>
-      <p aria-live="polite">Sisa bersih {rupiah(left)}{items ? "" : " per unit"}{left < sku.min_contribution && `, kurang ${rupiah(sku.min_contribution - left)} dari minimal`}</p>
+      <p aria-live="polite">{profitName(profit)} {rupiah(Math.abs(profit))}{items ? "" : " per unit"}{price < sku.min_price && `, ${rupiah(sku.min_price - price)} di bawah harga terendah`}</p>
       <div className="decide-btns">
         <Button type="submit" tone="mint" disabled={busy || price <= 0}>{submit}</Button>
         {onCancel && <Button tone="light" onClick={onCancel}>Batal</Button>}
@@ -215,16 +213,14 @@ export function InvoiceStage({ status }: { status: ReturnType<typeof invoiceStat
 export function Sums({ deal }: { deal: Deal }) {
   const sku = deal.sku!;
   const d = deal.demand!;
-  const gap = sku.min_contribution - d.contribution;
   return (
     <section aria-labelledby="hitungan" className="sums">
       <h2 id="hitungan" className="t-lg">{deal.items ? "Hitungan semua produk" : "Hitungan per unit"}</h2>
       <dl>
         <div><dt>Harga dari buyer</dt><dd>{rupiah(d.price)}</dd></div>
         <div><dt>Modal</dt><dd>-{rupiah(d.cogs)}</dd></div>
-        {costParts.filter(([k]) => d[k] > 0).map(([k, label]) => <div key={k}><dt>{label}</dt><dd>-{rupiah(d[k])}</dd></div>)}
-        <div className={gap > 0 ? "is-total is-short" : "is-total"}><dt>Sisa bersih</dt><dd>{rupiah(d.contribution)}</dd></div>
-        <div className="muted"><dt>Minimal Anda</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
+        <div className={d.contribution < 0 ? "is-total is-short" : "is-total"}><dt>{profitName(d.contribution)}</dt><dd>{rupiah(Math.abs(d.contribution))}</dd></div>
+        <div className="muted"><dt>Harga terendah Anda</dt><dd>{rupiah(sku.min_price)}</dd></div>
       </dl>
       <p className="muted">Buyer dan agen yang membalas chat tidak melihat hitungan ini.</p>
     </section>

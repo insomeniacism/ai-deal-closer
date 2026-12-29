@@ -73,8 +73,8 @@ func Load(ctx context.Context, q database.Querier, store domain.StoreID, id int6
 	var ttl int64
 	var attrs string
 	m := &s.Mandate
-	err := database.One(ctx, q, []any{&s.Code, &s.Name, &s.Kind, &s.Category, &s.Description, &attrs, &s.Archived, &s.Physical, &s.Safety, &s.COGS, &s.BookingFee, &m.ListPrice, &m.MinPrice, &m.MinContribution, &ttl, &m.CODNeedsApproval},
-		`SELECT s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, s.physical_stock, s.safety_stock, s.cogs, s.booking_fee, m.list_price, m.min_price, m.min_contribution, m.reservation_ttl_ms, m.cod_needs_approval
+	err := database.One(ctx, q, []any{&s.Code, &s.Name, &s.Kind, &s.Category, &s.Description, &attrs, &s.Archived, &s.Physical, &s.Safety, &s.COGS, &s.BookingFee, &m.ListPrice, &m.MinPrice, &ttl},
+		`SELECT s.code, s.name, s.kind, s.category, s.description, s.attributes, s.archived, s.physical_stock, s.safety_stock, s.cogs, s.booking_fee, m.list_price, m.min_price, m.reservation_ttl_ms
 		FROM skus s JOIN mandates m ON m.sku_id = s.id WHERE s.id = ? AND s.store_id = ?`, id, store)
 	if err != nil {
 		return s, err
@@ -199,8 +199,8 @@ func Add(ctx context.Context, q database.Querier, store domain.StoreID, s SKU) (
 	}
 	m := s.Mandate
 	_, err = q.ExecContext(ctx, `INSERT INTO mandates
-		(store_id, sku_id, list_price, min_price, min_contribution, reservation_ttl_ms, cod_needs_approval) VALUES (?,?,?,?,?,?,?)`,
-		store, id, m.ListPrice, m.MinPrice, m.MinContribution, m.ReservationTTL.Milliseconds(), m.CODNeedsApproval)
+		(store_id, sku_id, list_price, min_price, reservation_ttl_ms) VALUES (?,?,?,?,?)`,
+		store, id, m.ListPrice, m.MinPrice, m.ReservationTTL.Milliseconds())
 	return id, err
 }
 
@@ -217,8 +217,8 @@ func Update(ctx context.Context, q database.Querier, store domain.StoreID, s SKU
 		return err
 	}
 	m := s.Mandate
-	_, err = q.ExecContext(ctx, `UPDATE mandates SET list_price = ?, min_price = ?, min_contribution = ?, reservation_ttl_ms = ?, cod_needs_approval = ?
-		WHERE sku_id = ? AND store_id = ?`, m.ListPrice, m.MinPrice, m.MinContribution, m.ReservationTTL.Milliseconds(), m.CODNeedsApproval, s.ID, store)
+	_, err = q.ExecContext(ctx, `UPDATE mandates SET list_price = ?, min_price = ?, reservation_ttl_ms = ?
+		WHERE sku_id = ? AND store_id = ?`, m.ListPrice, m.MinPrice, m.ReservationTTL.Milliseconds(), s.ID, store)
 	return err
 }
 

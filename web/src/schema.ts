@@ -346,23 +346,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/costs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Simpan biaya dan cara bayar yang dipakai agen; deal yang sudah berjalan tidak berubah */
-        post: operations["saveCosts"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/conversations/{id}/takeover": {
         parameters: {
             query?: never;
@@ -789,10 +772,8 @@ export interface components {
             booking_fee: number;
             list_price: components["schemas"]["Rupiah"];
             min_price: components["schemas"]["Rupiah"];
-            min_contribution: components["schemas"]["Rupiah"];
             /** Format: int64 */
             reservation_ttl_ms: number;
-            cod_needs_approval: boolean;
             available: number;
         };
         /**
@@ -828,12 +809,6 @@ export interface components {
             conversation_id: number | null;
             external_order_id: string | null;
             created_at: components["schemas"]["Millis"];
-            channel_fee: components["schemas"]["Rupiah"];
-            payment_fee: components["schemas"]["Rupiah"];
-            shipping_subsidy: components["schemas"]["Rupiah"];
-            promo: components["schemas"]["Rupiah"];
-            packing: components["schemas"]["Rupiah"];
-            expected_loss: components["schemas"]["Rupiah"];
             cogs: components["schemas"]["Rupiah"];
             contribution: components["schemas"]["Rupiah"];
             /** @description Isi pesanan beberapa produk; price, biaya, dan contribution berlaku untuk semuanya. Kosong untuk satu produk */
@@ -873,7 +848,7 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "approved" | "rejected" | "superseded";
             note: string;
-            /** @description JSON tawaran bila owner memberi syarat lain: price, payment, costs, contribution, final */
+            /** @description JSON tawaran bila owner memberi syarat lain: price, payment, contribution, final */
             counter: string | null;
             created_at: components["schemas"]["Millis"];
             /** Format: int64 */
@@ -910,7 +885,7 @@ export interface components {
             id: number;
             /** Format: int64 */
             demand_id: number;
-            /** @description JSON tawaran: price, payment, costs, contribution, final */
+            /** @description JSON tawaran: price, payment, contribution, final */
             terms: string;
             /** @enum {string} */
             status: "open" | "accepted" | "superseded";
@@ -1008,20 +983,6 @@ export interface components {
             buyers: number;
             contribution: components["schemas"]["Rupiah"];
         };
-        /** @description Biaya per unit yang dipakai agen untuk satu cara jual. Ongkir, kemasan, dan risiko COD hanya berlaku untuk barang */
-        ChannelCost: {
-            channel: string;
-            payment: components["schemas"]["Payment"];
-            /** @description Hanya COD yang bisa dimatikan */
-            active: boolean;
-            /** @description Potongan kanal dari harga; 100 = 1%. Hanya untuk checkout di kanal */
-            channel_fee_bps: number;
-            payment_fee: components["schemas"]["Rupiah"];
-            shipping_subsidy: components["schemas"]["Rupiah"];
-            promo: components["schemas"]["Rupiah"];
-            packing: components["schemas"]["Rupiah"];
-            expected_loss: components["schemas"]["Rupiah"];
-        };
         State: {
             skus: components["schemas"]["Sku"][];
             channels: components["schemas"]["Channel"][];
@@ -1037,7 +998,6 @@ export interface components {
             traces: components["schemas"]["Trace"][];
             accounts: components["schemas"]["ChannelAccount"][];
             restock: components["schemas"]["Restock"];
-            costs: components["schemas"]["ChannelCost"][];
             defaults: components["schemas"]["Defaults"];
         };
         ChannelAccount: {
@@ -1093,6 +1053,8 @@ export interface components {
             pay_with: "doku" | "simulation" | "";
             /** @description Tidak ada uang sungguhan */
             sandbox: boolean;
+            /** @description Ada barang yang dikirim; ongkirnya belum termasuk */
+            shipping: boolean;
             /** @description Isi pesanan beberapa produk, dengan harga normalnya. Kosong untuk satu produk */
             items: {
                 name: string;
@@ -1140,9 +1102,7 @@ export interface components {
             booking_fee?: number;
             list_price?: components["schemas"]["Rupiah"];
             min_price?: components["schemas"]["Rupiah"];
-            min_contribution?: components["schemas"]["Rupiah"];
             hold_minutes?: number;
-            cod_needs_approval?: boolean;
         };
         ProductImport: {
             /** @description Hanya memeriksa tanpa menyimpan */
@@ -1180,9 +1140,9 @@ export interface components {
         Defaults: {
             /** @description Persen dari harga normal */
             max_discount: number;
-            min_contribution: components["schemas"]["Rupiah"];
             hold_minutes: number;
-            cod_needs_approval: boolean;
+            /** @description Toko menerima COD; setiap pesanan COD tetap menunggu persetujuan owner */
+            accept_cod: boolean;
         };
         OwnerReply: {
             text: string;
@@ -1733,30 +1693,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Defaults"];
-            };
-        };
-        responses: {
-            200: components["responses"]["State"];
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            500: components["responses"]["Error"];
-        };
-    };
-    saveCosts: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    costs: components["schemas"]["ChannelCost"][];
-                };
             };
         };
         responses: {

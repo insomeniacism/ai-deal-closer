@@ -48,13 +48,13 @@ func TestPengaturanTokoTerpisah(t *testing.T) {
 	first := c.store
 	c.post("/api/settings/store", `{"name":"  "}`, 400)
 	c.post("/api/settings/store", `{"name":" Toko Ani "}`, 200)
-	c.post("/api/settings/limits", `{"max_discount":95,"min_contribution":0,"hold_minutes":60,"cod_needs_approval":true}`, 400)
+	c.post("/api/settings/limits", `{"max_discount":95,"hold_minutes":60,"accept_cod":true}`, 400)
 	c.post("/api/settings/limits", limitsBody, 200)
 	c.post("/api/settings/limits", limitsBody, 200) // menyimpan ulang memperbarui baris yang sama
 
 	c.visitor()
 	for store, want := range map[int64]catalog.Defaults{
-		first:   {MaxDiscount: 15, MinContribution: 25_000, HoldMinutes: 60},
+		first:   {MaxDiscount: 15, HoldMinutes: 60, AcceptCOD: true},
 		c.store: catalog.StandardDefaults,
 	} {
 		var name string

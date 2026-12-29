@@ -83,7 +83,7 @@ func TestAnalisStokTidakMenilaiHarga(t *testing.T) {
 	for text, ok := range map[string]bool{
 		"Stok bebas 14 unit dan tidak ada yang menunggu.": true,
 		"Stok cukup, tapi harganya di bawah batas toko.":  false,
-		"Sisa bersih terlalu kecil.":                      false,
+		"Untungnya terlalu kecil.":                        false,
 		"Stok cukup untuk Rp475.000.":                     false,
 	} {
 		if err := stockOnly(Findings{Summary: text}); (err == nil) != ok {

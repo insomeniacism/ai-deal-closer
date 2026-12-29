@@ -29,7 +29,7 @@ type tenant struct {
 	store     domain.StoreID
 	ledger    *deals.Ledger
 	catalog   *catalog.Store
-	rates     deals.Rates
+	payments  deals.Payments
 	chats     *conversations.Store
 	engine    *agent.Engine
 	hub       httpapi.Hub
@@ -42,7 +42,7 @@ type tenant struct {
 }
 
 func (a *App) newTenant(store domain.StoreID) *tenant {
-	t := &tenant{app: a, store: store, ledger: deals.New(a.db, store, a.now), catalog: catalog.New(a.db, store), rates: rates(a.db, store, a.env),
+	t := &tenant{app: a, store: store, ledger: deals.New(a.db, store, a.now), catalog: catalog.New(a.db, store), payments: deals.Payments{DB: a.db, Store: store},
 		chats: conversations.New(a.db, store, a.now), handlers: map[string]http.HandlerFunc{}}
 	t.engine = newEngine(a.db, store, t.ledger, a.env, a.model, a.publicURL, a.now, func(tr agent.Trace) { t.hub.Send(tr) })
 	for _, r := range t.routes() {
@@ -102,15 +102,15 @@ func (t *tenant) routes() []httpapi.Route {
 }
 
 func (t *tenant) deals() deals.HTTP {
-	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Rates: t.rates, Pick: t.catalog.Pick, Resume: t.engine.ResumeApproval, Chat: t.ownedChat}
+	return deals.HTTP{Ledger: t.ledger, Act: t.act, State: t.state, Payments: t.payments, Pick: t.catalog.Pick, Resume: t.engine.ResumeApproval, Chat: t.ownedChat}
 }
 
 func (t *tenant) reports() reports.Reports {
-	return reports.Reports{DB: t.app.db, Store: t.store, Rates: t.rates, Events: &t.hub}
+	return reports.Reports{DB: t.app.db, Store: t.store, Events: &t.hub}
 }
 
 func (t *tenant) orders() channels.Shop {
-	return channels.Shop{Act: t.act, FindSKU: t.catalog.FindExternal, Quote: t.rates.Quote,
+	return channels.Shop{Act: t.act, FindSKU: t.catalog.FindExternal, Check: t.payments.Check,
 		Commit: func(ctx context.Context, d domain.Demand, id string) (any, error) {
 			return t.ledger.CommitOrder(ctx, d, id)
 		}}
@@ -242,6 +242,6 @@ func newEngine(db *sql.DB, store domain.StoreID, l *deals.Ledger, env config.Env
 	}
 	return agent.New(agent.Config{
 		Deals: l, Catalog: catalog.New(db, store), Chats: conversations.New(db, store, now),
-		Rates: rates(db, store, env), Model: model, Notify: notify, Now: now, PublicURL: publicURL,
+		Payments: deals.Payments{DB: db, Store: store}, Model: model, Notify: notify, Now: now, PublicURL: publicURL,
 	}, chs...)
 }

@@ -48,7 +48,7 @@ func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
 			calls("get_deal_economics", `{}`),
 			findings("approve", "Untung Rp999.000"), // nominal karangan
 			calls("reserve_stock", `{}`),            // bukan haknya
-			findings("counter", "Kontribusi Rp61.000, batas Rp70.000."),
+			findings("counter", "Untung Rp160.000, harga terendah Rp450.000."),
 		}},
 		stok: &script{steps: []step{text("menurut saya bagus")}}, // tidak pernah menyerahkan hasil
 	}
@@ -56,7 +56,7 @@ func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
 	w.chat("COD 510rb, 1 pasang")
 	w.ok(w.BriefApprovals(t.Context()))
 	w.want(`SELECT status || ' ' || (result ->> 'recommendation') || ' ' || (result ->> 'summary') FROM agent_tasks WHERE role = 'analis_harga'`,
-		"done counter Kontribusi Rp61.000, batas Rp70.000.")
+		"done counter Untung Rp160.000, harga terendah Rp450.000.")
 	w.want(`SELECT status FROM agent_tasks WHERE role = 'analis_stok'`, "failed")
 	w.want(`SELECT count(*) FROM promises`, "0")
 	n := len(p.harga.seen)
@@ -69,7 +69,7 @@ func TestAnalisHanyaMelaporKeOwner(t *testing.T) {
 	w.ok(w.ResumeApproval(t.Context(), 1))
 	b, err := json.Marshal(p.sales.seen)
 	w.ok(err)
-	for _, secret := range []string{"61000", "61.000", "70.000", "350000", "counter\\"} {
+	for _, secret := range []string{"160000", "160.000", "450.000", "350000", "counter\\"} {
 		if strings.Contains(string(b), secret) {
 			t.Errorf("agen sales menerima data analis: %q", secret)
 		}

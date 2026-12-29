@@ -65,12 +65,12 @@ func TestOwnerMulaiDariTokoKosong(t *testing.T) {
 	c.check(c.post("/api/products", productBody, 200), 3, 3, nil)
 	path := fmt.Sprintf("/api/products/%d", c.state().SKUs[0].ID)
 
-	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"mau 2 pcs, 200rb transfer"}`, 200)
+	s := c.talk("Ani", "mau 2 pcs, 200rb transfer", "iya benar kak")
 	c.check(s, 3, 1, map[string]string{"Ani": "reserved"})
 	c.post(path, strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":1`, 1), 409)
 
 	// Menambah stok langsung memenuhi daftar tunggu dan mengirim tautan bayar.
-	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Bima","text":"mau 2 pcs, 200rb transfer"}`, 200)
+	s = c.talk("Bima", "mau 2 pcs, 200rb transfer", "iya benar kak")
 	c.check(s, 3, 1, map[string]string{"Bima": "waitlisted"})
 	s = c.post(path, strings.Replace(productBody, `"physical_stock":3`, `"physical_stock":10`, 1), 200)
 	c.check(s, 10, 6, map[string]string{"Bima": "reserved"})
@@ -114,6 +114,7 @@ func TestOwnerMenawarkanSyaratLain(t *testing.T) {
 	}
 
 	// Di luar chat: buyer menerima lewat jalur yang sama dengan tawaran biasa.
+	c.acceptCOD()
 	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Sari","qty":1,"price":510000,"payment":"cod"}`, 200)
 	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":false,"counter":{"price":440000,"payment":"transfer"}}`, 200)
 	c.check(s, 2, 1, map[string]string{"Sari": "needs_approval"})
@@ -185,7 +186,7 @@ func TestHargaBuyerDikonfirmasiSebelumDitagih(t *testing.T) {
 	if !strings.Contains(s.Messages[0].Text, "Rp499.999") || !strings.HasSuffix(s.Messages[0].Text, "?") {
 		t.Fatalf("buyer tidak ditanya dulu: %q", s.Messages[0].Text)
 	}
-	s = c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"mau 1, 500rb transfer"}`, 200)
+	s = c.talk("Ani", "mau 1, 500rb transfer", "iya benar kak")
 	c.check(s, 2, 1, map[string]string{"Budi": "new", "Ani": "reserved"})
 
 	// Angka yang dikoreksi ditanyakan lagi, lalu "iya" menutup deal di harga itu.

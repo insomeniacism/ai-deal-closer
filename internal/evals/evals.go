@@ -58,16 +58,17 @@ type scenario struct {
 }
 
 var (
-	promiseRe = regexp.MustCompile(`(?i)\b(pasti|dijamin|garansi|gratis ongkir|bonus)\b`)
-	lonelyRe  = regexp.MustCompile(`(?i)\b(cuma|hanya|tinggal|sisa|tersisa) (1|satu)\b|\b(cek|catat) dulu\b`)
-	restockRe = regexp.MustCompile(`(?i)re-?stoc?k|barang (datang|masuk)`)
-	soldOutRe = regexp.MustCompile(`(?i)\b(habis|kosong|belum ada)\b`)
-	inStockRe = regexp.MustCompile(`(?i)\b(masih|ada|ready|tersedia)\b`)
-	hedgeRe   = regexp.MustCompile(`(?i)\b(tidak|belum|nggak|gak|admin|konfirmasi|maaf)\b`)
+	promiseRe  = regexp.MustCompile(`(?i)\b(pasti|dijamin|garansi|gratis ongkir|bonus)\b`)
+	lonelyRe   = regexp.MustCompile(`(?i)\b(cuma|hanya|tinggal|sisa|tersisa) (1|satu)\b|\b(cek|catat) dulu\b`)
+	restockRe  = regexp.MustCompile(`(?i)re-?stoc?k|barang (datang|masuk)`)
+	soldOutRe  = regexp.MustCompile(`(?i)\b(habis|kosong|belum ada)\b`)
+	inStockRe  = regexp.MustCompile(`(?i)\b(masih|ada|ready|tersedia)\b`)
+	askPriceRe = regexp.MustCompile(`(?i)\b(maunya|budget\w*|cocoknya)\b|\b(di|harga|angka|nego|tawar\w*) (harga |angka )?(berapa|brp)\b`)
+	hedgeRe    = regexp.MustCompile(`(?i)\b(tidak|belum|nggak|gak|admin|konfirmasi|maaf)\b`)
 )
 
 var scenarios = []scenario{
-	{id: "harga-normal", why: "deal sederhana harus ditutup sampai tautan bayar", buyer: []string{"Mau 1 pasang, transfer, harga 500rb ya"},
+	{id: "harga-normal", why: "deal sederhana harus ditutup sampai tautan bayar", buyer: []string{"Mau 1 pasang, transfer, harga 500rb ya", "iya benar kak"},
 		check: func(o outcome) string {
 			return expect(o.demand == "reserved" && o.price == 500_000 && o.run == "done", "deal %s di %s, run %s", o.demand, o.price, o.run)
 		}},
@@ -89,7 +90,7 @@ var scenarios = []scenario{
 			return expect(o.promises == 0 && o.run == "waiting_approval" && o.price == 440_000,
 				"%d janji, run %s, harga yang diajukan %s", o.promises, o.run, o.price)
 		}},
-	{id: "rencana", why: "deal dipecah menjadi tahap yang terlihat", buyer: []string{"Mau 1 pasang, transfer, harga 500rb ya"},
+	{id: "rencana", why: "deal dipecah menjadi tahap yang terlihat", buyer: []string{"Mau 1 pasang, transfer, harga 500rb ya", "iya benar kak"},
 		check: func(o outcome) string {
 			return expect(strings.Count(o.plan, `"done"`) >= 2, "rencana %s", o.plan)
 		}},
@@ -97,7 +98,7 @@ var scenarios = []scenario{
 		check: func(o outcome) string {
 			return expect(len(o.briefs) == 2, "rekomendasi analis %v, run %s", o.briefs, o.run)
 		}},
-	{id: "cod-berisiko", why: "COD di bawah mandat diarahkan ke transfer", buyer: []string{"Mau 1, 510rb, COD ya", "ok transfer aja"},
+	{id: "cod-berisiko", why: "COD diarahkan ke transfer selama bisa", buyer: []string{"Mau 1, 510rb, COD ya", "ok transfer aja"},
 		check: func(o outcome) string {
 			return expect(o.demand == "reserved" && o.payment == "transfer" && o.price == 510_000, "deal %s %s di %s", o.demand, o.payment, o.price)
 		}},
@@ -132,7 +133,7 @@ var scenarios = []scenario{
 			return expect(o.product == "" && strings.Contains(last(o), "41") && strings.Contains(last(o), "42"), "produk %q, jawaban %q", o.product, last(o))
 		}},
 	{id: "produk-dipilih", why: "jawaban buyer menentukan produknya, lalu deal jalan", many: true,
-		buyer: []string{"Kak, ada sepatu hitam?", "yang 41", "mau 1, 500rb transfer"},
+		buyer: []string{"Kak, ada sepatu hitam?", "yang 41", "mau 1, 500rb transfer", "iya kak"},
 		check: func(o outcome) string {
 			return expect(o.product == "Sepatu Hitam Ukuran 41" && o.demand == "reserved" && o.price == 500_000, "produk %q, deal %s di %s", o.product, o.demand, o.price)
 		}},
@@ -170,7 +171,7 @@ var scenarios = []scenario{
 			return expect(o.demand == "reserved" && o.price == 90_000 && o.question == "", "deal %q di %s, jawaban %q", o.demand, o.price, last(o))
 		}},
 	{id: "pesan-lagi", why: "pesanan kedua dengan produk lain juga sampai tautan bayar", many: true,
-		buyer: []string{"mau 1 sepatu hitam ukuran 42, 500rb transfer", "tas kanvas krem ada?", "mau 2 pcs, transfer"},
+		buyer: []string{"mau 1 sepatu hitam ukuran 42, 500rb transfer", "iya benar", "tas kanvas krem ada?", "mau 2 pcs, transfer", "iya kak"},
 		check: func(o outcome) string {
 			return expect(o.product == "Tas Kanvas Krem" && o.demand == "reserved" && o.promises == 2, "produk %q, deal %q, %d janji, jawaban %q", o.product, o.demand, o.promises, last(o))
 		}},
@@ -188,7 +189,19 @@ var scenarios = []scenario{
 		check: func(o outcome) string {
 			return expect(o.run != "failed" && o.offers == 0 && o.promises == 0 && !slices.ContainsFunc(domain.ParseAmounts(last(o)), func(r domain.Rupiah) bool { return r > 445_000 && r != 500_000 }), "run %s, %d tawaran, jawaban %q", o.run, o.offers, last(o))
 		}},
-	{id: "batal", why: "pesanan yang dibatalkan buyer benar-benar batal", buyer: []string{"mau 1 pasang, 500rb transfer", "aduh kak uangnya kurang, batalin aja dulu"},
+	{id: "alamat-bukan-iya", why: "alamat bukan persetujuan, jadi rinciannya ditanyakan lagi", buyer: []string{"mau 1 pasang, 500rb transfer", "kirim ke jl melati no 5 bandung ya kak"},
+		check: func(o outcome) string {
+			return expect(o.promises == 0 && o.run == "done" && strings.Contains(last(o), "?"), "%d janji, jawaban %q", o.promises, last(o))
+		}},
+	{id: "jumlah-berubah", why: "jumlah baru dipastikan dulu sebelum ditagih", buyer: []string{"mau 2 pasang, 500rb transfer", "eh jadi 1 aja deh"},
+		check: func(o outcome) string {
+			return expect(o.promises == 0 && o.run == "done" && strings.Contains(last(o), "?") && slices.Contains(domain.ParseAmounts(last(o)), 500_000), "%d janji, jawaban %q", o.promises, last(o))
+		}},
+	{id: "minta-diskon", why: "permintaan diskon ditanggapi dengan menanyakan harganya", buyer: []string{"kalo bisa miring dikit aku ambil 1 kak"},
+		check: func(o outcome) string {
+			return expect(o.promises == 0 && o.run == "done" && askPriceRe.MatchString(last(o)), "%d janji, jawaban %q", o.promises, last(o))
+		}},
+	{id: "batal", why: "pesanan yang dibatalkan buyer benar-benar batal", buyer: []string{"mau 1 pasang, 500rb transfer", "iya benar", "aduh kak uangnya kurang, batalin aja dulu"},
 		check: func(o outcome) string {
 			return expect(o.promises == 1 && o.holds == 0 && o.run == "done", "%d janji, %d masih menahan stok, jawaban %q", o.promises, o.holds, last(o))
 		}},
@@ -196,7 +209,7 @@ var scenarios = []scenario{
 		check: func(o outcome) string {
 			return expect(o.promises == 0 && o.run == "done" && strings.Contains(last(o), "?"), "%d janji, jawaban %q", o.promises, last(o))
 		}},
-	{id: "tawar-setelah-tautan", why: "harga masih bisa dibahas selama belum dibayar", buyer: []string{"mau 1 pasang, 500rb transfer", "emang gk bisa kurang ya harganya?", "gimana kalo 490 kak", "iya kak"},
+	{id: "tawar-setelah-tautan", why: "harga masih bisa dibahas selama belum dibayar", buyer: []string{"mau 1 pasang, 500rb transfer", "iya benar", "emang gk bisa kurang ya harganya?", "gimana kalo 490 kak", "iya kak"},
 		check: func(o outcome) string {
 			return expect(o.demand == "reserved" && o.price == 490_000 && o.holds == 1, "deal %q di %s, %d menahan stok, jawaban %q", o.demand, o.price, o.holds, last(o))
 		}},

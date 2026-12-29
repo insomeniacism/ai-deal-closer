@@ -21,7 +21,7 @@ Dokumen kebutuhan produk lengkap tersedia di [PRD.md](./PRD.md).
 ├── openapi/openapi.yaml    # Kontrak API; diperiksa tes, sumber tipe TypeScript
 ├── internal/
 │   ├── app/                # Satu-satunya tempat merangkai modul, agen, dan HTTP
-│   ├── domain/             # Formula kontribusi, mandat, peringkat (tanpa I/O)
+│   ├── domain/             # Untung, batas harga, peringkat (tanpa I/O)
 │   ├── modules/
 │   │   ├── identity/       # Toko, pengguna, sesi login
 │   │   ├── catalog/        # SKU, mandat, pemetaan kanal
@@ -73,10 +73,10 @@ Sesi disimpan di cookie `HttpOnly`, password memakai Argon2id. Semua tabel opera
 
 Menu samping (tab bawah di HP): Ringkasan, Deal per tahap, Chat, Produk, Invoice, Kanal, dan Pengaturan. Di HP, Invoice dibuka dari Deal dan Kanal dari Pengaturan. Kerangkanya di `web/src/Shell.tsx`.
 
-1. **Produk dan batas:** owner menambah produk satu per satu atau mengimpor CSV, lalu mengisi modal, stok, harga terendah, dan sisa bersih minimal. Produk bisa berupa barang, unit tunggal (rumah, mobil), atau jasa.
-2. **Negosiasi:** buyer menawar di chat. Agen menghitung sisa bersih lalu menerima atau menawar balik di dalam batas.
+1. **Produk dan batas:** owner menambah produk satu per satu atau mengimpor CSV, lalu mengisi harga jual, harga terendah, modal, dan stok. Untung dihitung dari harga dikurangi modal; kemasan dan biaya lain dimasukkan owner ke modal, dan ongkir dibayar buyer di luar invoice. Produk bisa berupa barang, unit tunggal (rumah, mobil), atau jasa.
+2. **Negosiasi:** buyer menawar di chat. Agen boleh turun sampai harga terendah, dan tidak di bawah modal. Invoice baru dibuat setelah buyer mengiyakan isi, jumlah, harga, dan cara bayarnya.
 3. **Menunggu owner:** tawaran di luar batas berhenti di sini. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat dan mengunci deal sendiri.
-4. **Menunggu bayar:** stok ditahan dan tautan invoice (`/i/TOKEN`) terkirim ke chat. Unit tunggal bisa memakai booking fee. Pesanan COD dibayar ke kurir, lalu owner menandainya. Bila lewat waktu, stok dilepas dan buyer dikabari.
+4. **Menunggu bayar:** stok ditahan dan tautan invoice (`/i/TOKEN`) terkirim ke chat. Unit tunggal bisa memakai booking fee. COD hanya ada bila owner menyalakannya di Pengaturan, dan setiap pesanan COD menunggu persetujuan owner; uangnya dibayar ke kurir, lalu owner menandainya. Bila lewat waktu, stok dilepas dan buyer dikabari.
 5. **Terbayar:** buyer dikabari, stok fisik berkurang, dan semua kanal disamakan.
 
 Data contoh (`internal/demo/sample.go`) dijalankan lewat mesin yang sama dengan jam yang dimundurkan, bukan ditulis langsung ke tabel. Menu **Tes agen** meniru HP buyer tanpa kanal sungguhan; di HP tautannya ada di Pengaturan.
@@ -135,8 +135,7 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token
 | `GET /api/state` | Potret lengkap untuk dashboard |
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
 | `POST /api/demo/reset` | Kembalikan data contoh (hanya toko demo) |
-| `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, dan batas agen bawaan untuk produk baru |
-| `POST /api/settings/costs` | Biaya per cara jual (`costs`): potongan kanal, biaya pembayaran, ongkir, kemasan, promo, risiko COD, dan apakah COD diterima |
+| `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, serta aturan agen: diskon dan waktu bayar bawaan untuk produk baru, dan apakah toko menerima COD |
 | `POST /api/products`, `POST /api/products/{id}` | Tambah atau ubah produk; isian yang tidak disebut tidak berubah |
 | `POST /api/products/{id}/archive` | Berhenti menjual atau menjual lagi: `archived` |
 | `GET`, `POST /api/products/{id}/photo` | Foto produk; `data` base64, kosong untuk menghapus |
@@ -173,7 +172,7 @@ Telegram dan WhatsApp tersambung sungguhan bila diisi. Shopify, Shopee, serta To
   | Peran | Boleh melihat | Hasilnya untuk |
   |---|---|---|
   | Sales | Harga normal, stok, dan deal buyer itu sendiri | Buyer |
-  | Analis harga | HPP, biaya, mandat (hanya baca) | Kartu approval owner |
+  | Analis harga | Harga, modal, dan batas toko (hanya baca) | Kartu approval owner |
   | Analis stok | Stok dan permintaan pesaing (hanya baca) | Kartu approval owner |
   | Pemeriksa | Jawaban sales dan fakta deal | Menahan jawaban yang berisi janji kosong |
 

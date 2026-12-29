@@ -149,7 +149,7 @@ func restock(ctx context.Context, q database.Querier, store domain.StoreID, only
 		}
 		r.Qty += short
 		r.Buyers++
-		r.Contribution += domain.Contribution(d.Price, s.COGS, d.Costs) * domain.Rupiah(d.Qty)
+		r.Contribution += domain.Contribution(d.Price, s.COGS) * domain.Rupiah(d.Qty)
 	}
 	return r, err
 }
@@ -175,7 +175,7 @@ func StoresWithPendingApproval(ctx context.Context, q database.Querier) ([]domai
 
 // Clear mengosongkan data satu toko.
 func Clear(ctx context.Context, q database.Querier, store domain.StoreID) error {
-	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "cost_components", "demand_items", "demands", "channel_costs")
+	return database.DeleteStore(ctx, q, store, "orders", "offers", "approvals", "promises", "allocations", "demand_items", "demands")
 }
 
 // ChatOrder adalah satu pesanan dari sebuah chat, untuk ingatan agen.

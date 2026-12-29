@@ -120,10 +120,10 @@ func TestSemuaRuteTerdokumentasiDenganAksesnya(t *testing.T) {
 	}
 }
 
-const limitsBody = `{"max_discount":15,"min_contribution":25000,"hold_minutes":60,"cod_needs_approval":false}`
+const limitsBody = `{"max_discount":15,"hold_minutes":60,"accept_cod":true}`
 
 const productBody = `{"code":"KMJ-01","name":"Kemeja Flanel","physical_stock":3,"safety_stock":0,"cogs":120000,"list_price":200000,
-	"min_price":170000,"min_contribution":20000,"hold_minutes":60,"cod_needs_approval":true}`
+	"min_price":170000,"hold_minutes":60}`
 
 // Setiap rute JSON harus pernah menjawab 200 sesuai skema.
 func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
@@ -143,7 +143,6 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.post("/api/settings/store", `{"name":"Toko Baru"}`, 200)
 	c.post("/api/settings/password", `{"current":"kata-sandi-panjang","next":"kata-sandi-lain-lagi"}`, 200)
 	c.post("/api/settings/limits", limitsBody, 200)
-	c.post("/api/settings/costs", costBody, 200)
 	p := fmt.Sprintf("/api/products/%d", c.post("/api/products", productBody, 200).SKUs[0].ID)
 	c.post(p, `{"category":"Baju"}`, 200)
 	c.post(p+"/photo", photoBody(t), 200)
@@ -159,6 +158,7 @@ func TestSetiapRuteMemenuhiKontrak(t *testing.T) {
 	c.clean()
 	order := fmt.Sprintf(`{"store_id":%d,"channel":"shopee","order_id":"S-1","external_sku":"shopee-SPT-HTM-42","buyer":"Tono","qty":1,"price":500000}`, c.store)
 	c.post("/api/webhooks/orders", order, 200, "X-Signature", sign(order))
+	c.acceptCOD()
 	s = c.post("/api/demands", `{"channel":"whatsapp","buyer":"Ani","qty":1,"price":510000,"payment":"cod"}`, 200)
 	if err := c.srv.BriefApprovals(t.Context()); err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestProductionTanpaDemoDanMenutupRuteOwner(t *testing.T) {
 	req.AddCookie(cookies[0])
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
-	if !strings.Contains(w.Body.String(), `"skus":[]`) || !strings.Contains(w.Body.String(), `"costs":[]`) {
+	if !strings.Contains(w.Body.String(), `"skus":[]`) || !strings.Contains(w.Body.String(), `"accept_cod":false`) {
 		t.Errorf("toko production: %d %s", w.Code, w.Body)
 	}
 	o.WebhookSecret = nil

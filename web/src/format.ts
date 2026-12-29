@@ -2,6 +2,9 @@ import type { Invoice, Payment, Trace } from "./api";
 
 export const rupiah = (n: number) => `${n < 0 ? "-" : ""}Rp${Math.abs(n).toLocaleString("id-ID")}`;
 
+/** Selisih harga dan modal: untung, atau rugi bila negatif. */
+export const profitName = (n: number) => (n < 0 ? "Rugi" : "Untung");
+
 export const channelName = (c: string) =>
   ({ whatsapp: "WhatsApp", telegram: "Telegram", shopify: "Shopify", shopee: "Shopee", tokopedia: "Tokopedia & TikTok Shop" })[c] ?? c;
 
@@ -10,11 +13,6 @@ export const paymentName: Record<Payment, string> = { transfer: "transfer", cod:
 export const invoiceName: Record<Invoice["status"], string> = {
   pending: "Belum dibayar", paid: "Lunas", refund_due: "Kembalikan dana", expired: "Kedaluwarsa", canceled: "Dibatalkan",
 };
-
-export const costParts: ["channel_fee" | "payment_fee" | "shipping_subsidy" | "promo" | "packing" | "expected_loss", string][] = [
-  ["channel_fee", "Biaya kanal"], ["payment_fee", "Biaya pembayaran"], ["shipping_subsidy", "Ongkir ditanggung toko"],
-  ["promo", "Promo"], ["packing", "Kemasan"], ["expected_loss", "Risiko paket kembali"],
-];
 
 const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", hour: "2-digit", minute: "2-digit" });
@@ -47,7 +45,7 @@ export function parse<T>(text: string, fallback: T): T {
 }
 
 const tools: Record<string, string> = {
-  evaluate_demand: "Menghitung sisa bersih",
+  evaluate_demand: "Memeriksa batas harga",
   allocate_stock: "Memeringkat permintaan",
   counteroffer: "Membuat tawaran balik",
   reserve_stock: "Mereservasi stok",
@@ -62,7 +60,7 @@ const tools: Record<string, string> = {
   get_deal_context: "Memeriksa stok dan status deal",
   submit_offer: "Mencatat permintaan buyer",
   accept_offer: "Menerapkan tawaran yang disetujui",
-  get_deal_economics: "Membaca harga dan biaya",
+  get_deal_economics: "Membaca harga dan modal",
   get_stock_position: "Membaca stok dan pesaing",
   submit_findings: "Menyerahkan hasil analisis",
   submit_verdict: "Menilai jawaban",
@@ -73,7 +71,6 @@ const tools: Record<string, string> = {
   order_confirmed: "Pesanan masuk dari kanal",
   product_saved: "Produk dan batas disimpan",
   product_archived: "Status jual produk diubah",
-  costs_saved: "Biaya dan cara bayar disimpan",
   products_imported: "Produk diimpor dari CSV",
   chat_taken_over: "Chat diambil alih",
   chat_released: "Chat dikembalikan ke agen",

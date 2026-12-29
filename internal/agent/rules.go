@@ -124,9 +124,9 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 	case "submit_offer", "submit_package":
 		switch {
 		case d.Ask != nil && len(d.Ask.Items) > 0:
-			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, total %s, pembayaran %s. Sudah benar?", contents(d.Ask.Items), d.Ask.Price, d.Ask.Payment)), nil
+			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, total %s, bayar %s. Sudah benar?", contents(d.Ask.Items), withShipping(d.Ask.Price.String(), d.Ask.Shipping), d.Ask.Payment)), nil
 		case d.Ask != nil:
-			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, %d × %s, pembayaran %s. Sudah benar?", d.Ask.Product, d.Ask.Qty, askedPrice(*d.Ask), d.Ask.Payment)), nil
+			return say(fmt.Sprintf("Bisa, Kak. Saya pastikan dulu ya: %s, %d × %s, bayar %s. Sudah benar?", d.Ask.Product, d.Ask.Qty, withShipping(askedPrice(*d.Ask), d.Ask.Shipping), d.Ask.Payment)), nil
 		case d.NextTool == "accept_offer" || d.NextTool == "create_payment_link":
 			return use(d.NextTool, nil), nil
 		case d.NextTool == "reserve_stock":
@@ -136,7 +136,7 @@ func (Rules) Generate(_ context.Context, r llm.Request) (llm.Message, error) {
 		}
 		return use("counteroffer", nil), nil
 	case "counteroffer":
-		return say(fmt.Sprintf("Untuk syarat itu belum bisa, tapi kami bisa proses di %s dengan pembayaran %s. Setuju?", priceText(d.offerView), d.Payment)), nil
+		return say("Untuk syarat itu belum bisa, Kak. Kami bisa proses " + d.offerView.String() + ". Setuju?"), nil
 	case "accept_offer":
 		return use("reserve_stock", nil), nil
 	case "request_approval":
@@ -324,12 +324,22 @@ func askedPrice(d deal) string {
 	return d.Price.String()
 }
 
-// priceText selalu menyebut jumlahnya, supaya buyer tahu untuk berapa ia setuju.
-func priceText(o offerView) string {
+// String selalu menyebut isi dan totalnya, supaya buyer tahu untuk apa ia setuju.
+func (o offerView) String() string {
+	text := o.Order
 	if o.Qty > 1 {
-		return fmt.Sprintf("%s per buah (total %s untuk %d)", o.Price, o.Total, o.Qty)
+		text += fmt.Sprintf(", %s per buah", o.Price)
 	}
-	return o.Price.String() + " (jumlah 1)"
+	return fmt.Sprintf("%s, total %s, bayar %s", text, o.Total, o.Payment)
+}
+
+// normalPrice adalah harga normal yang sedang dibahas: satu produk, atau semua
+// isi paketnya.
+func (v dealView) normalPrice() domain.Rupiah {
+	if v.Deal != nil && len(v.Deal.Items) > 0 {
+		return v.Deal.ListTotal
+	}
+	return v.ListPrice
 }
 
 func decide(v dealView, in inbound) llm.Message {
@@ -344,6 +354,9 @@ func decide(v dealView, in inbound) llm.Message {
 	}
 	if codRe.MatchString(in.Text) && !slices.Contains(v.Payments, domain.PaymentCOD) {
 		return say(fmt.Sprintf("Maaf, %s tidak bisa dibayar COD. Pembayarannya lewat transfer, ya.", v.Product))
+	}
+	if wantsCheaper(in.Text) && len(askedPrices(in.Text, v.ListPrice)) == 0 && (v.OpenOffer == nil || v.OpenOffer.Confirm) {
+		return say(fmt.Sprintf("Boleh nego kok, Kak. Harga normalnya %s, Kakak maunya di harga berapa?", v.normalPrice()))
 	}
 	qty, price, pay := 1, v.ListPrice, domain.PaymentTransfer
 	if v.Deal != nil {
@@ -367,6 +380,9 @@ func decide(v dealView, in inbound) llm.Message {
 	}
 	picksTransfer := v.OpenOffer != nil && v.OpenOffer.Payment == domain.PaymentTransfer && bankRe.MatchString(in.Text)
 	agrees := (acceptRe.MatchString(in.Text) || picksTransfer) && !refuseRe.MatchString(in.Text) && !askRe.MatchString(in.Text) && !strings.Contains(in.Text, "?")
+	if v.OpenOffer != nil {
+		agrees = saysYes(in.Text)
+	}
 	if v.Deal != nil && len(v.Deal.Items) > 0 && undecided(v.Deal.Status) && changed {
 		var items []packItem
 		for _, l := range v.Deal.Items {
@@ -382,9 +398,9 @@ func decide(v dealView, in inbound) llm.Message {
 	case agrees && v.Deal == nil:
 		return use("submit_offer", map[string]any{"qty": qty, "price": price, "payment": pay})
 	case v.OpenOffer != nil && v.OpenOffer.Confirm:
-		return say(fmt.Sprintf("Saya tunggu kepastiannya ya, Kak: %s dengan pembayaran %s. Sudah benar?", priceText(*v.OpenOffer), v.OpenOffer.Payment))
+		return say("Saya pastikan sekali lagi ya, Kak: " + v.OpenOffer.String() + ". Sudah benar?")
 	case v.OpenOffer != nil:
-		return say(fmt.Sprintf("Tawaran kami masih berlaku: %s dengan pembayaran %s. Setuju?", priceText(*v.OpenOffer), v.OpenOffer.Payment))
+		return say("Tawaran kami masih berlaku, Kak: " + v.OpenOffer.String() + ". Setuju?")
 	}
 	return describe(v, in.Text)
 }
@@ -454,11 +470,11 @@ func analyseByRule(tool string, last llm.Message) (llm.Message, error) {
 	if tool == "get_deal_economics" {
 		d := res.Data.economics
 		f.Summary = fmt.Sprintf("Harga yang masih sesuai batas Anda: %s dengan pembayaran %s.", d.Alternative.Price, d.Alternative.Payment)
-		f.Points = []string{fmt.Sprintf("Sisa bersih %s per unit, batas %s.", d.Contribution, d.MinContribution)}
+		f.Points = []string{fmt.Sprintf("Untung %s, harga terendah Anda %s.", d.Profit, d.MinPrice)}
 		switch {
-		case d.Contribution <= 0:
+		case d.Profit <= 0:
 			f.Recommendation = "reject"
-		case d.Payment != domain.PaymentCOD && d.Shortfall*5 <= d.MinContribution:
+		case d.Payment != domain.PaymentCOD && d.Shortfall*50 <= d.MinPrice:
 			f.Recommendation = "approve"
 		}
 	} else {

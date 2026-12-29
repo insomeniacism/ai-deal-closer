@@ -1,5 +1,5 @@
-import type { Approval, Conversation, Demand, Invoice, Kind, Message, Offer, Order, Payment, Run, Sku, State } from "./api";
-import { parse, paymentName, rupiah, when } from "./format";
+import type { Approval, Conversation, Demand, Invoice, Message, Offer, Order, Payment, Run, Sku, State } from "./api";
+import { parse, paymentName, profitName, rupiah, when } from "./format";
 
 /** Tahap deal. */
 export type Stage = "nego" | "owner" | "pay" | "paid" | "lost";
@@ -36,8 +36,7 @@ function together(items: Line[]): Sku {
   return {
     ...items[0].sku, kind: "goods", booking_fee: 0,
     name: items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.sku.name}` : i.sku.name)).join(" + "),
-    cogs: sum((s) => s.cogs), list_price: sum((s) => s.list_price), min_price: sum((s) => s.min_price), min_contribution: sum((s) => s.min_contribution),
-    cod_needs_approval: items.some((i) => i.sku.cod_needs_approval),
+    cogs: sum((s) => s.cogs), list_price: sum((s) => s.list_price), min_price: sum((s) => s.min_price),
     available: Math.min(...items.map((i) => (i.sku.kind === "service" ? Infinity : Math.floor(i.sku.available / i.qty)))),
   };
 }
@@ -95,7 +94,7 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
   const [stage, now, problem = false] = ((): [Stage, string, boolean?] => {
     if (order?.status === "refund_due") return ["lost", `Dibayar setelah stok dilepas. Kembalikan ${rupiah(order.amount)}`, true];
     switch (d?.status) {
-      case "fulfilled": return ["paid", order && order.amount < order.total ? `Booking fee ${rupiah(order.amount)} diterima` : `Sisa bersih ${rupiah(d.contribution * d.qty)}`];
+      case "fulfilled": return ["paid", order && order.amount < order.total ? `Booking fee ${rupiah(order.amount)} diterima` : `${profitName(d.contribution)} ${rupiah(Math.abs(d.contribution * d.qty))}`];
       case "expired": return ["lost", "Tidak dibayar sampai batas waktu"];
       case "released": return ["lost", order ? "Pesanan dibatalkan" : promise ? "Stok dilepas" : "Tidak dilanjutkan"];
       case "rejected": return ["lost", `Anda menolak ${rupiah(d.price)}`];
@@ -104,8 +103,9 @@ function build(state: State, sku: Sku | undefined, d: Demand | undefined, chat: 
     }
     if (mine) return ["owner", last?.sender === "buyer" ? "Buyer menunggu balasan Anda" : "Anda yang membalas chat ini"];
     if (approval) {
-      const gap = (sku?.min_contribution ?? 0) - approval.contribution;
-      return ["owner", gap > 0 ? `Sisa bersih kurang ${rupiah(gap)} dari minimal` : approval.reason];
+      if (approval.contribution < 0) return ["owner", `Rugi ${rupiah(-approval.contribution)} di harga ini`];
+      const gap = (sku?.min_price ?? 0) - approval.price;
+      return ["owner", gap > 0 ? `${rupiah(gap)} di bawah harga terendah` : approval.payment === "cod" ? "Minta bayar COD" : approval.reason];
     }
     if (stuck) return ["owner", "Agen tidak bisa melanjutkan chat ini"];
     if (question) return ["owner", "Bertanya hal yang belum ada di data toko"];
@@ -150,33 +150,10 @@ export const paidOf = (d: Deal) => d.order?.amount ?? valueOf(d);
 export const sumOf = (ds: Deal[], f: (d: Deal) => number) => ds.reduce((n, d) => n + f(d), 0);
 export const countLabel = (ds: Deal[]) => `${ds.length} deal`;
 
-/** Harga terendah yang boleh dipakai agen tanpa bertanya, untuk satu cara jual. */
-export const floorPrice = (sku: Pick<Sku, "min_price" | "cogs" | "min_contribution">, costs: number) =>
-  Math.max(sku.min_price, sku.cogs + costs + sku.min_contribution);
+/** Harga paling rendah yang boleh disepakati agen tanpa bertanya, sama dengan aturan server. */
+export const floorPrice = (s: Pick<Sku, "min_price" | "cogs" | "list_price">) =>
+  Math.min(Math.max(s.min_price, s.cogs), Math.max(s.min_price, s.list_price));
 
-export type Rate = State["costs"][number];
-
-type Priced = Pick<Sku, "kind" | "list_price" | "cogs" | "min_contribution">;
-
-/** Sisa dari harga normal bila dibeli lewat chat dan dibayar transfer, dan harga normal terendah yang menutup semuanya. */
-export function priceCheck(state: State, s: Priced) {
-  const rate = ratesFor(state, s.kind).find((c) => c.payment === "transfer");
-  const need = (price: number) => s.cogs + (rate ? totalCost(rate, s.kind, price) : 0) + s.min_contribution;
-  const left = s.list_price - need(s.list_price) + s.min_contribution;
-  // Biaya persen ikut naik bersama harga, jadi dihitung ulang sampai cukup.
-  let enough = Math.ceil(need(s.list_price) / 1000) * 1000;
-  for (let i = 0; i < 20 && enough < need(enough); i++) enough = Math.ceil(need(enough) / 1000) * 1000;
-  return { left, enough, loss: s.list_price > 0 && left < 0, thin: s.list_price > 0 && left < s.min_contribution };
-}
-
-/** Biaya per unit. Hanya barang yang kena ongkir, kemasan, dan risiko COD. */
-export const totalCost = (c: Rate, kind: Kind, price: number) =>
-  Math.floor((price * c.channel_fee_bps) / 10_000) + c.payment_fee + c.promo + (kind === "goods" ? c.shipping_subsidy + c.packing + c.expected_loss : 0);
-
-/** Biaya satu penjualan. Untuk beberapa produk, dijumlahkan dari semua isinya. */
-export const saleCost = (c: Rate, sku: Sku, items?: Line[]) =>
-  items ? items.reduce((n, i) => n + totalCost(c, i.sku.kind, i.sku.list_price) * i.qty, 0) : totalCost(c, sku.kind, sku.list_price);
-
-/** Cara jual yang berlaku untuk satu jenis produk, sama dengan aturan server. */
-export const ratesFor = (state: State, kind: Kind) => state.costs.filter((c) => c.active &&
-  (kind === "goods" || (kind === "single" ? c.payment === "transfer" : c.payment !== "channel")));
+/** Cara bayar lewat chat untuk semua produk ini. Unit tunggal seperti rumah tidak pernah COD. */
+export const chatPayments = (state: State, skus: Sku[]): Payment[] =>
+  state.defaults.accept_cod && skus.every((s) => s.kind !== "single") ? ["transfer", "cod"] : ["transfer"];

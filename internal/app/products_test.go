@@ -67,6 +67,7 @@ func TestBanyakProdukTidakSalingMemakaiStok(t *testing.T) {
 	start := `{"sku_id":%d,"channel":"whatsapp","buyer":%q,"text":"mau 1, 200rb transfer"}`
 	c.post("/api/conversations", fmt.Sprintf(start, 999, "Ani"), 404)
 	s = c.post("/api/conversations", fmt.Sprintf(start, bag.ID, "Ani"), 200)
+	s = c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"iya benar kak"}`, 200)
 	if b, k := skuOf(t, s, "Tas"), skuOf(t, s, "Kemeja Flanel"); b.Available != 0 || k.Available != 3 {
 		t.Fatalf("tas %+v, kemeja %+v", b, k)
 	}
@@ -80,6 +81,7 @@ func TestBanyakProdukTidakSalingMemakaiStok(t *testing.T) {
 		}
 	}
 	s = c.post("/api/conversations", fmt.Sprintf(start, bag.ID, "Bima"), 200)
+	s = c.post(fmt.Sprintf("/api/conversations/%d/messages", s.Conversations[0].ID), `{"text":"iya benar kak"}`, 200)
 	if s.Demands[0].Status != "waitlisted" || s.Restock.Qty != 1 {
 		t.Fatalf("%+v restock %d", s.Demands[0], s.Restock.Qty)
 	}
@@ -116,7 +118,7 @@ func TestJasaDanUnitTunggal(t *testing.T) {
 	}
 	// Jasa bisa dibayar berkali-kali tanpa menyentuh stok.
 	for _, who := range []string{"Ani", "Bima"} {
-		s = c.post("/api/conversations", fmt.Sprintf(`{"channel":"whatsapp","buyer":%q,"text":"mau 1, 100rb transfer"}`, who), 200)
+		s = c.talk(who, "mau 1, 100rb transfer", "iya benar kak")
 		s = c.post("/pay/"+orderOf(s, who).Token, "", 200)
 	}
 	if s.Demands[0].Status != "fulfilled" || s.SKUs[0].PhysicalStock != 0 {
@@ -189,20 +191,18 @@ func TestFotoHanyaUntukTokonya(t *testing.T) {
 	c.do(req, "", 404)
 }
 
-// Dari chat sungguhan: produk Rp10 dengan modal Rp15 dan biaya Rp28.000. Buyer
+// Dari chat sungguhan: produk Rp10 dengan modal Rp15. Buyer
 // yang membayar harga normal langsung dilayani, dan tawaran agen tidak pernah
 // lebih mahal dari harga normal.
 func TestHargaNormalDiBawahBatas(t *testing.T) {
 	t.Parallel()
 	c := ownerShop(t)
-	c.post("/api/products", `{"code":"B","name":"Baju putih ukuran M","cogs":15,"list_price":10,"min_price":1,"min_contribution":9,"physical_stock":1000,"safety_stock":100}`, 200)
-	s := c.post("/api/conversations", `{"channel":"whatsapp","buyer":"Ani","text":"mau 10 pcs, harga 10 rupiah transfer"}`, 200)
+	c.post("/api/products", `{"code":"B","name":"Baju putih ukuran M","cogs":15,"list_price":10,"min_price":1,"physical_stock":1000,"safety_stock":100}`, 200)
+	s := c.talk("Ani", "mau 10 pcs, harga 10 rupiah transfer", "iya benar kak")
 	if o := orderOf(s, "Ani"); o.Amount != 100 || len(s.Approvals) != 0 {
 		t.Fatalf("tagihan %d, approval %+v, pesan %+v", o.Amount, s.Approvals, s.Messages)
 	}
-	for _, m := range s.Messages {
-		if strings.Contains(m.Text, "28.0") {
-			t.Fatalf("menawar di atas harga normal: %q", m.Text)
-		}
+	if strings.Contains(s.said(), "Rp15") {
+		t.Fatalf("menawar di atas harga normal: %q", s.said())
 	}
 }

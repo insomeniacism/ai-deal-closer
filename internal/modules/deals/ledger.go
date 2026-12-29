@@ -67,7 +67,7 @@ func (l *Ledger) tx(ctx context.Context, f func(*sql.Tx) error) error {
 
 // AddDemand mencatat permintaan baru dan mengembalikan ID-nya.
 func (l *Ledger) AddDemand(ctx context.Context, d domain.Demand) (id int64, err error) {
-	if err := validTerms(d.Qty, d.Price, d.Payment, d.Costs); err != nil {
+	if err := validTerms(d.Qty, d.Price, d.Payment); err != nil {
 		return 0, err
 	}
 	err = l.tx(ctx, func(tx *sql.Tx) error {
@@ -89,18 +89,18 @@ func (l *Ledger) addDemand(ctx context.Context, tx *sql.Tx, d domain.Demand) (in
 	if err != nil {
 		return 0, err
 	}
-	return id, errors.Join(l.saveCosts(ctx, tx, id, d.Costs), l.saveItems(ctx, tx, id, d.Items))
+	return id, l.saveItems(ctx, tx, id, d.Items)
 }
 
 // ChangeTerms mengubah syarat deal (mis. COD ke transfer). Janji yang masih
 // aktif tidak boleh diubah. Tawaran balik dan approval yang belum diputus
 // menjadi usang.
-func (l *Ledger) ChangeTerms(ctx context.Context, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error {
-	return l.tx(ctx, func(tx *sql.Tx) error { return l.changeTerms(ctx, tx, demandID, qty, price, pay, c) })
+func (l *Ledger) ChangeTerms(ctx context.Context, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod) error {
+	return l.tx(ctx, func(tx *sql.Tx) error { return l.changeTerms(ctx, tx, demandID, qty, price, pay) })
 }
 
-func (l *Ledger) changeTerms(ctx context.Context, tx *sql.Tx, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error {
-	if err := validTerms(qty, price, pay, c); err != nil {
+func (l *Ledger) changeTerms(ctx context.Context, tx *sql.Tx, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod) error {
+	if err := validTerms(qty, price, pay); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE demands SET qty = ?, price = ?, payment = ?, status = 'new'
@@ -116,7 +116,7 @@ func (l *Ledger) changeTerms(ctx context.Context, tx *sql.Tx, demandID int64, qt
 			return err
 		}
 	}
-	return l.saveCosts(ctx, tx, demandID, c)
+	return nil
 }
 
 // Allocate memeringkat semua permintaan yang belum terkomitmen untuk satu SKU,
@@ -227,7 +227,7 @@ func (l *Ledger) TermsApproved(ctx context.Context, demandID int64) (bool, error
 	if err != nil {
 		return false, err
 	}
-	return l.approved(ctx, l.db, d, domain.Contribution(d.Price, cogs, d.Costs))
+	return l.approved(ctx, l.db, d, domain.Contribution(d.Price, cogs))
 }
 
 // reserve adalah satu-satunya tempat baris promises dibuat.
@@ -466,7 +466,7 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 		if domain.Evaluate(d, s.COGS, s.Mandate).WithinMandate() {
 			return fmt.Errorf("%w: syarat sudah sesuai mandat", domain.ErrInvalidState)
 		}
-		if ok, err := l.approved(ctx, tx, d, domain.Contribution(d.Price, s.COGS, d.Costs)); err != nil {
+		if ok, err := l.approved(ctx, tx, d, domain.Contribution(d.Price, s.COGS)); err != nil {
 			return err
 		} else if ok {
 			return fmt.Errorf("%w: owner sudah menyetujui syarat ini, panggil reserve_stock", domain.ErrInvalidState)
@@ -477,7 +477,7 @@ func (l *Ledger) RequestApproval(ctx context.Context, demandID int64, reason str
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO approvals
 			(store_id, demand_id, qty, price, payment, contribution, reason, created_at) VALUES (?,?,?,?,?,?,?,?)`,
-			l.store, d.ID, d.Qty, d.Price, d.Payment, domain.Contribution(d.Price, s.COGS, d.Costs), reason, l.now().UnixMilli())
+			l.store, d.ID, d.Qty, d.Price, d.Payment, domain.Contribution(d.Price, s.COGS), reason, l.now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -570,9 +570,8 @@ func Held(ctx context.Context, q database.Querier, store domain.StoreID, skuID i
 }
 
 func loadDemands(ctx context.Context, q database.Querier, store domain.StoreID, where string, args ...any) ([]domain.Demand, error) {
-	rows, err := q.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at, coalesce(d.conversation_id, 0),
-		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
-		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE d.store_id = ? AND `+where, append([]any{store}, args...)...)
+	rows, err := q.QueryContext(ctx, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.created_at, coalesce(d.conversation_id, 0)
+		FROM demands d WHERE d.store_id = ? AND `+where, append([]any{store}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -581,9 +580,7 @@ func loadDemands(ctx context.Context, q database.Querier, store domain.StoreID, 
 	for rows.Next() {
 		var d domain.Demand
 		var created int64
-		c := &d.Costs
-		if err := rows.Scan(&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &created, &d.ConversationID,
-			&c.ChannelFee, &c.PaymentFee, &c.ShippingSubsidy, &c.Promo, &c.Packing, &c.ExpectedLoss); err != nil {
+		if err := rows.Scan(&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &created, &d.ConversationID); err != nil {
 			return nil, err
 		}
 		d.CreatedAt = time.UnixMilli(created)
@@ -593,13 +590,6 @@ func loadDemands(ctx context.Context, q database.Querier, store domain.StoreID, 
 		return nil, err
 	}
 	return out, attachItems(ctx, q, store, out)
-}
-
-func (l *Ledger) saveCosts(ctx context.Context, tx *sql.Tx, demandID int64, c domain.Costs) error {
-	_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO cost_components
-		(store_id, demand_id, channel_fee, payment_fee, shipping_subsidy, promo, packing, expected_loss) VALUES (?,?,?,?,?,?,?,?)`,
-		l.store, demandID, c.ChannelFee, c.PaymentFee, c.ShippingSubsidy, c.Promo, c.Packing, c.ExpectedLoss)
-	return err
 }
 
 func (l *Ledger) setStatus(ctx context.Context, tx *sql.Tx, demandID int64, status string) error {
@@ -618,14 +608,14 @@ func mustAffect(res sql.Result, err error) error {
 	return err
 }
 
-func validTerms(qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error {
+func validTerms(qty int, price domain.Rupiah, pay domain.PaymentMethod) error {
 	switch pay {
 	case domain.PaymentTransfer, domain.PaymentCOD, domain.PaymentChannel:
 	default:
 		return fmt.Errorf("%w: metode pembayaran %q", domain.ErrInvalidInput, pay)
 	}
-	if qty <= 0 || price <= 0 || !c.Valid() {
-		return fmt.Errorf("%w: qty dan harga harus positif, biaya tidak boleh negatif", domain.ErrInvalidInput)
+	if qty <= 0 || price <= 0 {
+		return fmt.Errorf("%w: qty dan harga harus positif", domain.ErrInvalidInput)
 	}
 	return nil
 }

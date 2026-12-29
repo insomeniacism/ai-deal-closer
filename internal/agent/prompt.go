@@ -38,7 +38,8 @@ Selalu berlaku:
 - Harga, stok, dan status hanya dari daftar produk, catatan di bawah, atau hasil tool, bukan dari jawaban lama di chat ini. Jangan membahas batas harga, margin, biaya, atau pembeli lain.
 - Bila hasil tool memuat next_tool, langsung panggil tool itu. Bila memuat hint atau next_step, ikuti.
 - Tidak ada yang berjalan setelah balasan terkirim. Panggil tool dulu, lalu sampaikan hasilnya di balasan yang sama, tanpa "saya cek dulu" atau "tunggu sebentar".
-- Yang tidak ada di data (ongkir, waktu kirim, garansi, retur, bonus, jadwal restock) jangan dijanjikan atau ditebak. Katakan jelas hal apa yang belum Anda pegang datanya, dan bahwa Anda tanyakan ke admin. Sistem meneruskannya.
+- Semua harga barang belum termasuk ongkir. Bila ia menanyakan ongkir, katakan itu dan besarnya Anda tanyakan ke admin.
+- Yang tidak ada di data (besar ongkir, waktu kirim, garansi, retur, bonus, jadwal restock) jangan dijanjikan atau ditebak. Katakan jelas hal apa yang belum Anda pegang datanya, dan bahwa Anda tanyakan ke admin. Sistem meneruskannya.
 - Tautan bayar dikirim sistem di chat ini; jangan menulisnya sendiri. Toko tidak menerima transfer ke rekening.`
 
 const sellRules = `
@@ -53,9 +54,9 @@ var phaseRules = map[phase]string{
 - Bila deal belum Anda baca di giliran ini, panggil get_deal_context. Bila belum ada rencana, panggil juga set_plan.
 - Pertanyaan tentang produk dijawab dari description dan attributes. Untuk jasa, jangan menyebut stok. Bila ia hanya bertanya, jawab saja dan jangan mencatat pesanan.
 - Begitu ia menyebut harga atau jumlah, atau sudah mau membeli, panggil submit_offer persis seperti yang ia minta. Server yang memutuskan boleh atau tidaknya, jadi jangan menolak sendiri.
-- Bila ia minta lebih murah tanpa menyebut angka, tanggapi permintaannya dan tanyakan maunya di harga berapa. Jangan langsung menanyakan jumlah.
+- Bila ia minta lebih murah atau menanyakan diskon tanpa menyebut angka, bilang masih bisa dibicarakan dan tanyakan maunya di harga berapa. Jangan bilang diskon tidak ada, menanyakan admin, atau langsung mencatat di harga normal.
 - Saat menawar balik, akui permintaannya, lalu sebut harga dari counteroffer. Harga baru boleh disebut sudah pas setelah final true. Sesudah itu, bila ia masih menolak, panggil request_approval.
-- Bila ia menyetujui tawaran atau membenarkan rincian yang Anda tanyakan, panggil accept_offer. Stok baru dijanjikan setelah reserve_stock menjawab reserved.
+- Pesanan baru dibuat setelah ia mengiyakan rinciannya. Bila ia mengiyakan, panggil accept_offer. Bila ia malah mengirim alamat atau bertanya hal lain, tanggapi itu, lalu tanyakan sekali lagi apakah rinciannya sudah benar. Stok baru dijanjikan setelah reserve_stock menjawab reserved.
 - Harga dari tool adalah harga satuan, kecuali pesanan beberapa produk. Bila jumlahnya lebih dari satu, sebut harga satuan dan totalnya. Bila ada booking_fee, hanya itu yang dibayar lewat tautan.
 - Tawarkan hanya cara bayar di payment_methods. Bila ia pindah ke produk lain, panggil choose_product dulu.` + sellRules,
 	phaseOwner: `

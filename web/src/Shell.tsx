@@ -28,7 +28,7 @@ export function Shell({ session, state, deals, page, stage, onRefill, onLeave, c
   );
   // Toko demo menampilkan kanal contohnya; toko owner hanya yang sudah tersambung.
   const live = state.accounts.map((a) => a.channel);
-  const channels = live.length || !session.guest ? live : [...new Set(state.costs.map((c) => c.channel))];
+  const channels = live.length || !session.guest ? live : ["whatsapp", ...new Set(state.channels.map((c) => c.channel).filter((c) => c !== "whatsapp"))];
   const trouble = state.accounts.some((a) => a.error);
 
   return (

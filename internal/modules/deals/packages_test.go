@@ -11,7 +11,7 @@ func (e *env) second(physical int) int64 {
 	e.t.Helper()
 	for _, q := range []string{
 		`INSERT INTO skus (id, store_id, code, name, physical_stock, safety_stock, cogs) SELECT 92, store_id, 'TAS', 'Tas', 0, 0, 95000 FROM skus LIMIT 1`,
-		`INSERT INTO mandates (sku_id, store_id, list_price, min_price, min_contribution, reservation_ttl_ms) SELECT 92, store_id, 185000, 165000, 25000, 600000 FROM skus WHERE id = 92`,
+		`INSERT INTO mandates (sku_id, store_id, list_price, min_price, reservation_ttl_ms) SELECT 92, store_id, 185000, 165000, 600000 FROM skus WHERE id = 92`,
 	} {
 		_, err := e.db.Exec(q)
 		e.ok(err)
@@ -121,7 +121,7 @@ func TestBatasPaketAdalahJumlahIsinya(t *testing.T) {
 	id := e.add(pack(e.sku, bag, 1, 2, 779_000)) // batas 450 + 2 x 165 = 780 ribu
 	_, err := e.Reserve(t.Context(), id)
 	e.is(err, domain.ErrOutsideMandate)
-	o, err := e.MakeOffer(t.Context(), id, 0)
+	o, err := e.MakeOffer(t.Context(), id)
 	e.ok(err)
 	if o.Price < 780_000 || o.Price > 870_000 {
 		t.Errorf("tawaran %s", o.Price)

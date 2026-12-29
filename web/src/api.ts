@@ -18,7 +18,6 @@ export type Message = Schemas["Message"];
 export type Task = Schemas["Task"];
 export type Run = Schemas["Run"];
 export type Trace = Schemas["Trace"];
-export type ChannelCost = Schemas["ChannelCost"];
 export type State = Schemas["State"];
 export type Session = Schemas["Session"];
 export type Invoice = Schemas["Invoice"];

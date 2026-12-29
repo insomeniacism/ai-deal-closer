@@ -118,8 +118,8 @@ func TestArahDependensi(t *testing.T) {
 // Pemilik setiap tabel. Modul lain harus lewat fungsi pemiliknya.
 var owners = map[string]string{
 	"skus": "catalog", "mandates": "catalog", "mandate_defaults": "catalog", "product_photos": "catalog", "channel_mappings": "catalog",
-	"demands": "deals", "demand_items": "deals", "holds": "deals", "cost_components": "deals", "allocations": "deals", "promises": "deals",
-	"channel_costs": "deals", "channel_accounts": "channels", "channel_inbox": "channels", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
+	"demands": "deals", "demand_items": "deals", "holds": "deals", "allocations": "deals", "promises": "deals",
+	"channel_accounts": "channels", "channel_inbox": "channels", "approvals": "deals", "offers": "deals", "orders": "deals", "unmet_demands": "deals",
 	"conversations": "conversations", "messages": "conversations", "agent_runs": "conversations",
 	"agent_tasks": "conversations", "audit_traces": "conversations",
 	"stores": "identity", "users": "identity", "store_members": "identity", "sessions": "identity",
@@ -195,7 +195,7 @@ func TestSetiapTabelPunyaPemilik(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range createRe.FindAllStringSubmatch(string(b), -1) {
-			if owners[m[1]] == "" {
+			if owners[m[1]] == "" && !slices.Contains([]string{"cost_components", "channel_costs"}, m[1]) { // dihapus lagi di 012
 				t.Errorf("tabel %s di %s belum punya modul pemilik", m[1], f)
 			}
 		}

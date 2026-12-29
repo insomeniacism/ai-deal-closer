@@ -22,13 +22,13 @@ import (
 )
 
 type Config struct {
-	Deals   Deals
-	Catalog Catalog
-	Chats   Chats
-	Rates   Rates
-	Model   llm.Model
-	Notify  func(Trace)      // dipanggil untuk setiap jejak audit
-	Now     func() time.Time // boleh nil
+	Deals    Deals
+	Catalog  Catalog
+	Chats    Chats
+	Payments Payments
+	Model    llm.Model
+	Notify   func(Trace)      // dipanggil untuk setiap jejak audit
+	Now      func() time.Time // boleh nil
 	// PublicURL adalah alamat aplikasi yang bisa dibuka buyer, tanpa garis miring di akhir.
 	PublicURL string
 }

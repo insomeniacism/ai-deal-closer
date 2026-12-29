@@ -20,10 +20,9 @@ type DemandView struct {
 	ConversationID  *int64               `json:"conversation_id"`
 	ExternalOrderID *string              `json:"external_order_id"`
 	CreatedAt       int64                `json:"created_at"`
-	domain.Costs
-	COGS         domain.Rupiah `json:"cogs"`
-	Contribution domain.Rupiah `json:"contribution"` // per unit, atau per paket
-	Items        []domain.Item `json:"items"`        // isi paket; kosong untuk satu produk
+	COGS            domain.Rupiah        `json:"cogs"`
+	Contribution    domain.Rupiah        `json:"contribution"` // per unit, atau per paket
+	Items           []domain.Item        `json:"items"`        // isi paket; kosong untuk satu produk
 }
 
 type PromiseView struct {
@@ -86,11 +85,9 @@ type Views struct {
 
 func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v Views, err error) {
 	if v.Demands, err = database.List(ctx, q, func(d *DemandView) []any {
-		return []any{&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &d.ConversationID, &d.ExternalOrderID, &d.CreatedAt,
-			&d.ChannelFee, &d.PaymentFee, &d.ShippingSubsidy, &d.Promo, &d.Packing, &d.ExpectedLoss}
-	}, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.conversation_id, d.external_order_id, d.created_at,
-		c.channel_fee, c.payment_fee, c.shipping_subsidy, c.promo, c.packing, c.expected_loss
-		FROM demands d JOIN cost_components c ON c.demand_id = d.id WHERE d.store_id = ? ORDER BY d.id DESC LIMIT 200`, store); err != nil {
+		return []any{&d.ID, &d.SKUID, &d.Channel, &d.Buyer, &d.Qty, &d.Price, &d.Payment, &d.Status, &d.ConversationID, &d.ExternalOrderID, &d.CreatedAt}
+	}, `SELECT d.id, d.sku_id, d.channel, d.buyer, d.qty, d.price, d.payment, d.status, d.conversation_id, d.external_order_id, d.created_at
+		FROM demands d WHERE d.store_id = ? ORDER BY d.id DESC LIMIT 200`, store); err != nil {
 		return v, err
 	}
 	var ids []int64
@@ -121,7 +118,7 @@ func LoadViews(ctx context.Context, q database.Querier, store domain.StoreID) (v
 			}
 			d.COGS += cogs[it.SKUID] * domain.Rupiah(it.Qty)
 		}
-		d.Contribution = domain.Contribution(d.Price, d.COGS, d.Costs)
+		d.Contribution = domain.Contribution(d.Price, d.COGS)
 	}
 	if v.Promises, err = database.List(ctx, q, func(p *PromiseView) []any {
 		return []any{&p.ID, &p.DemandID, &p.SKUID, &p.Qty, &p.Price, &p.Payment, &p.Status, &p.CreatedAt, &p.ExpiresAt}

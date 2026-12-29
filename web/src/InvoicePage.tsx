@@ -55,6 +55,7 @@ export function InvoicePage({ token }: { token: string }) {
         </header>
         <p className="muted">{v.status === "paid" ? "Sudah dibayar" : cod ? "Dibayar ke kurir" : booking ? "Booking fee" : "Total tagihan"}</p>
         <h1 className="t-xl">{rupiah(v.amount)}</h1>
+        {v.shipping && <p className="muted">Belum termasuk ongkir</p>}
         <p className="invoice-when">{message(v)}</p>
 
         {v.pay_with && (

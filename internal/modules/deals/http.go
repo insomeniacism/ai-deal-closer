@@ -16,11 +16,11 @@ const maxPrice = domain.Rupiah(100_000_000_000)
 
 // HTTP melayani permintaan dan approval satu toko.
 type HTTP struct {
-	Ledger *Ledger
-	Act    httpapi.Act
-	State  func(context.Context) (any, error)
-	Rates  Rates
-	Resume func(ctx context.Context, approvalID int64) error // meneruskan chat yang menunggu
+	Ledger   *Ledger
+	Act      httpapi.Act
+	State    func(context.Context) (any, error)
+	Payments Payments
+	Resume   func(ctx context.Context, approvalID int64) error // meneruskan chat yang menunggu
 	// Pick memeriksa produk yang diminta; 0 berarti satu-satunya produk toko.
 	Pick func(ctx context.Context, skuID int64) (int64, error)
 	// Chat mengisi SKU, kanal, dan buyer dari chat yang sedang dipegang owner.
@@ -36,7 +36,6 @@ func (h HTTP) Routes() []httpapi.Route {
 		{Method: "POST", Path: "/api/conversations/{id}/deal", Access: httpapi.Owner, Handler: httpapi.Handle(h.closeDeal)},
 		{Method: "POST", Path: "/api/orders/{id}/received", Access: httpapi.Owner, Handler: httpapi.Handle(h.receiveCOD)},
 		{Method: "POST", Path: "/api/orders/{id}/cancel", Access: httpapi.Owner, Handler: httpapi.Handle(h.cancelOrder)},
-		{Method: "POST", Path: "/api/settings/costs", Access: httpapi.Owner, Handler: httpapi.Handle(h.saveCosts)},
 	}
 }
 
@@ -59,13 +58,12 @@ func (h HTTP) addDemand(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	costs, err := h.Rates.Quote(r.Context(), in.Channel, in.Payment, sku, in.Price)
-	if err != nil {
+	d := domain.Demand{SKUID: sku, Channel: in.Channel, Buyer: in.Buyer, Qty: in.Qty, Price: in.Price, Payment: in.Payment}
+	if err := h.Payments.Check(r.Context(), d, in.Payment); err != nil {
 		return nil, err
 	}
 	return h.Act(r, "buyer", "demand_received", in, func(ctx context.Context) (any, error) {
-		return h.Ledger.AddDemand(ctx, domain.Demand{SKUID: sku, Channel: in.Channel, Buyer: in.Buyer,
-			Qty: in.Qty, Price: in.Price, Payment: in.Payment, Costs: costs})
+		return h.Ledger.AddDemand(ctx, d)
 	})
 }
 
@@ -121,11 +119,10 @@ func (h HTTP) decideApproval(r *http.Request) (any, error) {
 		if in.Counter.Price > maxPrice {
 			return nil, fmt.Errorf("%w: harga terlalu besar", domain.ErrInvalidInput)
 		}
-		costs, err := h.Rates.QuoteDemand(ctx, d, in.Counter.Payment, in.Counter.Price)
-		if err != nil {
+		if err := h.Payments.Check(ctx, d, in.Counter.Payment); err != nil {
 			return nil, err
 		}
-		return h.Ledger.CounterApproval(ctx, id, in.Counter.Price, in.Counter.Payment, costs, in.Note)
+		return h.Ledger.CounterApproval(ctx, id, in.Counter.Price, in.Counter.Payment, in.Note)
 	}); err != nil {
 		return nil, err
 	}
@@ -175,11 +172,10 @@ func (h HTTP) closeDeal(r *http.Request) (any, error) {
 			}
 			d.SKUID, d.Items = now.SKUID, now.Items
 		}
-		costs, err := h.Rates.QuoteDemand(ctx, d, in.Payment, in.Price)
-		if err != nil {
+		if err := h.Payments.Check(ctx, d, in.Payment); err != nil {
 			return nil, err
 		}
-		d.Qty, d.Price, d.Payment, d.Costs = in.Qty, in.Price, in.Payment, costs
+		d.Qty, d.Price, d.Payment = in.Qty, in.Price, in.Payment
 		return h.Ledger.CloseByOwner(ctx, d)
 	})
 }
@@ -198,20 +194,6 @@ func (h HTTP) orderAction(r *http.Request, action string, f func(context.Context
 		return nil, err
 	}
 	return h.Act(r, "owner", action, map[string]int64{"order_id": id}, func(ctx context.Context) (any, error) { return f(ctx, id) })
-}
-
-// saveCosts menyimpan biaya dan cara bayar. Deal yang sudah berjalan memakai
-// biaya saat syaratnya dicatat.
-func (h HTTP) saveCosts(r *http.Request) (any, error) {
-	var in struct {
-		Costs []Rate `json:"costs"`
-	}
-	if err := httpapi.ReadJSON(r, &in); err != nil {
-		return nil, err
-	}
-	return h.Act(r, "owner", "costs_saved", in, func(ctx context.Context) (any, error) {
-		return nil, h.Rates.Save(ctx, in.Costs)
-	})
 }
 
 type Payment struct {

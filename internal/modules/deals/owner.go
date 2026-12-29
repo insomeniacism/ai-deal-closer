@@ -17,7 +17,7 @@ import (
 
 // CounterApproval menjawab approval dengan syarat lain. Syarat itu menjadi
 // tawaran terbuka untuk buyer, dan owner sudah mengizinkannya walau di luar mandat.
-func (l *Ledger) CounterApproval(ctx context.Context, approvalID int64, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs, note string) (o domain.Offer, err error) {
+func (l *Ledger) CounterApproval(ctx context.Context, approvalID int64, price domain.Rupiah, pay domain.PaymentMethod, note string) (o domain.Offer, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		ds, err := loadDemands(ctx, tx, l.store,
 			`d.id = (SELECT demand_id FROM approvals WHERE id = ? AND store_id = ? AND status = 'pending')`, approvalID, l.store)
@@ -28,7 +28,7 @@ func (l *Ledger) CounterApproval(ctx context.Context, approvalID int64, price do
 			return domain.ErrInvalidState
 		}
 		d := ds[0]
-		if err := validTerms(d.Qty, price, pay, c); err != nil {
+		if err := validTerms(d.Qty, price, pay); err != nil {
 			return err
 		}
 		if pay == d.Payment && price <= d.Price {
@@ -38,7 +38,7 @@ func (l *Ledger) CounterApproval(ctx context.Context, approvalID int64, price do
 		if err != nil {
 			return err
 		}
-		o = domain.Offer{Price: price, Payment: pay, Costs: c, Contribution: domain.Contribution(price, s.COGS, c), Final: true}
+		o = domain.Offer{Price: price, Payment: pay, Contribution: domain.Contribution(price, s.COGS), Final: true}
 		terms, err := json.Marshal(o)
 		if err != nil {
 			return err
@@ -93,7 +93,7 @@ func (l *Ledger) PauseApprovals(ctx context.Context, convID int64) error {
 // mereservasi stoknya. Bila di luar mandat, keputusan owner dicatat sebagai
 // approval. Batas stok tetap berlaku.
 func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, err error) {
-	if err := validTerms(d.Qty, d.Price, d.Payment, d.Costs); err != nil {
+	if err := validTerms(d.Qty, d.Price, d.Payment); err != nil {
 		return p, err
 	}
 	if _, err := l.ExpireDue(ctx); err != nil {
@@ -116,7 +116,7 @@ func (l *Ledger) CloseByOwner(ctx context.Context, d domain.Demand) (p Promise, 
 				break
 			}
 			d.ID = last[0].ID
-			err = l.changeTerms(ctx, tx, d.ID, d.Qty, d.Price, d.Payment, d.Costs)
+			err = l.changeTerms(ctx, tx, d.ID, d.Qty, d.Price, d.Payment)
 		default:
 			d.ID, err = l.addDemand(ctx, tx, d)
 		}

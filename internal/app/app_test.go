@@ -126,6 +126,12 @@ func (c *client) clean() {
 	}
 }
 
+// acceptCOD menyalakan saklar COD toko client.
+func (c *client) acceptCOD() {
+	c.t.Helper()
+	c.post("/api/settings/limits", `{"max_discount":10,"hold_minutes":60,"accept_cod":true}`, 200)
+}
+
 // rush menjalankan skenario stok rebutan PRD bagian 4 dari toko bersih: empat
 // permintaan datang bersamaan untuk dua unit.
 func (c *client) rush() snapshot {
@@ -300,6 +306,7 @@ func TestKedaluwarsaMemberiTautanKeWaitlist(t *testing.T) {
 func TestApprovalOwner(t *testing.T) {
 	t.Parallel()
 	c := start(t)
+	c.acceptCOD()
 	add := `{"channel":"whatsapp","buyer":"Budi","qty":1,"price":510000,"payment":"cod"}`
 	s := c.post("/api/demands", add, 200)
 	c.check(s, 2, 2, map[string]string{"Budi": "needs_approval"})

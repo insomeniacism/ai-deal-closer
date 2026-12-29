@@ -20,27 +20,24 @@ const (
 // Draft adalah isi produk dari formulir atau satu baris CSV. Bagian yang tidak
 // disebut (nil) memakai nilai lama, atau bawaan toko untuk produk baru.
 type Draft struct {
-	Code             *string        `json:"code"`
-	Name             *string        `json:"name"`
-	Kind             *Kind          `json:"kind"`
-	Category         *string        `json:"category"`
-	Description      *string        `json:"description"`
-	Attributes       *[]Attribute   `json:"attributes"`
-	PhysicalStock    *int           `json:"physical_stock"`
-	SafetyStock      *int           `json:"safety_stock"`
-	COGS             *domain.Rupiah `json:"cogs"`
-	BookingFee       *domain.Rupiah `json:"booking_fee"`
-	ListPrice        *domain.Rupiah `json:"list_price"`
-	MinPrice         *domain.Rupiah `json:"min_price"`
-	MinContribution  *domain.Rupiah `json:"min_contribution"`
-	HoldMinutes      *int           `json:"hold_minutes"`
-	CODNeedsApproval *bool          `json:"cod_needs_approval"`
+	Code          *string        `json:"code"`
+	Name          *string        `json:"name"`
+	Kind          *Kind          `json:"kind"`
+	Category      *string        `json:"category"`
+	Description   *string        `json:"description"`
+	Attributes    *[]Attribute   `json:"attributes"`
+	PhysicalStock *int           `json:"physical_stock"`
+	SafetyStock   *int           `json:"safety_stock"`
+	COGS          *domain.Rupiah `json:"cogs"`
+	BookingFee    *domain.Rupiah `json:"booking_fee"`
+	ListPrice     *domain.Rupiah `json:"list_price"`
+	MinPrice      *domain.Rupiah `json:"min_price"`
+	HoldMinutes   *int           `json:"hold_minutes"`
 }
 
 // New menyusun produk baru di atas batas bawaan toko.
 func (d Draft) New(def Defaults) (SKU, error) {
-	s := SKU{Kind: Goods, Mandate: domain.Mandate{MinContribution: def.MinContribution, CODNeedsApproval: def.CODNeedsApproval,
-		ReservationTTL: time.Duration(def.HoldMinutes) * time.Minute}}
+	s := SKU{Kind: Goods, Mandate: domain.Mandate{ReservationTTL: time.Duration(def.HoldMinutes) * time.Minute}}
 	if d.COGS == nil {
 		return s, fmt.Errorf("%w: modal wajib diisi", domain.ErrInvalidInput)
 	}
@@ -72,8 +69,6 @@ func (d Draft) Apply(s SKU) (SKU, error) {
 	m := &s.Mandate
 	set(&m.ListPrice, d.ListPrice)
 	set(&m.MinPrice, d.MinPrice)
-	set(&m.MinContribution, d.MinContribution)
-	set(&m.CODNeedsApproval, d.CODNeedsApproval)
 	if d.HoldMinutes != nil {
 		m.ReservationTTL = time.Duration(*d.HoldMinutes) * time.Minute
 	}
@@ -129,7 +124,6 @@ func (s SKU) check() error {
 		{s.BookingFee < 0 || s.BookingFee > m.ListPrice, "booking fee harus di antara nol dan harga normal"},
 		{m.ListPrice <= 0 || m.ListPrice > maxPrice, "harga normal wajib diisi"},
 		{m.MinPrice <= 0 || m.MinPrice > m.ListPrice, "harga terendah harus di antara nol dan harga normal"},
-		{m.MinContribution < 0 || m.MinContribution > maxPrice, "sisa bersih minimal tidak valid"},
 		{m.ReservationTTL < 5*time.Minute || m.ReservationTTL > maxHold*time.Minute, "stok bisa ditahan 5 menit sampai 7 hari"},
 	} {
 		if c.bad {

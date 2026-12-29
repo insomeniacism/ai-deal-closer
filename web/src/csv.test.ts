@@ -29,7 +29,7 @@ test("sel kosong tidak disebut, kolom lain jadi keterangan", () => {
   const t = parseCsv("Kode,Nama,Harga,Stok,Jenis,Luas tanah\nR-1,Rumah,725.000.000,,rumah,72 m²\nX,,sepuluh,1,barang,");
   const [house, bad] = toDrafts(t, guess(t.head), [5]);
   assert.deepEqual(house!.input, { code: "R-1", name: "Rumah", list_price: 725_000_000, kind: "single", attributes: [{ name: "Luas tanah", value: "72 m²" }] });
-  assert.match(bad!.error!, /Harga normal “sepuluh” bukan angka/);
+  assert.match(bad!.error!, /Harga jual “sepuluh” bukan angka/);
 });
 
 test("berkas Excel lama", () => {

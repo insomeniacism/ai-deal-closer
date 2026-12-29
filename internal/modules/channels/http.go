@@ -14,8 +14,8 @@ import (
 type Shop struct {
 	Act     httpapi.Act
 	FindSKU func(ctx context.Context, channel, externalSKU string) (int64, error)
-	// Quote menghitung biaya per unit untuk checkout di kanal.
-	Quote  func(ctx context.Context, channel string, pay domain.PaymentMethod, skuID int64, price domain.Rupiah) (domain.Costs, error)
+	// Check menolak produk yang tidak dijual lewat checkout kanal.
+	Check  func(ctx context.Context, d domain.Demand, pay domain.PaymentMethod) error
 	Commit func(ctx context.Context, d domain.Demand, externalID string) (any, error)
 }
 
@@ -57,12 +57,12 @@ func (h HTTP) order(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		costs, err := shop.Quote(ctx, in.Channel, domain.PaymentChannel, sku, in.Price)
-		if err != nil {
+		d := domain.Demand{SKUID: sku, Channel: in.Channel, Buyer: in.Buyer,
+			Qty: in.Qty, Price: in.Price, Payment: domain.PaymentChannel}
+		if err := shop.Check(ctx, d, d.Payment); err != nil {
 			return nil, err
 		}
-		return shop.Commit(ctx, domain.Demand{SKUID: sku, Channel: in.Channel, Buyer: in.Buyer,
-			Qty: in.Qty, Price: in.Price, Payment: domain.PaymentChannel, Costs: costs}, in.OrderID)
+		return shop.Commit(ctx, d, in.OrderID)
 	}); err != nil {
 		return nil, err
 	}

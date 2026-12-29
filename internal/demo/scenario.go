@@ -1,7 +1,5 @@
-// Package demo berisi semua yang tiruan: kanal, pembayaran, biaya, data contoh
-// untuk toko pengunjung (sample.go), dan skenario stok rebutan dari PRD bagian 4
-// yang dipakai tes dan eval. Semua biaya adalah asumsi ilustratif, bukan tarif
-// resmi kanal mana pun.
+// Package demo berisi semua yang tiruan: kanal, pembayaran, data contoh untuk
+// toko pengunjung (sample.go), dan skenario stok rebutan yang dipakai tes dan eval.
 package demo
 
 import (
@@ -20,56 +18,25 @@ import (
 const (
 	Stock = 2
 	COGS  = domain.Rupiah(350_000)
-	// TransferFee adalah biaya pembayaran saat buyer COD pindah ke transfer.
-	TransferFee = domain.Rupiah(5_000)
 )
 
 // Mandate memakai contoh di catatan vault tim: harga normal Rp500.000 dan
 // harga minimum owner Rp450.000.
-var Mandate = domain.Mandate{ListPrice: 500_000, MinPrice: 450_000, MinContribution: 70_000, ReservationTTL: 15 * time.Minute}
+var Mandate = domain.Mandate{ListPrice: 500_000, MinPrice: 450_000, ReservationTTL: 15 * time.Minute}
 
 // Channels adalah kanal simulator pada demo.
 var Channels = []string{"whatsapp", "shopify", "shopee", "tokopedia"}
 
-// DirectChannel melaporkan apakah seller boleh bernegosiasi dan menagih
-// langsung di kanal ini. Marketplace dan Shopify memakai checkout kanalnya.
-func DirectChannel(name string) bool { return name == "whatsapp" || name == "telegram" }
-
-// Rates adalah angka awal biaya tiap cara jual, sampai owner mengisi angkanya
-// sendiri di Pengaturan.
-var Rates = []deals.Rate{
-	{Channel: "whatsapp", Payment: domain.PaymentTransfer, Active: true, Packing: 8_000, ShippingSubsidy: 15_000, PaymentFee: TransferFee},
-	{Channel: "whatsapp", Payment: domain.PaymentCOD, Active: true, PaymentFee: 15_000, ShippingSubsidy: 25_000, Packing: 8_000,
-		ExpectedLoss: domain.ExpectedLoss(17, 300_000)},
-	{Channel: "telegram", Payment: domain.PaymentTransfer, Active: true, Packing: 8_000, ShippingSubsidy: 15_000, PaymentFee: TransferFee},
-	{Channel: "telegram", Payment: domain.PaymentCOD, Active: true, PaymentFee: 15_000, ShippingSubsidy: 25_000, Packing: 8_000,
-		ExpectedLoss: domain.ExpectedLoss(17, 300_000)},
-	{Channel: "shopify", Payment: domain.PaymentChannel, Active: true, PaymentFee: 12_000, ShippingSubsidy: 20_000, Packing: 8_000, Promo: 7_000},
-	{Channel: "shopee", Payment: domain.PaymentChannel, Active: true, ChannelFeeBPS: 800, Promo: 15_000, ShippingSubsidy: 13_000, Packing: 8_000},
-	{Channel: "tokopedia", Payment: domain.PaymentChannel, Active: true, ChannelFeeBPS: 800, Promo: 15_000, ShippingSubsidy: 13_000, Packing: 8_000},
-}
-
-// QuoteCosts menghitung biaya satu barang dengan angka awal.
-func QuoteCosts(channel string, pay domain.PaymentMethod, price domain.Rupiah) domain.Costs {
-	for _, r := range Rates {
-		if r.Channel == channel && r.Payment == pay {
-			return r.Costs(catalog.Goods, price)
-		}
-	}
-	return domain.Costs{}
-}
-
 // Demands mengembalikan empat permintaan: WhatsApp, Shopify, Shopee, COD.
 func Demands(skuID int64) []domain.Demand {
 	ds := []domain.Demand{
-		{Channel: "whatsapp", Buyer: "Buyer lama", Price: 470_000, Payment: domain.PaymentTransfer},
+		{Channel: "whatsapp", Buyer: "Buyer lama", Price: 500_000, Payment: domain.PaymentTransfer},
 		{Channel: "shopify", Buyer: "Buyer Shopify", Price: 485_000, Payment: domain.PaymentChannel},
-		{Channel: "shopee", Buyer: "Buyer Shopee", Price: 500_000, Payment: domain.PaymentChannel},
+		{Channel: "shopee", Buyer: "Buyer Shopee", Price: 470_000, Payment: domain.PaymentChannel},
 		{Channel: "whatsapp", Buyer: "Buyer baru (COD)", Price: 510_000, Payment: domain.PaymentCOD},
 	}
 	for i := range ds {
 		ds[i].SKUID, ds[i].Qty = skuID, 1
-		ds[i].Costs = QuoteCosts(ds[i].Channel, ds[i].Payment, ds[i].Price)
 	}
 	return ds
 }
@@ -128,7 +95,7 @@ func Mappings(code string) (ms []catalog.Mapping) {
 // bernegosiasi dan menagih lewat tautan sendiri.
 func Simulators() (out []channels.Adapter) {
 	for _, n := range append([]string{"telegram"}, Channels...) { // Telegram tidak punya katalog, jadi stoknya tidak disamakan
-		d := DirectChannel(n)
+		d := deals.Chat(n)
 		out = append(out, channels.NewSimulator(n, channels.Policy{DirectNegotiation: d, DirectPayment: d}))
 	}
 	return out

@@ -13,6 +13,7 @@ import (
 	"ai-deal-closer/internal/demo"
 	"ai-deal-closer/internal/doku"
 	"ai-deal-closer/internal/domain"
+	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/deals"
 	"ai-deal-closer/internal/platform/httpapi"
 	"ai-deal-closer/web"
@@ -54,6 +55,7 @@ type invoiceView struct {
 	PaidAt     *int64               `json:"paid_at"`
 	PayWith    string               `json:"pay_with"` // doku, simulation, atau kosong bila tidak bisa dibayar di sini
 	SandboxPay bool                 `json:"sandbox"`  // tidak ada uang sungguhan
+	Shipping   bool                 `json:"shipping"` // ada barang yang dikirim; ongkirnya belum termasuk
 	Items      []invoiceLine        `json:"items"`    // isi pesanan beberapa produk; kosong untuk satu produk
 }
 
@@ -96,12 +98,13 @@ func (a *App) invoiceView(ctx context.Context, token string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, names := []invoiceLine{}, []string{}
+	items, names, ships := []invoiceLine{}, []string{}, p.Kind == catalog.Goods
 	for _, it := range v.Items {
 		s, err := t.catalog.Load(ctx, it.SKUID)
 		if err != nil {
 			return nil, err
 		}
+		ships = ships || s.Kind == catalog.Goods
 		items, names = append(items, invoiceLine{s.Name, it.Qty, it.ListPrice}), append(names, s.Name)
 	}
 	if len(names) > 0 {
@@ -110,7 +113,7 @@ func (a *App) invoiceView(ctx context.Context, token string) (any, error) {
 	store, err := a.identity.StoreName(ctx, t.store)
 	return invoiceView{Items: items, Number: v.Number, Store: store, Buyer: v.Buyer, Product: p.Name, Qty: v.Qty, Price: v.Price, Total: v.Total, Amount: v.Amount,
 		Payment: v.Payment, Status: v.State(), CreatedAt: v.CreatedAt.UnixMilli(), ExpiresAt: v.ExpiresAt.UnixMilli(), PaidAt: v.PaidAt,
-		PayWith: a.payWith(v), SandboxPay: true}, err
+		PayWith: a.payWith(v), SandboxPay: true, Shipping: ships}, err
 }
 
 // payInvoice membuka halaman bayar DOKU, atau langsung melunasi bila gateway

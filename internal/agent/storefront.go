@@ -77,13 +77,11 @@ func (e *Engine) noteForOwner(ctx context.Context, convID int64) error {
 }
 
 var (
-	noDealRe  = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
-	fixedRe   = regexp.MustCompile(`(?i)\bpaling (pas|rendah|murah|mentok)\b|\bharga terbaik\b|\bharga(nya)? pasnya\b|\b(sudah|udah) (harga(nya)? )?pas\b|\bmentok\b`)
-	cheaperRe = regexp.MustCompile(`(?i)\b(diskon\w*|nego\w*|kemahalan|mahal\w*|miring\w*|(di)?murahin|korting|kurangi\w*|kurangin|turunin|bisa (kurang|turun))\b`)
-	// aboutPriceRe: jawabannya menyinggung harga, bukan hanya bertanya jumlah.
-	aboutPriceRe = regexp.MustCompile(`(?i)\brp ?\d|\b(harga\w*|nego\w*|diskon\w*|angka\w*|budget\w*|maunya|kurang\w*|turun\w*|murah\w*)\b`)
-	askPriceRe   = regexp.MustCompile(`(?i)\b(berapa|brp)\b`)
-	wantRe       = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
+	noDealRe   = regexp.MustCompile(`(?i)\bharga(nya)?( sudah| masih)? (tetap|pas|mati|final)\b|\b(tidak|belum|nggak|gak|ga) (ada diskon|(bisa|dapat) (kurang|diskon|didiskon|nego|turun|diturunkan))\b|\bdiskon\b[^.!?\n]*\b(admin|owner)\b`)
+	fixedRe    = regexp.MustCompile(`(?i)\bpaling (pas|rendah|murah|mentok)\b|\bharga terbaik\b|\bharga(nya)? pasnya\b|\b(sudah|udah) (harga(nya)? )?pas\b|\bmentok\b`)
+	cheaperRe  = regexp.MustCompile(`(?i)\b(diskon\w*|nego\w*|kemahalan|mahal\w*|miring\w*|(di)?murahin|korting|kurangi\w*|kurangin|turunin|potongan|lebih murah|murah dikit|(bisa|boleh) (di ?)?(kurang|turun))\b`)
+	askPriceRe = regexp.MustCompile(`(?i)\b(berapa|brp)\b`)
+	wantRe     = regexp.MustCompile(`(?i)\b(mau (deh|beli|pesan|order|ambil|yang|1|satu)|jadi|ambil|beli|pesan|order|gas|deal|setuju|tf|transfer|cod)\b`)
 	// "mau", "mau deh", dan "mau 3" juga berarti jadi membeli.
 	wantOnlyRe   = regexp.MustCompile(`(?i)^\s*mau( deh| kak| dong| ya| banget)*[.! ]*$|\bmau \d{1,3}\b`)
 	futureLinkRe = regexp.MustCompile(`(?i)\b(saya|kami)( akan| segera)? (buat|kirim|siap)(kan)?( \w+)? (tautan|link)`)
@@ -106,6 +104,10 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return "", "", err
 	}
+	mine, err := e.cfg.Chats.Said(ctx, c.ID, "agent")
+	if err != nil {
+		return "", "", err
+	}
 	wants := payWhereRe.MatchString(last) || (wantRe.MatchString(last) || wantOnlyRe.MatchString(last)) && !doubtRe.MatchString(last) && !paidRe.MatchString(last)
 	if wantsCancel(last, before) {
 		orders, err := e.unpaid(ctx, c.ID)
@@ -123,6 +125,9 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 	if finished(d) {
 		d = nil
 	}
+	// Harga dibahas dulu, baru pesanannya dicatat.
+	bargains := wantsCheaper(last) && !slices.ContainsFunc(mine, asksOfferRe.MatchString)
+	wants = wants && !bargains
 	if items := missingItems(f.Selling, d, last, reply, before, wants); len(items) > 1 {
 		b, err := json.Marshal(items)
 		if err != nil {
@@ -178,8 +183,8 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 			if !made {
 				return "harga", "pesanannya belum dibayar, jadi harganya masih bisa dibahas. Jangan bilang sudah pas. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, tanyakan maunya berapa, dan sebut pesanan yang tadi tetap berlaku", nil
 			}
-		case (d == nil || d.Status == "new") && cheaperRe.MatchString(last) && len(asks(last, d, list)) == 0 && !aboutPriceRe.MatchString(reply):
-			return "harga", "buyer minta harga lebih murah, tapi jawaban Anda tidak menanggapinya. Tanggapi permintaannya dan tanyakan maunya di harga berapa, tanpa menanyakan jumlah", nil
+		case (d == nil || d.Status == "new") && bargains && len(asks(last, d, list)) == 0 && !asksOfferRe.MatchString(reply):
+			return "harga", "buyer minta harga lebih murah tanpa menyebut angka. Jangan bilang tidak ada diskon atau langsung memakai harga normal. Tanggapi permintaannya dan tanyakan maunya di harga berapa, tanpa menanyakan jumlah", nil
 		case d == nil && (noDealRe.MatchString(reply) || fixedRe.MatchString(reply)):
 			return "harga", "Anda menolak menurunkan harga tanpa memeriksa. Bila buyer menyebut angka, panggil submit_offer dengan angka itu. Bila tidak, jangan bilang harganya tetap, tapi tanyakan maunya berapa", nil
 		}
@@ -193,10 +198,6 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 	}
 	if onlyCategories(f, reply) {
 		return "katalog", "Anda hanya menyebut kategori. Sebut nama produk dan harganya dari daftar toko, satu baris per produk", nil
-	}
-	mine, err := e.cfg.Chats.Said(ctx, c.ID, "agent")
-	if err != nil {
-		return "", "", err
 	}
 	if slices.ContainsFunc(mine[:min(len(mine), 8)], func(t string) bool { return sameWords(t, reply) }) {
 		return "ulang", "jawaban ini sama dengan yang sudah pernah Anda kirim. Tanggapi pesan terakhir buyer dengan kalimat baru", nil

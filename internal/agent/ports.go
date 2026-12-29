@@ -17,13 +17,13 @@ import (
 type Deals interface {
 	// Permintaan dan syaratnya.
 	AddDemand(context.Context, domain.Demand) (int64, error)
-	ChangeTerms(ctx context.Context, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod, c domain.Costs) error
+	ChangeTerms(ctx context.Context, demandID int64, qty int, price domain.Rupiah, pay domain.PaymentMethod) error
 	Demand(ctx context.Context, id int64) (domain.Demand, domain.Rupiah, domain.Mandate, error)
 	ChatDemand(ctx context.Context, convID, skuID int64) (domain.Demand, error)
 	NewDemands(context.Context) ([]domain.Demand, error)
 
 	// Tawaran dan approval. Agen hanya bisa meminta approval.
-	MakeOffer(ctx context.Context, demandID int64, transferFee domain.Rupiah) (domain.Offer, error)
+	MakeOffer(ctx context.Context, demandID int64) (domain.Offer, error)
 	AskConfirm(ctx context.Context, demandID int64) error
 	OpenOffer(ctx context.Context, demandID int64) (domain.Offer, error)
 	AcceptOffer(ctx context.Context, demandID int64) (domain.Offer, error)
@@ -62,12 +62,10 @@ type Deals interface {
 	ChatOrders(ctx context.Context, convID int64, limit int) ([]deals.ChatOrder, error)
 }
 
-// Rates adalah biaya dan cara bayar yang diatur owner.
-type Rates interface {
-	Quote(ctx context.Context, channel string, pay domain.PaymentMethod, skuID int64, price domain.Rupiah) (domain.Costs, error)
-	QuoteDemand(ctx context.Context, d domain.Demand, pay domain.PaymentMethod, price domain.Rupiah) (domain.Costs, error)
-	Payments(ctx context.Context, channel string, k catalog.Kind) ([]domain.PaymentMethod, error)
-	TransferFee(ctx context.Context, channel string) (domain.Rupiah, error)
+// Payments adalah cara bayar yang diterima toko.
+type Payments interface {
+	List(ctx context.Context, channel string, k catalog.Kind) ([]domain.PaymentMethod, error)
+	Check(ctx context.Context, d domain.Demand, pay domain.PaymentMethod) error
 }
 
 type Catalog interface {
@@ -85,6 +83,7 @@ type Chats interface {
 	SetProduct(ctx context.Context, convID, skuID int64) error
 	Said(ctx context.Context, convID int64, sender string) ([]string, error)
 	LastSaid(ctx context.Context, convID int64, sender string) (string, error)
+	Unanswered(ctx context.Context, convID int64) (string, error)
 	LastFromStore(ctx context.Context, convID int64) (string, error)
 	SendLink(ctx context.Context, convID, orderID int64, text string) error
 	LinkSent(ctx context.Context, orderIDs []int64) (bool, error)

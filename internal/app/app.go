@@ -17,6 +17,7 @@ import (
 	"ai-deal-closer/internal/doku"
 	"ai-deal-closer/internal/domain"
 	"ai-deal-closer/internal/llm"
+	"ai-deal-closer/internal/modules/catalog"
 	"ai-deal-closer/internal/modules/channels"
 	"ai-deal-closer/internal/modules/deals"
 	"ai-deal-closer/internal/modules/identity"
@@ -99,6 +100,7 @@ func NewDemoStore(ctx context.Context, db *sql.DB, model llm.Model, many bool) (
 			err = errors.Join(err, e)
 		}
 	}
+	err = errors.Join(err, catalog.New(db, store).SaveDefaults(ctx, catalog.Defaults{MaxDiscount: 10, HoldMinutes: 120, AcceptCOD: true}))
 	return newEngine(db, store, deals.New(db, store, nil), config.Demo, model, "", nil, func(agent.Trace) {}), sku, err
 }
 
@@ -109,15 +111,6 @@ func deleteStore(ctx context.Context, db *sql.DB, id domain.StoreID) error {
 		}
 		return identity.DeleteGuest(ctx, tx, id)
 	})
-}
-
-// rates: angka awal hanya ilustrasi, jadi tidak pernah dipakai di production.
-func rates(db *sql.DB, store domain.StoreID, env config.Env) deals.Rates {
-	r := deals.Rates{DB: db, Store: store}
-	if env.Simulated() {
-		r.Base = demo.Rates
-	}
-	return r
 }
 
 // Routes adalah daftar lengkap rute yang dipasang pada mode ini.

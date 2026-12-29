@@ -2,8 +2,8 @@ import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "reac
 import type { Act } from "./App";
 import type { Kind, ProductInput, Sku, State } from "./api";
 import { photoUrl } from "./Catalog";
-import { floorPrice, priceCheck, ratesFor, totalCost } from "./deals";
-import { channelName, paymentName, rupiah } from "./format";
+import { floorPrice } from "./deals";
+import { channelName, profitName, rupiah } from "./format";
 import { kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
 import { ChannelIcon, Icon } from "./ui/Icon";
@@ -14,26 +14,24 @@ type Form = Required<ProductInput>;
 
 const blank: Form = {
   name: "", code: "", kind: "goods", category: "", description: "", attributes: [], physical_stock: 0, safety_stock: 0,
-  cogs: 0, list_price: 0, min_price: 0, min_contribution: 0, booking_fee: 0, hold_minutes: 120, cod_needs_approval: true,
+  cogs: 0, list_price: 0, min_price: 0, booking_fee: 0, hold_minutes: 120,
 };
 
 const formOf = (s: Sku): Form => ({
   name: s.name, code: s.code, kind: s.kind, category: s.category, description: s.description, attributes: s.attributes,
   physical_stock: s.physical_stock, safety_stock: s.safety_stock, cogs: s.cogs, list_price: s.list_price, min_price: s.min_price,
-  min_contribution: s.min_contribution, booking_fee: s.booking_fee, hold_minutes: Math.round(s.reservation_ttl_ms / 60_000), cod_needs_approval: s.cod_needs_approval,
+  booking_fee: s.booking_fee, hold_minutes: Math.round(s.reservation_ttl_ms / 60_000),
 });
 
-const bounds = ({ min_contribution, hold_minutes, cod_needs_approval }: State["defaults"]) => ({ min_contribution, hold_minutes, cod_needs_approval });
-
-/** Satu produk: tambah, ubah, atau salin dari `from`. */
 /** Unit yang ditahan untuk buyer, termasuk yang menjadi bagian pesanan beberapa produk. */
 const heldOf = (state: State, id: number) => state.promises.filter((p) => p.status === "active").reduce((n, p) => {
   const items = state.demands.find((d) => d.id === p.demand_id)?.items ?? [];
   return n + (items.length ? (items.find((i) => i.sku_id === id)?.qty ?? 0) : p.sku_id === id ? p.qty : 0);
 }, 0);
 
+/** Satu produk: tambah, ubah, atau salin dari `from`. */
 export function Product({ state, sku, from, act }: { state: State; sku?: Sku; from?: Sku; act: Act }) {
-  const saved: Form = sku ? formOf(sku) : from ? { ...formOf(from), code: "", physical_stock: from.kind === "single" ? 1 : 0 } : { ...blank, ...bounds(state.defaults) };
+  const saved: Form = sku ? formOf(sku) : from ? { ...formOf(from), code: "", physical_stock: from.kind === "single" ? 1 : 0 } : { ...blank, hold_minutes: state.defaults.hold_minutes };
   const [draft, setDraft] = useState<Partial<Form>>({});
   const [photo, setPhoto] = useState<Picked | null>(); // undefined: tidak diganti, null: dihapus
   const [busy, setBusy] = useState(false);
@@ -43,7 +41,7 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
   const set = (patch: Partial<Form>) => setDraft((d) => ({ ...d, ...patch }));
   const dirty = photo !== undefined || Object.entries(draft).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof Form]));
   const held = sku ? heldOf(state, sku.id) : 0;
-  const price = priceCheck(state, f);
+  const floor = floorPrice(f);
   const categories = [...new Set(state.skus.map((s) => s.category).filter(Boolean))];
 
   async function save(e: FormEvent) {
@@ -111,16 +109,22 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
             </div>
           </fieldset>
           <fieldset>
-            <legend className="t-lg">{f.kind === "service" ? "Harga" : "Harga dan stok"}</legend>
-            <Field label="Harga normal" hint="Harga yang disebut agen di awal, sebelum ada tawar-menawar"><MoneyInput value={f.list_price} onChange={(list_price) => set({ list_price })} /></Field>
-            <Field label={f.kind === "goods" ? "Modal per unit" : "Modal"} hint={`Biaya toko untuk ${f.kind === "goods" ? "membeli atau membuat 1 unit" : "menyediakannya"}. Buyer tidak melihatnya`}><MoneyInput value={f.cogs} onChange={(cogs) => set({ cogs })} /></Field>
+            <legend className="t-lg">Harga</legend>
+            <p className="fieldset-note">Agen boleh menawar sendiri sampai harga terendah. Di bawah itu, atau di bawah modal, ia meminta izin Anda dulu.</p>
+            <Field label="Harga jual" hint={`Harga yang disebut agen di awal${f.kind === "goods" ? ", belum termasuk ongkir" : ""}`}><MoneyInput value={f.list_price} onChange={(list_price) => set({ list_price })} /></Field>
+            <Field label="Harga terendah" hint={f.list_price > 0 && f.min_price > 0 && f.min_price < f.list_price ? `${percent(f.list_price - f.min_price, f.list_price)} di bawah harga jual` : "Harga paling murah yang boleh disepakati agen"}><MoneyInput value={f.min_price} onChange={(min_price) => set({ min_price })} /></Field>
+            <Field label={f.kind === "goods" ? "Modal per unit" : "Modal"} hint="Sudah termasuk kemasan dan biaya lain. Buyer tidak melihatnya"><MoneyInput value={f.cogs} onChange={(cogs) => set({ cogs })} /></Field>
+            {f.kind === "single" && <Field label="Booking fee" hint="Ditagih lewat invoice. Sisanya Anda urus dengan buyer. Kosongkan bila dibayar penuh"><MoneyInput optional value={f.booking_fee} onChange={(booking_fee) => set({ booking_fee })} /></Field>}
+          </fieldset>
+          <fieldset>
+            <legend className="t-lg">{f.kind === "service" ? "Waktu bayar" : "Stok dan waktu bayar"}</legend>
             {f.kind === "goods" && (
               <>
                 <Field label="Stok di gudang" hint={held > 0 ? `${held} unit sedang ditahan untuk buyer` : undefined}>{count("physical_stock", held, 100_000)}</Field>
                 <Field label="Stok cadangan" hint={f.physical_stock > 0 && f.safety_stock >= f.physical_stock ? "Sama atau lebih besar dari stok di gudang, jadi agen menganggap produk ini habis" : "Disisakan di gudang, tidak dijual agen"}>{count("safety_stock", 0, 100_000)}</Field>
               </>
             )}
-            {f.kind === "single" && <Field label="Booking fee" hint="Ditagih lewat invoice. Sisanya Anda urus dengan buyer. Kosongkan bila dibayar penuh"><MoneyInput optional value={f.booking_fee} onChange={(booking_fee) => set({ booking_fee })} /></Field>}
+            <Field label="Waktu bayar (menit)" hint={f.kind === "service" ? "Dihitung sejak sepakat" : "Dihitung sejak sepakat. Lewat dari itu, stok dilepas"}>{count("hold_minutes", 5, 10_080)}</Field>
             {f.kind === "single" && (
               <label className="check">
                 <input type="checkbox" checked={f.physical_stock > 0} disabled={held > 0} onChange={(e) => set({ physical_stock: e.target.checked ? 1 : 0 })} />
@@ -128,22 +132,16 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
               </label>
             )}
           </fieldset>
-          <fieldset>
-            <legend className="t-lg">Batas agen</legend>
-            <p className="fieldset-note">Selama kedua batas ini terpenuhi, agen boleh sepakat sendiri. Kalau salah satunya terlewati, agen menawar balik atau meminta izin Anda.</p>
-            <Field label="Harga terendah" hint={`Harga jual paling murah${f.list_price > 0 && f.min_price > 0 && f.min_price < f.list_price ? `, ${percent(f.list_price - f.min_price, f.list_price)} di bawah harga normal` : ""}`}><MoneyInput value={f.min_price} onChange={(min_price) => set({ min_price })} /></Field>
-            <Field label="Sisa bersih minimal" hint={`Uang yang harus tersisa ${f.kind === "goods" ? "dari 1 unit " : ""}setelah modal dan semua biaya${f.list_price > 0 && f.min_contribution > 0 ? `, ${percent(f.min_contribution, f.list_price)} dari harga normal` : ""}`}><MoneyInput optional value={f.min_contribution} onChange={(min_contribution) => set({ min_contribution })} /></Field>
-            <Field label="Waktu bayar (menit)" hint={f.kind === "service" ? "Dihitung sejak sepakat" : "Dihitung sejak sepakat. Lewat dari itu, stok dilepas"}>{count("hold_minutes", 5, 10_080)}</Field>
-            <label className="check">
-              <input type="checkbox" checked={f.cod_needs_approval} onChange={(e) => set({ cod_needs_approval: e.target.checked })} />
-              Semua pesanan COD harus lewat persetujuan saya
-            </label>
-          </fieldset>
-          {price.thin && (
+          {f.list_price > 0 && f.cogs > f.list_price && (
             <div role="alert" className="price-alert">
-              <b>{price.loss ? `Rugi ${rupiah(-price.left)} setiap terjual di harga normal` : `Sisa bersih di harga normal hanya ${rupiah(price.left)}`}</b>
-              <p>{price.loss ? "Harga normal belum menutup modal dan biaya jual lewat transfer." : `Batas Anda ${rupiah(f.min_contribution)}.`} Agen tetap menjual di harga normal kepada buyer yang mau. Supaya batas Anda terpenuhi, harga normalnya paling sedikit {rupiah(price.enough)}.</p>
-              <button type="button" className="link" onClick={() => set({ list_price: price.enough })}>Pakai {rupiah(price.enough)}</button>
+              <b>Rugi {rupiah(f.cogs - f.list_price)} setiap terjual</b>
+              <p>Harga jual lebih rendah dari modal. Agen tetap menjual di harga jual kepada buyer yang mau, jadi periksa lagi kedua angkanya.</p>
+            </div>
+          )}
+          {f.list_price >= f.cogs && f.min_price > 0 && f.min_price < f.cogs && (
+            <div role="alert" className="price-alert">
+              <b>Harga terendah di bawah modal</b>
+              <p>Agen berhenti menawar di {rupiah(floor)}, yaitu modal Anda. Lebih rendah dari itu ia meminta izin dulu.</p>
             </div>
           )}
           <div className="product-save">
@@ -208,48 +206,20 @@ function Field({ label, hint, wide, children }: { label: string; hint?: string; 
 
 /** Akibat angka di formulir, dihitung selagi diketik. */
 function Effect({ f, state, sku }: { f: Form; state: State; sku?: Sku }) {
-  // Rumah dan jasa hanya dijual lewat chat, tidak lewat marketplace.
-  const costs = ratesFor(state, f.kind);
-  const chat = costs.filter((c) => c.payment !== "channel");
-  const transfer = chat.find((c) => c.payment === "transfer");
-  const low = floorPrice(f, transfer ? totalCost(transfer, f.kind, f.list_price) : 0);
-  const need = f.cogs + (transfer ? totalCost(transfer, f.kind, f.list_price) : 0) + f.min_contribution;
+  const low = floorPrice(f);
   const ready = f.list_price > 0 && f.min_price > 0;
   return (
     <aside className="effect">
-      <h2 className="t-lg">{ready && low > f.list_price ? "Harga normal terlalu rendah" : ready ? `Agen menawar ${rupiah(f.list_price)} sampai ${rupiah(low)}` : "Ruang tawar agen"}</h2>
+      <h2 className="t-lg">{!ready ? "Ruang tawar agen" : low < f.list_price ? `Agen menawar ${rupiah(f.list_price)} sampai ${rupiah(low)}` : `Agen menjual di ${rupiah(f.list_price)}`}</h2>
       <p>
-        {!ready ? "Isi harga normal dan harga terendah untuk melihat sampai mana agen boleh turun."
-          : low > f.list_price ? "Harga normal belum menutup modal, biaya, dan sisa bersih minimal. Agen menjual di harga normal tanpa bisa menurunkannya. Permintaan di bawah itu diteruskan ke Anda."
-          : `Untuk pembayaran transfer. Di bawah ${rupiah(low)}, agen berhenti dan meminta keputusan Anda.`}
+        {!ready ? "Isi harga jual dan harga terendah untuk melihat sampai mana agen boleh turun."
+          : `Kalau buyer minta di bawah ${rupiah(low)}, agen menawar balik atau meminta keputusan Anda.`}
       </p>
-      {ready && transfer && (
+      {ready && f.cogs > 0 && (
         <dl>
-          <div><dt>Modal</dt><dd>{rupiah(f.cogs)}</dd></div>
-          <div><dt>Biaya jual lewat transfer</dt><dd>{rupiah(totalCost(transfer, f.kind, f.list_price))}</dd></div>
-          <div><dt>Sisa bersih minimal</dt><dd>{rupiah(f.min_contribution)}</dd></div>
-          <div className="is-total"><dt>Harga agar sisanya cukup</dt><dd>{rupiah(need)}</dd></div>
-          <div><dt>Harga terendah dari Anda</dt><dd>{rupiah(f.min_price)}</dd></div>
-          <p>{need === f.min_price ? "Keduanya sama, jadi itu batas agen." : `Agen memakai yang lebih tinggi, yaitu ${rupiah(low)}.`}</p>
+          <div><dt>{profitName(f.list_price - f.cogs)} di harga jual</dt><dd>{rupiah(Math.abs(f.list_price - f.cogs))}</dd></div>
+          {low < f.list_price && <div><dt>{profitName(low - f.cogs)} di harga paling rendah</dt><dd>{rupiah(Math.abs(low - f.cogs))}</dd></div>}
         </dl>
-      )}
-      {ready && costs.length > 0 && (
-        <table>
-          <caption className="sr-only">Biaya dan sisa bersih tiap cara jual</caption>
-          <thead><tr><th>Cara jual</th><th>Biaya</th><th>Sisa bersih di harga normal</th></tr></thead>
-          <tbody>
-            {costs.map((c) => {
-              const left = f.list_price - f.cogs - totalCost(c, f.kind, f.list_price);
-              return (
-                <tr key={c.channel + c.payment}>
-                  <td><span className="sell-way"><ChannelIcon channel={c.channel} size={14} /><span>{channelName(c.channel)}{c.payment !== "channel" && `, ${paymentName[c.payment]}`}</span></span></td>
-                  <td>{rupiah(totalCost(c, f.kind, f.list_price))}</td>
-                  <td className={left < f.min_contribution ? "is-short" : ""}>{rupiah(left)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       )}
       {sku?.kind === "goods" && f.kind === "goods" && !sku.archived && (
         <>

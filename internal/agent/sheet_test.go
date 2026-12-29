@@ -78,11 +78,9 @@ func TestHargaDariOwnerDikonfirmasi(t *testing.T) {
 }
 
 func TestInstruksiMengikutiTahap(t *testing.T) {
-	m := &script{steps: []step{
-		calls("submit_offer", `{"qty":1,"price":500000,"payment":"transfer"}`), calls("reserve_stock", `{}`), text("Siap, Kak."), text("Tautannya di atas ya, Kak."),
-	}}
+	m := &script{steps: placed(text("Tautannya di atas ya, Kak."))}
 	w := newWorld(t, m)
-	w.chat("1 pasang 500rb transfer")
+	w.order("1 pasang 500rb transfer")
 	w.say("oke makasih")
 	first, last := m.seen[0].System, m.seen[len(m.seen)-1].System
 	if !strings.Contains(first, "Tahap sekarang: membahas pesanan") || strings.Contains(first, "cancel_order") {

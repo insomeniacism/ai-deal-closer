@@ -46,7 +46,7 @@ func TestMigrasiDariVersiTanpaToko(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, table := range []string{"skus", "mandates", "channel_mappings", "conversations", "demands", "cost_components", "allocations",
+	for _, table := range []string{"skus", "mandates", "channel_mappings", "conversations", "demands", "allocations",
 		"promises", "approvals", "offers", "orders", "agent_runs", "messages", "audit_traces", "agent_tasks"} {
 		var n int
 		if err := db.QueryRow(`SELECT count(*) FROM ` + table + ` WHERE store_id = 1`).Scan(&n); err != nil || n != 1 {

@@ -53,7 +53,7 @@ function Pick({ onFile, error }: { onFile: (f?: File) => void; error: string }) 
       </label>
       {error && <p role="alert" className="is-short">{error}</p>}
       <div className="pick-help">
-        <p>Yang wajib ada: kode, nama, harga normal, dan modal. Harga terendah yang kosong dihitung dari batas bawaan toko. Kolom lain seperti ukuran atau luas tanah ikut disimpan sebagai keterangan.</p>
+        <p>Yang wajib ada: kode, nama, harga jual, dan modal. Harga terendah yang kosong dihitung dari batas bawaan toko. Kolom lain seperti ukuran atau luas tanah ikut disimpan sebagai keterangan.</p>
         <a className="link" href="/contoh-produk.csv" download>Unduh contoh CSV</a>
       </div>
     </section>
@@ -171,7 +171,7 @@ function Check({ name, table, state, refresh, onBack }: { name: string; table: T
         {bad.length > 0 && missing.length === 0 && <Problems lines={bad} />}
         <div className="preview-scroll" tabIndex={0} role="region" aria-label="Pratinjau produk">
           <table>
-            <thead><tr><th>Baris</th><th>Produk</th><th>Jenis</th><th>Harga normal</th><th>Modal</th><th>Stok</th><th>Hasil</th></tr></thead>
+            <thead><tr><th>Baris</th><th>Produk</th><th>Jenis</th><th>Harga jual</th><th>Modal</th><th>Stok</th><th>Hasil</th></tr></thead>
             <tbody>
               {(lines ?? []).slice(0, 100).map((l) => <Row key={l.line} l={l} old={state.skus.find((s) => s.code.toLowerCase() === l.input.code?.toLowerCase())} />)}
             </tbody>

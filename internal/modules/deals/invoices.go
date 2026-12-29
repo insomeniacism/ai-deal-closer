@@ -27,6 +27,11 @@ type Invoice struct {
 	Items       []domain.Item // isi paket; kosong untuk satu produk
 }
 
+// Lines adalah isi invoice, untuk satu produk maupun paket.
+func (i Invoice) Lines() []domain.Item {
+	return domain.Demand{SKUID: i.SKUID, Qty: i.Qty, Items: i.Items}.Lines()
+}
+
 // State menggabungkan status order dan janji stoknya.
 func (i Invoice) State() string { return invoiceState(i.Status, i.Hold) }
 

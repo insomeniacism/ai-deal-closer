@@ -174,7 +174,7 @@ func liveShop(t *testing.T) (*client, *outside) {
 	addOwner(t, c.srv)
 	c.post("/api/login", loginBody, 200)
 	c.store = c.get("/api/session").StoreID
-	c.post("/api/products", `{"code":"SPT-01","name":"Sepatu Lari","physical_stock":5,"safety_stock":0,"cogs":300000,"list_price":500000,"min_price":450000,"min_contribution":20000,"hold_minutes":60,"cod_needs_approval":true}`, 200)
+	c.post("/api/products", `{"code":"SPT-01","name":"Sepatu Lari","physical_stock":5,"safety_stock":0,"cogs":300000,"list_price":500000,"min_price":450000,"hold_minutes":60}`, 200)
 	return c, o
 }
 
@@ -401,7 +401,7 @@ func TestInvoiceBookingFeeDanCOD(t *testing.T) {
 	addOwner(t, c.srv)
 	c.post("/api/login", loginBody, 200)
 	c.store = c.get("/api/session").StoreID
-	house := c.post("/api/products", `{"code":"RMH-1","name":"Rumah Contoh","kind":"single","physical_stock":1,"safety_stock":0,"cogs":600000000,"list_price":750000000,"min_price":700000000,"min_contribution":1000000,"booking_fee":5000000,"hold_minutes":60,"cod_needs_approval":true}`, 200).SKUs[0].ID
+	house := c.post("/api/products", `{"code":"RMH-1","name":"Rumah Contoh","kind":"single","physical_stock":1,"safety_stock":0,"cogs":600000000,"list_price":750000000,"min_price":700000000,"booking_fee":5000000,"hold_minutes":60}`, 200).SKUs[0].ID
 	s := c.post("/api/demands", fmt.Sprintf(`{"sku_id":%d,"channel":"whatsapp","buyer":"Ani","qty":1,"price":740000000,"payment":"transfer"}`, house), 200)
 	o := orderOf(s, "Ani")
 	if o.Amount != 5_000_000 || o.Total != 740_000_000 {
@@ -421,9 +421,14 @@ func TestInvoiceBookingFeeDanCOD(t *testing.T) {
 	c.post("/api/invoices/"+o.Token+"/pay", "", 409) // sudah lunas
 	c.post(fmt.Sprintf("/api/orders/%d/cancel", o.ID), "", 409)
 
-	bag := c.post("/api/products", `{"code":"TAS-1","name":"Tas","physical_stock":2,"safety_stock":0,"cogs":100000,"list_price":300000,"min_price":250000,"min_contribution":1000,"hold_minutes":60,"cod_needs_approval":false}`, 200)
+	bag := c.post("/api/products", `{"code":"TAS-1","name":"Tas","physical_stock":2,"safety_stock":0,"cogs":100000,"list_price":300000,"min_price":250000,"hold_minutes":60}`, 200)
 	id := skuOf(t, bag, "Tas").ID
+	c.acceptCOD()
 	s = c.post("/api/demands", fmt.Sprintf(`{"sku_id":%d,"channel":"whatsapp","buyer":"Cici","qty":1,"price":300000,"payment":"cod"}`, id), 200)
+	if len(s.Orders) != 1 { // rumah tadi; harga penuh pun COD menunggu owner
+		t.Fatalf("COD ditagih tanpa persetujuan: %+v", s.Orders)
+	}
+	s = c.post(fmt.Sprintf("/api/approvals/%d", s.Approvals[0].ID), `{"approve":true}`, 200)
 	o = orderOf(s, "Cici")
 	c.post("/api/invoices/"+o.Token+"/pay", "", 409) // COD tidak dibayar di sini
 	c.now = c.now.Add(3 * 24 * time.Hour)

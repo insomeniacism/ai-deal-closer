@@ -14,7 +14,7 @@ import (
 
 // MakeOffer membuat tawaran balik untuk syarat saat ini. Bila tawaran untuk
 // syarat yang sama masih terbuka, tawaran itu dikembalikan lagi.
-func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee domain.Rupiah) (o domain.Offer, err error) {
+func (l *Ledger) MakeOffer(ctx context.Context, demandID int64) (o domain.Offer, err error) {
 	err = l.tx(ctx, func(tx *sql.Tx) error {
 		o, err = openOffer(ctx, tx, l.store, demandID)
 		if !errors.Is(err, domain.ErrNotFound) {
@@ -42,7 +42,7 @@ func (l *Ledger) MakeOffer(ctx context.Context, demandID int64, transferFee doma
 		if err != nil {
 			return err
 		}
-		o = domain.Counter(ds[0], s.COGS, s.Mandate, transferFee, round).NoMoreThan(best, ds[0], s.COGS, s.Mandate)
+		o = domain.Counter(ds[0], s.COGS, s.Mandate, round).NoMoreThan(best, ds[0], s.COGS, s.Mandate)
 		b, err := json.Marshal(o)
 		if err != nil {
 			return err
@@ -74,8 +74,8 @@ func (l *Ledger) AskConfirm(ctx context.Context, demandID int64) error {
 		if err != nil {
 			return err
 		}
-		b, err := json.Marshal(domain.Offer{Price: d.Price, Payment: d.Payment, Costs: d.Costs,
-			Contribution: domain.Contribution(d.Price, s.COGS, d.Costs), Confirm: true})
+		b, err := json.Marshal(domain.Offer{Price: d.Price, Payment: d.Payment,
+			Contribution: domain.Contribution(d.Price, s.COGS), Confirm: true})
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ func (l *Ledger) AcceptOffer(ctx context.Context, demandID int64) (o domain.Offe
 			RETURNING (SELECT qty FROM demands WHERE id = demand_id)`, demandID, l.store).Scan(&qty); err != nil {
 			return err
 		}
-		return l.changeTerms(ctx, tx, demandID, qty, o.Price, o.Payment, o.Costs)
+		return l.changeTerms(ctx, tx, demandID, qty, o.Price, o.Payment)
 	})
 	return o, err
 }
@@ -143,7 +143,7 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 	if externalID == "" {
 		return c, fmt.Errorf("%w: ID pesanan kanal kosong", domain.ErrInvalidInput)
 	}
-	if err := validTerms(d.Qty, d.Price, d.Payment, d.Costs); err != nil {
+	if err := validTerms(d.Qty, d.Price, d.Payment); err != nil {
 		return c, err
 	}
 	if _, err := l.ExpireDue(ctx); err != nil {
@@ -173,10 +173,8 @@ func (l *Ledger) CommitOrder(ctx context.Context, d domain.Demand, externalID st
 		if err != nil {
 			return err
 		}
-		if c.DemandID, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		return l.saveCosts(ctx, tx, c.DemandID, d.Costs)
+		c.DemandID, err = res.LastInsertId()
+		return err
 	})
 	return c, err
 }

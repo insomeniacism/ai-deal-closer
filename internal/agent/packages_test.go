@@ -14,18 +14,18 @@ func stocked(t *testing.T, m llm.Model) *world {
 	t.Helper()
 	w := newWorld(t, m)
 	for _, p := range []string{
-		`91, 'SPT-41', 'Sepatu Hitam Ukuran 41', 5, 350000, 500000, 450000, 70000`,
-		`92, 'TAS-01', 'Tas Kanvas Krem', 3, 95000, 185000, 165000, 25000`,
+		`91, 'SPT-41', 'Sepatu Hitam Ukuran 41', 5, 350000, 500000, 450000`,
+		`92, 'TAS-01', 'Tas Kanvas Krem', 3, 95000, 185000, 165000`,
 	} {
-		var v [8]string
+		var v [7]string
 		for i, s := range strings.Split(p, ", ") {
 			v[i] = s
 		}
 		for _, q := range []string{
 			fmt.Sprintf(`INSERT INTO skus (id, store_id, code, name, physical_stock, safety_stock, cogs, kind, category, description, attributes, archived, booking_fee)
 				SELECT %s, store_id, %s, %s, %s, 0, %s, 'goods', '', '', '[]', 0, 0 FROM skus LIMIT 1`, v[0], v[1], v[2], v[3], v[4]),
-			fmt.Sprintf(`INSERT INTO mandates (sku_id, store_id, list_price, min_price, min_contribution, reservation_ttl_ms)
-				SELECT id, store_id, %s, %s, %s, 7200000 FROM skus WHERE id = %s`, v[5], v[6], v[7], v[0]),
+			fmt.Sprintf(`INSERT INTO mandates (sku_id, store_id, list_price, min_price, reservation_ttl_ms)
+				SELECT id, store_id, %s, %s, 7200000 FROM skus WHERE id = %s`, v[5], v[6], v[0]),
 		} {
 			if _, err := w.db.Exec(q); err != nil {
 				t.Fatal(err)
@@ -67,7 +67,7 @@ func TestModelTidakMencatatDiteruskanAturan(t *testing.T) {
 	w.chat("sepatu ukuran 42 nya 1 sama 41 nya juga 1")
 	w.want(runStatus, "done")
 	w.want(`SELECT count(*) FROM demand_items`, "2")
-	w.want(lastMessage, "Bisa, Kak. Saya pastikan dulu ya: 1 x Sepatu Hitam Ukuran 42 dan 1 x Sepatu Hitam Ukuran 41, total Rp1.000.000, pembayaran transfer. Sudah benar?")
+	w.want(lastMessage, "Bisa, Kak. Saya pastikan dulu ya: 1 x Sepatu Hitam Ukuran 42 dan 1 x Sepatu Hitam Ukuran 41, total Rp1.000.000, belum termasuk ongkir, bayar transfer. Sudah benar?")
 
 	w = newWorld(t, &script{steps: []step{text("Maaf Kak, Rp449.000 belum bisa.")}})
 	w.chat("Aku cuma bisa di 449.000 kak gimana ya? 1 pasang, transfer")
@@ -118,10 +118,13 @@ func TestIsiPaketBisaBerubah(t *testing.T) {
 	m.steps = []step{
 		calls("submit_package", w.pack(`{"items":[{"product_id":SKU,"qty":1},{"product_id":92,"qty":1}],"total_price":650000,"payment":"transfer"}`)), text("Totalnya Rp650.000 transfer, sudah benar Kak?"),
 		calls("submit_package", w.pack(`{"items":[{"product_id":SKU,"qty":1},{"product_id":91,"qty":1},{"product_id":92,"qty":1}],"payment":"transfer"}`)),
-		calls("reserve_stock", `{}`), text("Siap Kak, totalnya Rp1.185.000, tautannya sudah saya kirim."),
+		text("Jadi 1 ukuran 42, 1 ukuran 41, dan 1 tas, total Rp1.185.000, transfer. Sudah benar?"),
+		calls("accept_offer", `{}`), calls("reserve_stock", `{}`), text("Siap Kak, totalnya Rp1.185.000, tautannya sudah saya kirim."),
 	}
 	w.chat("sepatu 42 sama tas 650rb, masing-masing 1, transfer")
 	w.ok(w.Say(t.Context(), 1, "tambah yang ukuran 41 deh, harga normal gapapa"))
+	w.want(`SELECT count(*) FROM orders`, "0")
+	w.say("iya benar")
 	w.want(demandNow, "reserved")
 	w.lines("SKUx1 91x1 92x1")
 	w.want(`SELECT group_concat(status, ' ') FROM (SELECT status FROM demands ORDER BY id)`, "released reserved")

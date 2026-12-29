@@ -49,19 +49,18 @@ export function parseCsv(input: string): Table {
   return { head: head?.cells ?? [], rows };
 }
 
-export type FieldKey = "code" | "name" | "kind" | "category" | "description" | "list_price" | "cogs" | "min_price" | "min_contribution" | "physical_stock" | "safety_stock" | "booking_fee";
+export type FieldKey = "code" | "name" | "kind" | "category" | "description" | "list_price" | "cogs" | "min_price" | "physical_stock" | "safety_stock" | "booking_fee";
 
 export const fields: { key: FieldKey; label: string; need?: boolean; also: string[] }[] = [
   { key: "code", label: "Kode produk", need: true, also: ["kode", "sku", "kode sku", "code", "variant sku", "kode barang"] },
   { key: "name", label: "Nama produk", need: true, also: ["nama", "nama barang", "name", "title", "product name", "produk"] },
-  { key: "list_price", label: "Harga normal", need: true, also: ["harga", "harga jual", "price", "variant price", "list price"] },
+  { key: "list_price", label: "Harga jual", need: true, also: ["harga", "harga normal", "price", "variant price", "list price"] },
   { key: "cogs", label: "Modal", need: true, also: ["modal per unit", "harga modal", "hpp", "harga beli", "cost", "cost per item", "cogs"] },
   { key: "physical_stock", label: "Stok", also: ["stock", "stok di gudang", "jumlah", "qty", "quantity", "variant inventory qty"] },
   { key: "kind", label: "Jenis", also: ["jenis produk", "tipe", "kind"] },
   { key: "category", label: "Kategori", also: ["category", "product category", "type"] },
   { key: "description", label: "Deskripsi", also: ["description", "keterangan", "body html"] },
   { key: "min_price", label: "Harga terendah", also: ["harga minimum", "harga minimal", "min price"] },
-  { key: "min_contribution", label: "Sisa bersih minimal", also: ["margin minimal"] },
   { key: "safety_stock", label: "Stok cadangan", also: ["safety stock"] },
   { key: "booking_fee", label: "Booking fee", also: ["uang muka", "tanda jadi", "dp"] },
 ];

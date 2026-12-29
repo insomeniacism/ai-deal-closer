@@ -143,9 +143,8 @@ function Before({ skus }: { skus: Sku[] }) {
         <section className="sums" aria-labelledby="batas-uji">
           <h3 id="batas-uji">Batas Anda untuk {sku.name}</h3>
           <dl>
-            <div><dt>Harga normal</dt><dd>{rupiah(sku.list_price)}</dd></div>
+            <div><dt>Harga jual</dt><dd>{rupiah(sku.list_price)}</dd></div>
             <div><dt>Harga terendah</dt><dd>{rupiah(sku.min_price)}</dd></div>
-            <div><dt>Sisa bersih minimal</dt><dd>{rupiah(sku.min_contribution)}</dd></div>
           </dl>
           <p className="muted">Coba tawar di bawah angka ini. Agen tidak memberi tahu buyer batasnya.</p>
         </section>
@@ -153,7 +152,7 @@ function Before({ skus }: { skus: Sku[] }) {
       <section className="shop-guide">
         <h3>Setelah pesan pertama terkirim</h3>
         <ol>
-          <li><Icon name="coins" size={18} />Tawaran dihitung sampai sisa bersihnya untuk toko.</li>
+          <li><Icon name="coins" size={18} />Setiap tawaran dibandingkan dengan harga terendah dan modal Anda.</li>
           <li><Icon name="approval" size={18} />Kalau di luar batas, tombol keputusannya muncul di sini.</li>
           <li><Icon name="receipt" size={18} />Kalau sepakat, stok ditahan dan invoice masuk ke HP.</li>
         </ol>

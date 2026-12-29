@@ -113,7 +113,7 @@ var (
 	oneRe      = regexp.MustCompile(`(?i)\b(1|satu|se(pasang|buah|unit))\b`)
 	payRe      = regexp.MustCompile(`(?i)\b(transfer|tf|trf|cod|bayar di tempat)\b`)
 	stockNumRe = regexp.MustCompile(`(?i)\b(?:stok\w*|sisa\w*|tersisa|tersedia|tinggal)\b[^\d\n.?]{0,25}?(\d{1,4})\b`)
-	sizeRe     = regexp.MustCompile(`(?i)\bukuran \d+`)
+	sizeRe     = regexp.MustCompile(`(?i)\bukuran(?:nya)? \d+(?:(?: ?, ?(?:dan )?| dan | atau | sampai | ?[-/] ?)\d+)*`)
 	partsRe    = regexp.MustCompile(`[,;!?\n]+|\.(\s|$)`)
 	emptyRe    = regexp.MustCompile(`(?i)\b(saya|kami)? ?(cek|catat|proses)( \w+)? dulu\b|\btunggu sebentar\b`)
 	numberRe   = regexp.MustCompile(`\d+`)

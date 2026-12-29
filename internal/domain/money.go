@@ -21,22 +21,22 @@ func (r Rupiah) String() string {
 }
 
 var (
-	amountRe = regexp.MustCompile(`(?i)(\d[\d.,]*)\s*(?:(rb|ribu|k|jt|juta|miliar|milyar)(?:an)?)?\b`)
+	amountRe = regexp.MustCompile(`(?i)(\brp\.?\s*)?(\d[\d.,]*)\s*(?:(rb|ribu|k|jt|juta|miliar|milyar)(?:an)?)?\b`)
 	centsRe  = regexp.MustCompile(`[.,]\d{3},\d{2}$`)
 )
 
 // ParseAmounts mengambil nominal uang dari teks bebas, mis. "470rb",
-// "Rp470.000", atau "1,2 juta". Angka di bawah Rp10.000 diabaikan karena
-// biasanya ukuran atau jumlah barang.
+// "Rp470.000", atau "1,2 juta". Angka di bawah 10.000 tanpa
+// "Rp" atau "rb" diabaikan karena biasanya ukuran atau jumlah barang.
 func ParseAmounts(text string) []Rupiah {
 	var out []Rupiah
 	for _, m := range amountRe.FindAllStringSubmatch(text, -1) {
-		num := strings.TrimRight(m[1], ".,")
+		num := strings.TrimRight(m[2], ".,")
 		if centsRe.MatchString(num) {
 			num = num[:len(num)-3]
 		}
 		scale := 1.0
-		switch strings.ToLower(m[2]) {
+		switch strings.ToLower(m[3]) {
 		case "rb", "ribu", "k":
 			scale = 1_000
 		case "jt", "juta":
@@ -50,7 +50,7 @@ func ParseAmounts(text string) []Rupiah {
 			num = strings.ReplaceAll(num, ",", ".")
 		}
 		f, err := strconv.ParseFloat(num, 64)
-		if err != nil || f*scale < 10_000 || f*scale > 1e12 {
+		if err != nil || f*scale < 1 || m[1] == "" && scale == 1 && f < 10_000 || f*scale > 1e12 {
 			continue
 		}
 		out = append(out, Rupiah(f*scale+0.5))

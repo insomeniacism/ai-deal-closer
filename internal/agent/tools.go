@@ -83,11 +83,7 @@ func (e *Engine) counteroffer(ctx context.Context, a demandArg) (domain.Offer, e
 	if !ch.Policy().DirectNegotiation {
 		return domain.Offer{}, fmt.Errorf("%w: nego langsung tidak diizinkan di %s", domain.ErrInvalidState, d.Channel)
 	}
-	fee, err := e.cfg.Rates.TransferFee(ctx, d.Channel)
-	if err != nil {
-		return domain.Offer{}, err
-	}
-	o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, fee)
+	o, err := e.cfg.Deals.MakeOffer(ctx, d.ID)
 	if err != nil {
 		return o, err
 	}
@@ -136,19 +132,23 @@ func (e *Engine) createPaymentLink(ctx context.Context, a promiseArg) (PaymentLi
 	if err != nil {
 		return l, err
 	}
+	ships, err := e.ships(ctx, inv.Lines())
+	if err != nil {
+		return l, err
+	}
 	// Tautan ditulis server, bukan model, dan hanya sekali per order.
-	return l, e.cfg.Chats.SendLink(ctx, convID, o.ID, linkText(inv, e.cfg.PublicURL+l.URL))
+	return l, e.cfg.Chats.SendLink(ctx, convID, o.ID, linkText(inv, e.cfg.PublicURL+l.URL, ships))
 }
 
-func linkText(v deals.Invoice, url string) string {
+func linkText(v deals.Invoice, url string, ships bool) string {
 	due := v.ExpiresAt.In(domain.WIB).Format("2/1/2006 15.04") + " WIB"
 	switch {
 	case v.Payment == domain.PaymentCOD:
-		return fmt.Sprintf("Invoice %s. Total %s, dibayar ke kurir saat barang tiba. Rinciannya di %s", v.Number, v.Total, url)
+		return fmt.Sprintf("Invoice %s. Total %s, dibayar ke kurir saat barang tiba. Rinciannya di %s", v.Number, withShipping(v.Total.String(), ships), url)
 	case v.Amount < v.Total:
 		return fmt.Sprintf("Invoice %s. Booking fee %s dari total %s. Bayar sebelum %s di %s", v.Number, v.Amount, v.Total, due, url)
 	}
-	return fmt.Sprintf("Invoice %s. Total %s. Bayar sebelum %s di %s", v.Number, v.Total, due, url)
+	return fmt.Sprintf("Invoice %s. Total %s. Bayar sebelum %s di %s", v.Number, withShipping(v.Total.String(), ships), due, url)
 }
 
 // syncChannelStock menyamakan beberapa produk sekaligus, supaya impor CSV

@@ -22,15 +22,13 @@ type Snapshot struct {
 	conversations.Activity
 	Accounts []channels.AccountView `json:"accounts"` // kanal sungguhan yang tersambung
 	Restock  deals.Restock          `json:"restock"`
-	Costs    []deals.Rate           `json:"costs"`
-	// Defaults mengisi formulir produk baru.
+	// Defaults mengisi formulir produk baru dan menentukan apakah COD diterima.
 	Defaults catalog.Defaults `json:"defaults"`
 }
 
 type Reports struct {
 	DB     *sql.DB
 	Store  domain.StoreID
-	Rates  deals.Rates
 	Events *httpapi.Hub
 }
 
@@ -38,9 +36,6 @@ type Reports struct {
 func (h Reports) State(ctx context.Context) (s Snapshot, err error) {
 	err = database.Tx(ctx, h.DB, func(tx *sql.Tx) error {
 		if s.SKUs, err = catalog.SKUViews(ctx, tx, h.Store); err != nil {
-			return err
-		}
-		if s.Costs, err = h.Rates.Load(ctx, tx); err != nil {
 			return err
 		}
 		free, err := deals.LevelsIn(ctx, tx, h.Store)

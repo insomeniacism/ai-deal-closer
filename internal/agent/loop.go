@@ -462,13 +462,6 @@ var (
 // offerAgreed melaporkan bahwa buyer baru saja menyetujui dengan jelas, tetapi
 // tawaran kita masih terbuka karena model belum menerapkannya.
 func (e *Engine) offerAgreed(ctx context.Context, c conversation) (bool, error) {
-	last, err := e.cfg.Chats.LastSaid(ctx, c.ID, "buyer")
-	if err != nil {
-		return false, err
-	}
-	if !assentRe.MatchString(last) && !saysTransferRe.MatchString(last) || doubtRe.MatchString(last) {
-		return false, nil
-	}
 	d, err := e.currentDemand(ctx, c)
 	if err != nil || d == nil || d.Status != "new" {
 		return false, err
@@ -478,7 +471,7 @@ func (e *Engine) offerAgreed(ctx context.Context, c conversation) (bool, error) 
 	} else if err != nil {
 		return false, err
 	}
-	return e.checkOfferSeen(ctx, c, d) == nil && e.checkAgreed(ctx, c, *d) == nil, nil
+	return e.checkOfferSeen(ctx, c, d) == nil && e.checkSaidYes(ctx, c, *d) == nil, nil
 }
 
 // requiredTool membaca next_tool dari tool terakhir yang mengubah deal. Kosong

@@ -107,10 +107,9 @@ func TestSkenarioEmas(t *testing.T) {
 	e.stock(2, 0)
 
 	// COD pindah ke transfer: peringkat teratas, tetapi janji aktif tidak digeser.
-	costs := demo.Demands(e.sku)[3].Costs.ToTransfer(demo.TransferFee)
-	e.ok(e.ChangeTerms(ctx, cod, 1, 510_000, domain.PaymentTransfer, costs))
+	e.ok(e.ChangeTerms(ctx, cod, 1, 510_000, domain.PaymentTransfer))
 	d := e.allocate()[cod]
-	if d.Rank != 1 || d.Evaluation.Contribution != 122_000 || d.Outcome != deals.Waitlisted {
+	if d.Rank != 1 || d.Evaluation.Contribution != 160_000 || d.Outcome != deals.Waitlisted {
 		t.Fatalf("setelah pindah transfer: %+v", d)
 	}
 
@@ -181,7 +180,7 @@ func TestMandatDitegakkanDanApprovalTerikatSyarat(t *testing.T) {
 	_, err := e.Reserve(ctx, id)
 	e.is(err, domain.ErrOutsideMandate)
 
-	approval, err := e.RequestApproval(ctx, id, "kontribusi 61rb < 70rb")
+	approval, err := e.RequestApproval(ctx, id, "COD")
 	e.ok(err)
 	_, err = e.Reserve(ctx, id)
 	e.is(err, domain.ErrOutsideMandate)
@@ -189,13 +188,13 @@ func TestMandatDitegakkanDanApprovalTerikatSyarat(t *testing.T) {
 	e.is(e.DecideApproval(ctx, approval, false, ""), domain.ErrInvalidState)
 
 	// Approval untuk 510rb tidak boleh dipakai setelah harga diturunkan.
-	e.ok(e.ChangeTerms(ctx, id, 1, 505_000, offer.Payment, offer.Costs))
+	e.ok(e.ChangeTerms(ctx, id, 1, 505_000, offer.Payment))
 	_, err = e.Reserve(ctx, id)
 	e.is(err, domain.ErrOutsideMandate)
-	e.ok(e.ChangeTerms(ctx, id, 1, 510_000, offer.Payment, offer.Costs))
+	e.ok(e.ChangeTerms(ctx, id, 1, 510_000, offer.Payment))
 	_, err = e.Reserve(ctx, id)
 	e.ok(err)
-	e.is(e.ChangeTerms(ctx, id, 1, 600_000, offer.Payment, offer.Costs), domain.ErrInvalidState)
+	e.is(e.ChangeTerms(ctx, id, 1, 600_000, offer.Payment), domain.ErrInvalidState)
 
 	rejected := e.add(offer)
 	approval, err = e.RequestApproval(ctx, rejected, "")
@@ -203,14 +202,6 @@ func TestMandatDitegakkanDanApprovalTerikatSyarat(t *testing.T) {
 	e.ok(e.DecideApproval(ctx, approval, false, "tidak"))
 	_, err = e.Reserve(ctx, rejected)
 	e.is(err, domain.ErrInvalidState)
-}
-
-func TestBiayaNegatifDitolak(t *testing.T) {
-	e := setup(t)
-	d := demo.Demands(e.sku)[3]
-	d.Costs.Promo = -50_000
-	_, err := e.AddDemand(t.Context(), d)
-	e.is(err, domain.ErrInvalidInput)
 }
 
 func TestPesananMarketplaceFinal(t *testing.T) {

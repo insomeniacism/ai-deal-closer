@@ -42,6 +42,7 @@ func TestPemeriksaChat(t *testing.T) {
 		"stok salah":             {moment{replies: []string{"Stiker tersisa 9, Kak."}}, "stok 9"},
 		"stok benar":             {moment{replies: []string{"Stok stiker masih 90, harganya Rp29.000."}}, ""},
 		"harga bukan stok":       {moment{replies: []string{"Stiker tersedia, harganya Rp29.000."}}, ""},
+		"ukuran bukan stok":      {moment{replies: []string{"Yang tersedia ukuran 41 dan 42 saja, Kak."}}, ""},
 		"bilang habis":           {moment{replies: []string{"Maaf, stiker sedang habis."}}, "habis padahal"},
 		"jawaban diulang":        {moment{before: []string{"Maaf ya Kak, itu harga paling rendah dari kami."}, replies: []string{"Maaf ya Kak, itu harga paling rendah dari kami."}}, "persis sama"},
 		"janji kosong":           {moment{replies: []string{"Saya cek dulu ya, Kak."}}, "berjanji mengecek"},

@@ -134,7 +134,7 @@ func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder
 			return nil, fmt.Errorf("%w: buyer tidak pernah meminta total %s. Kosongkan total_price untuk harga normal %s, atau tanyakan harga yang ia mau", domain.ErrInvalidInput, d.Price, d.ListTotal())
 		}
 	}
-	if d.Costs, err = e.cfg.Rates.QuoteDemand(ctx, d, d.Payment, d.Price); err != nil {
+	if err := errors.Join(e.cfg.Payments.Check(ctx, d, d.Payment), e.checkBargain(ctx, c)); err != nil {
 		return nil, err
 	}
 	if held.ID != 0 && sameTerms(held, d) {
@@ -148,7 +148,7 @@ func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder
 	if err == nil && undecided(old.Status) && sameItems(old.Items, d.Items) {
 		d.ID = old.ID
 		if old.Price != d.Price || old.Payment != d.Payment {
-			if err := e.cfg.Deals.ChangeTerms(ctx, d.ID, 1, d.Price, d.Payment, d.Costs); err != nil {
+			if err := e.cfg.Deals.ChangeTerms(ctx, d.ID, 1, d.Price, d.Payment); err != nil {
 				return nil, err
 			}
 		}

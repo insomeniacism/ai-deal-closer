@@ -38,6 +38,8 @@ func TestAgenMenjawabPesanYangTertinggal(t *testing.T) {
 	if s.Messages[0].Sender != "agent" {
 		t.Errorf("pesan terakhir %+v", s.Messages[0])
 	}
+	c.check(s, 2, 2, map[string]string{"Budi": "new"})
+	s = c.post(chat+"/messages", `{"text":"iya"}`, 200)
 	c.check(s, 2, 1, map[string]string{"Budi": "reserved"})
 	for _, a := range s.Approvals {
 		if a.ID == id && a.Status != "superseded" {
@@ -122,7 +124,8 @@ func TestPertanyaanBuyerSampaiKeOwner(t *testing.T) {
 		t.Fatalf("pertanyaan %q, jawaban %q", q, s.said())
 	}
 	c.post(path+"/messages", `{"text":"ada garansi?"}`, 200)
-	s = c.post(path+"/messages", `{"text":"mau 1, transfer"}`, 200)
+	c.post(path+"/messages", `{"text":"mau 1, transfer"}`, 200)
+	s = c.post(path+"/messages", `{"text":"iya benar"}`, 200)
 	if q := s.Conversations[0].Question; q != "ongkir ke Jayapura berapa? / ada garansi?" || s.Demands[0].Status != "reserved" {
 		t.Fatalf("pertanyaan %q, deal %+v", q, s.Demands[0])
 	}

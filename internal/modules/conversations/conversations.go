@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"ai-deal-closer/internal/domain"
@@ -223,6 +224,14 @@ func (s *Store) LastSaid(ctx context.Context, convID int64, sender string) (text
 	err = database.One(ctx, s.db, []any{&text}, `SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender = ?
 		ORDER BY id DESC LIMIT 1`, convID, s.id, sender)
 	return text, err
+}
+
+// Unanswered menggabungkan pesan buyer sejak balasan terakhir toko, terlama
+// lebih dulu. Buyer sering memecah satu jawaban menjadi beberapa pesan.
+func (s *Store) Unanswered(ctx context.Context, convID int64) (string, error) {
+	texts, err := database.List(ctx, s.db, database.Scalar[string], `SELECT text FROM messages WHERE conversation_id = ?1 AND store_id = ?2 AND sender = 'buyer'
+		AND id > coalesce((SELECT max(id) FROM messages WHERE conversation_id = ?1 AND store_id = ?2 AND sender IN ('agent', 'owner')), 0) ORDER BY id`, convID, s.id)
+	return strings.Join(texts, "\n"), err
 }
 
 // LastFromStore mengembalikan balasan terbaru toko, dari agen maupun owner, atau

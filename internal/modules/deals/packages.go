@@ -38,8 +38,6 @@ func product(ctx context.Context, q database.Querier, store domain.StoreID, d do
 		out.COGS += s.COGS * n
 		m.ListPrice += s.Mandate.ListPrice * n
 		m.MinPrice += s.Mandate.MinPrice * n
-		m.MinContribution += s.Mandate.MinContribution * n
-		m.CODNeedsApproval = m.CODNeedsApproval || s.Mandate.CODNeedsApproval
 		if i == 0 || s.Mandate.ReservationTTL < m.ReservationTTL {
 			m.ReservationTTL = s.Mandate.ReservationTTL
 		}
@@ -104,7 +102,7 @@ func (l *Ledger) saveItems(ctx context.Context, tx *sql.Tx, demandID int64, item
 	return nil
 }
 
-// AllocatePackage memutuskan satu paket. Sisa bersih paket tidak sebanding
+// AllocatePackage memutuskan satu paket. Untung paket tidak sebanding
 // dengan satu unit, jadi paket tidak ikut diperingkat: ia mendapat stok yang
 // masih bebas, atau masuk daftar tunggu.
 func (l *Ledger) AllocatePackage(ctx context.Context, demandID int64) (dec Decision, err error) {
@@ -133,21 +131,4 @@ func (l *Ledger) AllocatePackage(ctx context.Context, demandID int64) (dec Decis
 		return l.saveDecision(ctx, tx, dec)
 	})
 	return dec, err
-}
-
-// QuoteDemand menghitung biaya permintaan bila disepakati di harga price. Untuk
-// paket, price adalah harga semuanya dan dibagi menurut harga normalnya.
-func (s Rates) QuoteDemand(ctx context.Context, d domain.Demand, pay domain.PaymentMethod, price domain.Rupiah) (c domain.Costs, err error) {
-	if len(d.Items) == 0 {
-		return s.Quote(ctx, d.Channel, pay, d.SKUID, price)
-	}
-	list := max(1, d.ListTotal())
-	for _, it := range d.Items {
-		one, err := s.Quote(ctx, d.Channel, pay, it.SKUID, it.ListPrice*price/list)
-		if err != nil {
-			return c, err
-		}
-		c = c.Plus(one, it.Qty)
-	}
-	return c, nil
 }

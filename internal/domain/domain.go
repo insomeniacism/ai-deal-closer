@@ -26,79 +26,32 @@ const (
 	PaymentChannel  PaymentMethod = "channel" // dibayar lewat checkout kanal
 )
 
-// Costs adalah komponen biaya per unit selain HPP.
-type Costs struct {
-	ChannelFee      Rupiah `json:"channel_fee"`
-	PaymentFee      Rupiah `json:"payment_fee"` // termasuk fee COD
-	ShippingSubsidy Rupiah `json:"shipping_subsidy"`
-	Promo           Rupiah `json:"promo"`
-	Packing         Rupiah `json:"packing"`
-	ExpectedLoss    Rupiah `json:"expected_loss"`
-}
-
-func (c Costs) Total() Rupiah {
-	return c.ChannelFee + c.PaymentFee + c.ShippingSubsidy + c.Promo + c.Packing + c.ExpectedLoss
-}
-
-// Plus menambahkan biaya n unit, untuk paket berisi beberapa produk.
-func (c Costs) Plus(one Costs, n int) Costs {
-	k := Rupiah(n)
-	c.ChannelFee += one.ChannelFee * k
-	c.PaymentFee += one.PaymentFee * k
-	c.ShippingSubsidy += one.ShippingSubsidy * k
-	c.Promo += one.Promo * k
-	c.Packing += one.Packing * k
-	c.ExpectedLoss += one.ExpectedLoss * k
-	return c
-}
-
-// Valid menolak biaya negatif, yang bisa dipakai untuk memalsukan kontribusi.
-func (c Costs) Valid() bool {
-	return min(c.ChannelFee, c.PaymentFee, c.ShippingSubsidy, c.Promo, c.Packing, c.ExpectedLoss) >= 0
-}
-
-// ToTransfer menghitung biaya setelah buyer COD pindah ke transfer penuh:
-// fee COD diganti biaya transfer dan risiko gagal bayar hilang.
-func (c Costs) ToTransfer(transferFee Rupiah) Costs {
-	c.PaymentFee = transferFee
-	c.ExpectedLoss = 0
-	return c
-}
-
-// ExpectedLoss = peluang gagal (persen) x biaya saat gagal.
-func ExpectedLoss(failurePercent int, lossOnFailure Rupiah) Rupiah {
-	return Rupiah(failurePercent) * lossOnFailure / 100
-}
-
-// Contribution adalah kontribusi bersih per unit.
-func Contribution(price, cogs Rupiah, c Costs) Rupiah {
-	return price - cogs - c.Total()
-}
+// Contribution adalah untung toko: harga dikurangi modal. Kemasan dan biaya lain
+// sudah masuk ke modal atau harga yang diisi owner, dan ongkir dibayar buyer.
+func Contribution(price, cogs Rupiah) Rupiah { return price - cogs }
 
 // Mandate adalah batas wewenang agen untuk satu SKU.
 type Mandate struct {
-	ListPrice        Rupiah // harga normal, titik awal negosiasi
-	MinPrice         Rupiah
-	MinContribution  Rupiah
-	ReservationTTL   time.Duration
-	CODNeedsApproval bool
+	ListPrice      Rupiah // harga normal, titik awal negosiasi
+	MinPrice       Rupiah
+	ReservationTTL time.Duration
 }
 
 type Violation string
 
 const (
-	BelowMinPrice        Violation = "below_min_price"
-	BelowMinContribution Violation = "below_min_contribution"
-	CODRequiresApproval  Violation = "cod_requires_approval"
+	BelowMinPrice       Violation = "below_min_price"
+	BelowCost           Violation = "below_cost"
+	CODRequiresApproval Violation = "cod_requires_approval"
 )
 
 // String adalah alasan yang dibaca owner; nilai aslinya tetap dipakai di JSON.
 func (v Violation) String() string {
 	switch v {
 	case BelowMinPrice:
-		return "harga di bawah minimum"
-	case BelowMinContribution:
-		return "sisa bersih di bawah batas"
+		return "harga di bawah batas terendah"
+	case BelowCost:
+		return "harga di bawah modal"
 	case CODRequiresApproval:
 		return "COD wajib disetujui"
 	}
@@ -114,13 +67,12 @@ type Demand struct {
 	Qty       int           `json:"qty"`
 	Price     Rupiah        `json:"price"` // per unit
 	Payment   PaymentMethod `json:"payment"`
-	Costs     Costs         `json:"costs"` // per unit
 	Status    string        `json:"status"`
 	CreatedAt time.Time     `json:"created_at"`
 	// ConversationID bernilai 0 bila permintaan tidak berasal dari chat.
 	ConversationID int64 `json:"conversation_id,omitempty"`
-	// Items terisi untuk paket beberapa produk. Qty-nya 1, dan Price, Costs, serta
-	// kontribusinya berlaku untuk seluruh paket.
+	// Items terisi untuk paket beberapa produk. Qty-nya 1, dan Price
+	// serta untungnya berlaku untuk seluruh paket.
 	Items []Item `json:"items,omitempty"`
 }
 
@@ -151,20 +103,10 @@ func (d Demand) ListTotal() (sum Rupiah) {
 	return sum
 }
 
-// Units adalah pengali biaya per unit: jumlah barang di paket, atau 1.
-func (d Demand) Units() Rupiah {
-	n := 0
-	for _, i := range d.Items {
-		n += i.Qty
-	}
-	return Rupiah(max(1, n))
-}
-
 // Offer adalah tawaran balik yang dijamin memenuhi mandat.
 type Offer struct {
 	Price        Rupiah        `json:"price"`
 	Payment      PaymentMethod `json:"payment"`
-	Costs        Costs         `json:"costs"`
 	Contribution Rupiah        `json:"contribution"`
 	Final        bool          `json:"final"` // sudah di batas terendah mandat
 	// Confirm: harga dari buyer sendiri, menunggu ia mengiyakan sebelum ditagih.
@@ -175,12 +117,12 @@ type Offer struct {
 // hanya dinaikkan bila syarat barunya masih di bawah mandat. Tawaran pertama
 // (round 0) berada di tengah harga normal dan batas mandat, supaya batas
 // terendah tidak langsung terbuka; tawaran berikutnya tepat di batas mandat.
-func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Offer {
-	o := Offer{Payment: d.Payment, Costs: d.Costs}
+func Counter(d Demand, cogs Rupiah, m Mandate, round int) Offer {
+	o := Offer{Payment: d.Payment}
 	if d.Payment == PaymentCOD {
-		o.Payment, o.Costs = PaymentTransfer, d.Costs.ToTransfer(transferFee*d.Units())
+		o.Payment = PaymentTransfer
 	}
-	floor := m.floor(cogs, o)
+	floor := m.floor(cogs)
 	switch {
 	case d.Price >= floor:
 		o.Price = d.Price
@@ -190,7 +132,7 @@ func Counter(d Demand, cogs Rupiah, m Mandate, transferFee Rupiah, round int) Of
 		o.Price = floor
 	}
 	o.Final = o.Price <= floor
-	o.Contribution = Contribution(o.Price, cogs, o.Costs)
+	o.Contribution = Contribution(o.Price, cogs)
 	return o
 }
 
@@ -200,17 +142,18 @@ func (o Offer) NoMoreThan(best Rupiah, d Demand, cogs Rupiah, m Mandate) Offer {
 	if best == 0 || best >= o.Price {
 		return o
 	}
-	floor := m.floor(cogs, o)
+	floor := m.floor(cogs)
 	o.Price = max(floor, d.Price, best)
 	o.Final = o.Price <= floor
-	o.Contribution = Contribution(o.Price, cogs, o.Costs)
+	o.Contribution = Contribution(o.Price, cogs)
 	return o
 }
 
-// floor adalah harga terendah untuk syarat o. Tidak pernah di atas harga normal:
-// harga yang sudah dilihat buyer tidak boleh dinaikkan, walau owner salah hitung.
-func (m Mandate) floor(cogs Rupiah, o Offer) Rupiah {
-	return min(max(m.MinPrice, cogs+o.Costs.Total()+m.MinContribution), max(m.MinPrice, m.ListPrice))
+// floor adalah harga terendah yang boleh ditawarkan agen. Tidak pernah di atas
+// harga normal: harga yang sudah dilihat buyer tidak boleh dinaikkan, walau
+// owner salah mengisi modal.
+func (m Mandate) floor(cogs Rupiah) Rupiah {
+	return min(max(m.MinPrice, cogs), max(m.MinPrice, m.ListPrice))
 }
 
 type Evaluation struct {
@@ -221,58 +164,39 @@ type Evaluation struct {
 func (e Evaluation) WithinMandate() bool { return len(e.Violations) == 0 }
 
 func Evaluate(d Demand, cogs Rupiah, m Mandate) Evaluation {
-	e := Evaluation{Contribution: Contribution(d.Price, cogs, d.Costs)}
+	e := Evaluation{Contribution: Contribution(d.Price, cogs)}
 	if d.Price < m.MinPrice {
 		e.Violations = append(e.Violations, BelowMinPrice)
 	}
 	// Harga normal ditetapkan owner sendiri, jadi buyer yang membayarnya penuh
 	// tidak perlu menunggu izin. Owner diperingatkan di halaman produk.
 	full := d.Payment == PaymentTransfer && d.Price >= m.ListPrice
-	if e.Contribution < m.MinContribution && !full {
-		e.Violations = append(e.Violations, BelowMinContribution)
+	if e.Contribution < 0 && !full {
+		e.Violations = append(e.Violations, BelowCost)
 	}
-	if d.Payment == PaymentCOD && m.CODNeedsApproval {
+	if d.Payment == PaymentCOD { // paket bisa ditolak di alamat, jadi owner yang memutuskan
 		e.Violations = append(e.Violations, CODRequiresApproval)
 	}
 	return e
 }
 
-// Rank mengurutkan salinan permintaan: kontribusi per unit tertinggi, lalu
-// risiko terendah, lalu yang datang lebih dulu.
+// Rank mengurutkan salinan permintaan: untung per unit tertinggi, lalu yang
+// bukan COD, lalu yang datang lebih dulu.
 func Rank(ds []Demand, cogs Rupiah) []Demand {
-	return sorted(ds, func(a, b Demand) int {
+	cod := func(d Demand) int {
+		if d.Payment == PaymentCOD {
+			return 1
+		}
+		return 0
+	}
+	out := slices.Clone(ds)
+	slices.SortStableFunc(out, func(a, b Demand) int {
 		return cmp.Or(
-			cmp.Compare(Contribution(b.Price, cogs, b.Costs), Contribution(a.Price, cogs, a.Costs)),
-			cmp.Compare(a.Costs.ExpectedLoss, b.Costs.ExpectedLoss),
+			cmp.Compare(Contribution(b.Price, cogs), Contribution(a.Price, cogs)),
+			cmp.Compare(cod(a), cod(b)),
 			a.CreatedAt.Compare(b.CreatedAt),
 			cmp.Compare(a.ID, b.ID),
 		)
 	})
-}
-
-// RankByPrice adalah strategi naif pembanding: harga tertinggi menang.
-func RankByPrice(ds []Demand) []Demand {
-	return sorted(ds, func(a, b Demand) int {
-		return cmp.Or(cmp.Compare(b.Price, a.Price), cmp.Compare(a.ID, b.ID))
-	})
-}
-
-func sorted(ds []Demand, f func(a, b Demand) int) []Demand {
-	out := slices.Clone(ds)
-	slices.SortStableFunc(out, f)
 	return out
-}
-
-// Totals menjumlahkan omzet dan kontribusi dari permintaan yang terpenuhi
-// berurutan sampai stok habis.
-func Totals(ranked []Demand, cogs Rupiah, stock int) (revenue, contribution Rupiah) {
-	for _, d := range ranked {
-		if d.Qty > stock {
-			continue
-		}
-		stock -= d.Qty
-		revenue += d.Price * Rupiah(d.Qty)
-		contribution += Contribution(d.Price, cogs, d.Costs) * Rupiah(d.Qty)
-	}
-	return revenue, contribution
 }

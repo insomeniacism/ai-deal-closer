@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Act } from "./App";
 import { photoUrl } from "./Catalog";
 import { needsYou, chatDeals, stageName, type Deal } from "./deals";
-import { channelName, paymentName, rupiah, stamp } from "./format";
+import { channelName, paymentName, profitName, rupiah, stamp } from "./format";
 import { kinds } from "./kinds";
 import { Avatar, Talk } from "./Talk";
 import { Icon } from "./ui/Icon";
@@ -72,12 +72,12 @@ function Brief({ d }: { d: Deal }) {
       ) : <p><b>Belum memilih produk</b></p>}
       <p className={d.problem ? "is-short" : "muted"}>{d.now}</p>
       <dl>
-        {d.sku && <div><dt>Harga normal</dt><dd>{rupiah(d.sku.list_price)}</dd></div>}
+        {d.sku && <div><dt>Harga jual</dt><dd>{rupiah(d.sku.list_price)}</dd></div>}
         {d.demand && <div><dt>Harga dari buyer</dt><dd>{rupiah(d.demand.price)}</dd></div>}
         {d.offer && d.offer.price !== d.demand?.price && <div><dt>Tawaran agen</dt><dd>{rupiah(d.offer.price)}</dd></div>}
         {d.demand && <div><dt>{d.items ? "Isi" : "Jumlah"}</dt><dd>{d.items ? `${d.items.length} produk` : d.demand.qty}</dd></div>}
         {d.demand && <div><dt>Cara bayar</dt><dd>{paymentName[d.demand.payment]}</dd></div>}
-        {d.demand && <div className="is-total"><dt>Sisa bersih{unit}</dt><dd className={d.demand.contribution < (d.sku?.min_contribution ?? 0) ? "is-short" : ""}>{rupiah(d.demand.contribution)}</dd></div>}
+        {d.demand && <div className="is-total"><dt>{profitName(d.demand.contribution)}{unit}</dt><dd className={d.demand.contribution < 0 ? "is-short" : ""}>{rupiah(Math.abs(d.demand.contribution))}</dd></div>}
       </dl>
       {d.approval && <Button tone="mint" href={d.href}>Lihat dan putuskan</Button>}
     </aside>

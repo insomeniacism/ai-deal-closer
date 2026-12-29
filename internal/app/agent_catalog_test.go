@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-const costBody = `{"costs":[{"channel":"whatsapp","payment":"transfer","active":true,"channel_fee_bps":0,"payment_fee":1000,"shipping_subsidy":2000,"promo":0,"packing":3000,"expected_loss":0},
-	{"channel":"whatsapp","payment":"cod","active":false,"channel_fee_bps":0,"payment_fee":0,"shipping_subsidy":0,"promo":0,"packing":0,"expected_loss":0}]}`
-
 // shoeShop: dua sepatu hitam yang hanya beda ukuran, tas, rumah, dan jasa.
 func shoeShop(t *testing.T) *client {
 	c := ownerShop(t)
@@ -134,27 +131,22 @@ func TestOwnerMemilihProdukDiChat(t *testing.T) {
 	}
 }
 
-func TestBiayaToko(t *testing.T) {
+func TestCODMenungguSaklarToko(t *testing.T) {
 	t.Parallel()
 	c := shoeShop(t)
-	bad := strings.NewReplacer
-	c.post("/api/settings/costs", bad(`"payment":"transfer","active":true`, `"payment":"transfer","active":false`).Replace(costBody), 400)
-	c.post("/api/settings/costs", bad(`"packing":3000`, `"packing":-1`).Replace(costBody), 400)
-	c.post("/api/settings/costs", bad(`"channel":"whatsapp"`, `"channel":"telepon"`).Replace(costBody), 400)
-	c.post("/api/settings/costs", bad(`"active":true,"channel_fee_bps":0`, `"active":true,"channel_fee_bps":500`).Replace(costBody), 400)
-	c.post("/api/settings/costs", costBody, 200)
-
-	// Barang: modal 90.000 + biaya 6.000. Rumah hanya kena biaya pembayaran.
-	s := c.talk("Ani", "tas kanvas 185rb transfer")
-	if d := s.Demands[0]; d.Contribution != 89_000 {
-		t.Errorf("tas %+v", d)
-	}
-	s = c.talk("Bima", "rumah tipe 45, 725 juta transfer")
-	if d := s.Demands[0]; d.Contribution != 124_999_000 || d.Status != "reserved" {
-		t.Errorf("rumah %+v %q", d, s.said())
-	}
-	s = c.talk("Citra", "tas kanvas mau 1, COD ya")
-	if len(s.Demands) != 2 || !strings.Contains(s.said(), "tidak bisa dibayar COD") {
+	c.post("/api/settings/limits", `{"max_discount":10,"hold_minutes":60,"accept_cod":false}`, 200)
+	s := c.talk("Citra", "tas kanvas mau 1, COD ya")
+	if len(s.Demands) != 0 || !strings.Contains(s.said(), "tidak bisa dibayar COD") {
 		t.Errorf("%d permintaan, %q", len(s.Demands), s.said())
+	}
+	bag := skuOf(t, s, "Tas Kanvas Krem").ID
+	order := fmt.Sprintf(`{"sku_id":%d,"channel":"whatsapp","buyer":"Dewi","qty":1,"price":185000,"payment":"cod"}`, bag)
+	c.post("/api/demands", order, 400)
+
+	// Saklar hidup: COD dicatat, tetapi harga penuh pun tetap menunggu owner.
+	c.post("/api/settings/limits", `{"max_discount":10,"hold_minutes":60,"accept_cod":true}`, 200)
+	s = c.post("/api/demands", order, 200)
+	if d := s.Demands[0]; d.Status != "needs_approval" || d.Contribution != 95_000 {
+		t.Errorf("%+v", d)
 	}
 }

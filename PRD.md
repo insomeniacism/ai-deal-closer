@@ -90,6 +90,8 @@ Stok terbatas adalah kasus ekstrem untuk memperlihatkan mekanisme secara tajam, 
 
 ## 4. Mesin Keputusan & Alur Demo
 
+> **Keputusan 29 Desember 2026:** aplikasi tidak lagi menghitung fee kanal, fee pembayaran, ongkir, promo, kemasan, dan risiko COD. Owner hanya mengisi harga jual, harga terendah, dan modal (sudah termasuk kemasan dan biaya lain). Untung = harga - modal, ongkir dibayar buyer di luar invoice, dan COD adalah satu saklar toko yang selalu butuh persetujuan owner. Rumus, tabel, dan angka kontribusi bersih di dokumen ini adalah rancangan awal.
+>
 > **Catatan:** Semua angka biaya di bawah adalah **asumsi ilustratif untuk demo**, bukan tarif resmi marketplace, payment gateway, atau ekspedisi. Pada produk nyata, komponen biaya berasal dari konfigurasi seller dan kanal masing-masing.
 
 ### Formula Kontribusi Bersih

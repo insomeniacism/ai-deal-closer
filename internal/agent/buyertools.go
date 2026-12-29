@@ -92,6 +92,7 @@ type deal struct {
 	// Items terisi bila isinya beberapa produk; price adalah harga semuanya.
 	Items     []lineView    `json:"items,omitempty"`
 	ListTotal domain.Rupiah `json:"normal_total,omitempty"`
+	Shipping  bool          `json:"shipping_not_included,omitempty"` // barang dikirim, dan ongkirnya dibayar terpisah
 }
 
 type offerView struct {
@@ -101,10 +102,12 @@ type offerView struct {
 	Qty     int                  `json:"qty,omitempty"`
 	Total   domain.Rupiah        `json:"total_price,omitempty"`        // harga dikali jumlah
 	Confirm bool                 `json:"needs_confirmation,omitempty"` // harga buyer sendiri, tinggal ia iyakan
+	Order   string               `json:"order,omitempty"`              // isi pesanannya, mis. "1 x Stiker"
 }
 
-func viewOffer(o domain.Offer, qty int) offerView {
-	return offerView{o.Price, o.Payment, o.Final, qty, o.Price * domain.Rupiah(qty), o.Confirm}
+func (e *Engine) viewOffer(ctx context.Context, o domain.Offer, d domain.Demand) (offerView, error) {
+	ls, err := e.lineViews(ctx, d.Lines())
+	return offerView{o.Price, o.Payment, o.Final, d.Qty, o.Price * domain.Rupiah(d.Qty), o.Confirm, contents(ls)}, err
 }
 
 // acceptedOffer dan approvalResult menyertakan next_tool: langkah yang harus
@@ -283,7 +286,7 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		if err := errors.Join(k.invented(lines), e.checkComplete(ctx, c, k, lines)); err != nil {
 			return nil, err
 		}
-		if err := e.checkBuyerPrice(ctx, c, in.Qty, in.Price); err != nil {
+		if err := errors.Join(e.checkBuyerPrice(ctx, c, in.Qty, in.Price), e.checkBargain(ctx, c)); err != nil {
 			return nil, err
 		}
 		return e.submitOffer(ctx, c, d, in.Qty, in.Price, in.Payment)
@@ -310,21 +313,24 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		} else if err != nil {
 			return nil, err
 		}
-		fee, err := e.cfg.Rates.TransferFee(ctx, c.Channel)
+		o, err := e.cfg.Deals.MakeOffer(ctx, d.ID)
 		if err != nil {
 			return nil, err
 		}
-		o, err := e.cfg.Deals.MakeOffer(ctx, d.ID, fee)
-		return viewOffer(o, d.Qty), err
+		return e.viewOffer(ctx, o, *d)
 	case "accept_offer":
 		if err := e.checkOfferSeen(ctx, c, d); err != nil {
 			return nil, err
 		}
-		if err := e.checkAgreed(ctx, c, *d); err != nil {
+		if err := e.checkSaidYes(ctx, c, *d); err != nil {
 			return nil, err
 		}
 		o, err := e.cfg.Deals.AcceptOffer(ctx, d.ID)
-		return acceptedOffer{viewOffer(o, d.Qty), "reserve_stock"}, err
+		if err != nil {
+			return nil, err
+		}
+		view, err := e.viewOffer(ctx, o, *d)
+		return acceptedOffer{view, "reserve_stock"}, err
 	case "request_approval":
 		if err := e.checkAgreed(ctx, c, *d); err != nil {
 			return nil, err
@@ -619,12 +625,11 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 	if qty < 1 || qty > 1_000 || price > 100_000_000_000 {
 		return nil, fmt.Errorf("%w: jumlah atau harga tidak didukung", domain.ErrInvalidInput)
 	}
-	costs, err := e.cfg.Rates.Quote(ctx, c.Channel, pay, c.SKUID, price)
-	if err != nil {
+	fresh := domain.Demand{SKUID: c.SKUID, Channel: c.Channel, Buyer: c.Buyer,
+		Qty: qty, Price: price, Payment: pay, ConversationID: c.ID}
+	if err := e.cfg.Payments.Check(ctx, fresh, pay); err != nil {
 		return nil, err
 	}
-	fresh := domain.Demand{SKUID: c.SKUID, Channel: c.Channel, Buyer: c.Buyer,
-		Qty: qty, Price: price, Payment: pay, Costs: costs, ConversationID: c.ID}
 	held, err := e.heldOrder(ctx, fresh)
 	if err != nil {
 		return nil, err
@@ -639,7 +644,7 @@ func (e *Engine) submitOffer(ctx context.Context, c conversation, d *domain.Dema
 	case d != nil && (d.Status == "new" || d.Status == "waitlisted" || d.Status == "needs_approval"):
 		id = d.ID
 		if d.Qty != qty || d.Price != price || d.Payment != pay {
-			if err := e.cfg.Deals.ChangeTerms(ctx, id, qty, price, pay, costs); err != nil {
+			if err := e.cfg.Deals.ChangeTerms(ctx, id, qty, price, pay); err != nil {
 				return nil, err
 			}
 		}
@@ -666,25 +671,15 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 		return nil, err
 	}
 	if ev.WithinMandate() {
-		held, err := e.heldOrder(ctx, d)
+		missing, err := e.unclear(ctx, c, d)
 		if err != nil {
 			return nil, err
 		}
-		sure, err := e.priceIsSure(ctx, c, id, qty, price)
+		sure, err := e.confirmed(ctx, c, d, price)
 		if err != nil {
 			return nil, err
 		}
-		if sure {
-			missing, err := e.unclear(ctx, c, d)
-			if err != nil {
-				return nil, err
-			}
-			if sure, err = e.payIsSure(ctx, c, d, held.ID != 0); err != nil {
-				return nil, err
-			}
-			sure = sure && len(missing) == 0
-		}
-		if !sure {
+		if !sure || len(missing) > 0 {
 			if err := e.cfg.Deals.AskConfirm(ctx, id); err != nil {
 				return nil, err
 			}
@@ -700,6 +695,18 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 				ask.Product = s.Name
 			}
 			step := confirmHint
+			ships, err := e.ships(ctx, d.Lines())
+			if err != nil {
+				return nil, err
+			}
+			if ask.Shipping = ships; ships {
+				step += " Sebut juga bahwa ongkir belum termasuk."
+			}
+			short, err := e.short(ctx, d)
+			if err != nil {
+				return nil, err
+			}
+			step += short
 			offered, err := e.cfg.Deals.OfferedPrices(ctx, id)
 			if err != nil {
 				return nil, err
@@ -709,7 +716,7 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 			}
 			return offerCheck{WithinMandate: true, FinalOfferMade: made, Step: step, Ask: ask}, nil
 		}
-		if _, err := e.cfg.Deals.OpenOffer(ctx, id); err == nil { // buyer mengulang harga yang baru kita tanyakan
+		if _, err := e.cfg.Deals.OpenOffer(ctx, id); err == nil { // buyer mengiyakan rincian yang baru kita tanyakan
 			return offerCheck{WithinMandate: true, FinalOfferMade: made, NextTool: "accept_offer"}, nil
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return nil, err
@@ -732,17 +739,6 @@ func (e *Engine) checkTerms(ctx context.Context, c conversation, d domain.Demand
 		next = "request_approval"
 	}
 	return offerCheck{WithinMandate: ev.WithinMandate(), FinalOfferMade: made, NextTool: next}, err
-}
-
-// priceIsSure melaporkan apakah harga ini tidak mungkin sekadar salah ketik:
-// harga normal, atau harga yang sudah pernah ditulis toko di chat ini.
-func (e *Engine) priceIsSure(ctx context.Context, c conversation, demandID int64, qty int, price domain.Rupiah) (bool, error) {
-	_, _, m, err := e.cfg.Deals.Demand(ctx, demandID)
-	if err != nil || price == m.ListPrice {
-		return err == nil, err
-	}
-	said, err := e.storeAmounts(ctx, c.ID)
-	return slices.Contains(said, price) || slices.Contains(said, price*domain.Rupiah(qty)), err
 }
 
 type reservation struct {
@@ -837,7 +833,7 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 		v.OtherProducts--
 	}
 	v.ProductID, v.Product, v.Kind, v.Description, v.Attributes, v.ListPrice, v.BookingFee = s.ID, s.Name, s.Kind, s.Description, s.Attributes, s.Mandate.ListPrice, s.BookingFee
-	if v.Payments, err = e.cfg.Rates.Payments(ctx, c.Channel, s.Kind); err != nil {
+	if v.Payments, err = e.cfg.Payments.List(ctx, c.Channel, s.Kind); err != nil {
 		return v, err
 	}
 	free, err := e.cfg.Deals.Available(ctx, c.SKUID)
@@ -866,7 +862,7 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 		if err != nil {
 			return v, err
 		}
-		ps, err := e.cfg.Rates.Payments(ctx, c.Channel, s.Kind)
+		ps, err := e.cfg.Payments.List(ctx, c.Channel, s.Kind)
 		if err != nil {
 			return v, err
 		}
@@ -918,7 +914,11 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	if err != nil {
 		return v, err
 	}
-	view, again := viewOffer(o, d.Qty), "submit_offer"
+	view, err := e.viewOffer(ctx, o, *d)
+	if err != nil {
+		return v, err
+	}
+	again := "submit_offer"
 	if len(d.Items) > 0 {
 		again = "submit_package"
 	}
