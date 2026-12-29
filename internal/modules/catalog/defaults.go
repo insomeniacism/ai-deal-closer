@@ -51,7 +51,7 @@ func (h HTTP) saveDefaults(r *http.Request) (any, error) {
 	}
 	switch {
 	case in.MaxDiscount < 0 || in.MaxDiscount > 90:
-		return nil, fmt.Errorf("%w: diskon maksimal harus 0 sampai 90 persen", domain.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: diskon awal harus 0 sampai 90 persen", domain.ErrInvalidInput)
 	case in.HoldMinutes < 5 || in.HoldMinutes > maxHold:
 		return nil, fmt.Errorf("%w: stok bisa ditahan 5 menit sampai 7 hari", domain.ErrInvalidInput)
 	}

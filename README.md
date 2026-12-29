@@ -135,7 +135,7 @@ Setiap rute punya klasifikasi akses (`public`, `auth`, `owner`, `signed`, `token
 | `GET /api/state` | Potret lengkap untuk dashboard |
 | `GET /api/events` | Jejak agen langsung (SSE, event `trace`) |
 | `POST /api/demo/reset` | Kembalikan data contoh (hanya toko demo) |
-| `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, serta aturan agen: diskon dan waktu bayar bawaan untuk produk baru, dan apakah toko menerima COD |
+| `POST /api/settings/store`, `/password`, `/limits` | Nama toko, password owner, isian awal produk baru (diskon dan waktu bayar; produk yang sudah ada tidak berubah), dan apakah toko menerima COD |
 | `POST /api/products`, `POST /api/products/{id}` | Tambah atau ubah produk; isian yang tidak disebut tidak berubah |
 | `POST /api/products/{id}/archive` | Berhenti menjual atau menjual lagi: `archived` |
 | `GET`, `POST /api/products/{id}/photo` | Foto produk; `data` base64, kosong untuk menghapus |

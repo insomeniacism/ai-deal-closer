@@ -124,7 +124,7 @@ function Start({ session, state }: { session: Session; state: State }) {
     <main className="page">
       <Head title={`Siapkan ${session.store_name}`} text="Agen mulai bekerja setelah tahu apa yang dijual dan sampai mana boleh menawar." />
       <ol className="panel setup">
-        {step(1, "Tentukan batas agen", `Sekarang diskon paling besar ${d.max_discount}% dan stok ditahan ${d.hold_minutes} menit. Bisa diganti kapan saja.`, <Button tone="light" href="#/pengaturan">Ubah batas</Button>)}
+        {step(1, "Cek isian awal produk", `Harga terendah produk baru terisi ${d.max_discount}% di bawah harga jual, dan waktu bayarnya ${d.hold_minutes} menit. Keduanya bisa diganti di tiap produk.`, <Button tone="light" href="#/pengaturan">Ubah isian awal</Button>)}
         {step(2, "Tambah produk", <>Satu per satu, atau <a className="link" href="#/produk/impor">impor banyak dari CSV</a>.</>, <Button tone="mint" href="#/produk/baru">Tambah produk</Button>)}
         {session.simulated && step(3, "Tes agen", "Setelah produknya ada, tulis pesan sebagai buyer dan lihat cara agen menjawab.")}
       </ol>

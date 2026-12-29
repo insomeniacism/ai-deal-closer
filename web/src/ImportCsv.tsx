@@ -53,7 +53,7 @@ function Pick({ onFile, error }: { onFile: (f?: File) => void; error: string }) 
       </label>
       {error && <p role="alert" className="is-short">{error}</p>}
       <div className="pick-help">
-        <p>Yang wajib ada: kode, nama, harga jual, dan modal. Harga terendah yang kosong dihitung dari batas bawaan toko. Kolom lain seperti ukuran atau luas tanah ikut disimpan sebagai keterangan.</p>
+        <p>Yang wajib ada: kode, nama, harga jual, dan modal. Harga terendah yang kosong diisi dari diskon awal di Pengaturan. Kolom lain seperti ukuran atau luas tanah ikut disimpan sebagai keterangan.</p>
         <a className="link" href="/contoh-produk.csv" download>Unduh contoh CSV</a>
       </div>
     </section>

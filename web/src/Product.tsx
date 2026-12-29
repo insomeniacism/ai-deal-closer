@@ -37,7 +37,8 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
   const [busy, setBusy] = useState(false);
   const f = { ...saved, ...draft };
   // Produk baru: harga terendah mengikuti diskon bawaan toko sampai diisi sendiri.
-  if (!sku && !from && draft.min_price === undefined) f.min_price = Math.min(f.list_price, Math.ceil((f.list_price * (100 - state.defaults.max_discount)) / 100_000) * 1000);
+  const filled = !sku && !from && draft.min_price === undefined;
+  if (filled) f.min_price = Math.min(f.list_price, Math.ceil((f.list_price * (100 - state.defaults.max_discount)) / 100_000) * 1000);
   const set = (patch: Partial<Form>) => setDraft((d) => ({ ...d, ...patch }));
   const dirty = photo !== undefined || Object.entries(draft).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof Form]));
   const held = sku ? heldOf(state, sku.id) : 0;
@@ -112,7 +113,7 @@ export function Product({ state, sku, from, act }: { state: State; sku?: Sku; fr
             <legend className="t-lg">Harga</legend>
             <p className="fieldset-note">Agen boleh menawar sendiri sampai harga terendah. Di bawah itu, atau di bawah modal, ia meminta izin Anda dulu.</p>
             <Field label="Harga jual" hint={`Harga yang disebut agen di awal${f.kind === "goods" ? ", belum termasuk ongkir" : ""}`}><MoneyInput value={f.list_price} onChange={(list_price) => set({ list_price })} /></Field>
-            <Field label="Harga terendah" hint={f.list_price > 0 && f.min_price > 0 && f.min_price < f.list_price ? `${percent(f.list_price - f.min_price, f.list_price)} di bawah harga jual` : "Harga paling murah yang boleh disepakati agen"}><MoneyInput value={f.min_price} onChange={(min_price) => set({ min_price })} /></Field>
+            <Field label="Harga terendah" hint={f.list_price > 0 && f.min_price > 0 && f.min_price < f.list_price ? `${percent(f.list_price - f.min_price, f.list_price)} di bawah harga jual${filled ? ", dari isian awal di Pengaturan. Bisa diganti" : ""}` : "Harga paling murah yang boleh disepakati agen"}><MoneyInput value={f.min_price} onChange={(min_price) => set({ min_price })} /></Field>
             <Field label={f.kind === "goods" ? "Modal per unit" : "Modal"} hint="Sudah termasuk kemasan dan biaya lain. Buyer tidak melihatnya"><MoneyInput value={f.cogs} onChange={(cogs) => set({ cogs })} /></Field>
             {f.kind === "single" && <Field label="Booking fee" hint="Ditagih lewat invoice. Sisanya Anda urus dengan buyer. Kosongkan bila dibayar penuh"><MoneyInput optional value={f.booking_fee} onChange={(booking_fee) => set({ booking_fee })} /></Field>}
           </fieldset>

@@ -16,7 +16,8 @@ export function Settings({ session, state, at, act, onSession, onRefill, onLeave
       <Head title="Pengaturan" />
       <div className="panel settings">
         <Store session={session} onSession={onSession} />
-        <Limits key={JSON.stringify(state.defaults)} state={state} act={act} />
+        <NewProduct state={state} act={act} />
+        <Cod state={state} act={act} />
         <Section title="Kanal dan pembayaran" text={session.gateway
           ? "Pembayaran lewat DOKU mode uji, jadi tidak ada uang sungguhan. Shopify, Shopee, serta Tokopedia & TikTok Shop segera hadir."
           : "Pembayaran masih simulasi. Shopify, Shopee, serta Tokopedia & TikTok Shop segera hadir."}>
@@ -75,29 +76,50 @@ function Store({ session, onSession }: { session: Session; onSession: (s: Sessio
   );
 }
 
-function Limits({ state, act }: { state: State; act: Act }) {
-  const [f, setF] = useState(state.defaults);
+type Defaults = State["defaults"];
+
+/** Satu bagian aturan toko. Yang dikirim selalu lengkap; bagian lain tetap seperti tersimpan. */
+function useDefaults(state: State, act: Act) {
+  const [patch, setPatch] = useState<Partial<Defaults>>({});
+  const f = { ...state.defaults, ...patch };
   const [busy, setBusy] = useState(false);
-  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const dirty = JSON.stringify(f) !== JSON.stringify(state.defaults);
+  const submit = async (e: FormEvent) => { e.preventDefault(); setBusy(true); await act("/api/settings/limits", f); setBusy(false); };
+  return { f, set: (p: Partial<Defaults>) => setPatch({ ...patch, ...p }), off: busy || !dirty, submit };
+}
+
+/** Hanya mengisi formulir produk baru. Yang dipakai agen adalah angka di produknya. */
+function NewProduct({ state, act }: { state: State; act: Act }) {
+  const { f, set, off, submit } = useDefaults(state, act);
   return (
-    <Section title="Aturan agen" text="Diskon dan waktu bayar terisi otomatis saat Anda menambah produk, dan masih bisa diganti di tiap produk. Terima COD berlaku untuk semua produk.">
-      <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); await act("/api/settings/limits", f); setBusy(false); }}>
+    <Section title="Isian awal produk baru" text="Mengisi harga terendah dan waktu bayar saat Anda menambah produk. Agen memakai angka di tiap produk, jadi produk yang sudah ada tidak berubah.">
+      <form onSubmit={submit}>
         <div className="fields">
-          <label className="field"><span>Diskon paling besar (%)</span>
+          <label className="field"><span>Diskon awal (%)</span>
             <input type="number" required min={0} max={90} value={f.max_discount} onChange={(e) => set({ max_discount: Number(e.target.value) })} />
-            <small>Dari harga jual. Produk Rp100.000 paling murah dijual {rupiah(Math.ceil((100_000 * (100 - f.max_discount)) / 100_000) * 1000)}</small>
+            <small>Produk baru seharga Rp100.000 diberi harga terendah {rupiah(Math.ceil((100_000 * (100 - f.max_discount)) / 100_000) * 1000)}</small>
           </label>
-          <label className="field"><span>Waktu bayar (menit)</span>
+          <label className="field"><span>Waktu bayar awal (menit)</span>
             <input type="number" required min={5} max={10080} value={f.hold_minutes} onChange={(e) => set({ hold_minutes: Number(e.target.value) })} />
             <small>Dihitung sejak sepakat. Lewat dari itu, stok dilepas</small>
           </label>
         </div>
+        <p className="save"><Button type="submit" tone="navy" disabled={off}>Simpan isian awal</Button></p>
+      </form>
+    </Section>
+  );
+}
+
+function Cod({ state, act }: { state: State; act: Act }) {
+  const { f, set, off, submit } = useDefaults(state, act);
+  return (
+    <Section title="Bayar di tempat (COD)" text="Langsung berlaku untuk semua barang di toko, termasuk yang sudah ada.">
+      <form onSubmit={submit}>
         <label className="check">
           <input type="checkbox" checked={f.accept_cod} onChange={(e) => set({ accept_cod: e.target.checked })} />
-          <span>Terima COD<small>{f.accept_cod ? "Setiap pesanan COD menunggu persetujuan Anda dulu" : "Agen hanya menawarkan transfer lewat DOKU"}</small></span>
+          <span>Terima COD<small>{f.accept_cod ? "Setiap pesanan COD menunggu persetujuan Anda dulu" : "Agen hanya menawarkan transfer"}</small></span>
         </label>
-        <p className="save"><Button type="submit" tone="navy" disabled={busy || !dirty}>Simpan aturan</Button></p>
+        <p className="save"><Button type="submit" tone="navy" disabled={off}>Simpan</Button></p>
       </form>
     </Section>
   );
