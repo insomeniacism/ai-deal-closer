@@ -12,11 +12,13 @@ Model mengusulkan, server memeriksa batasnya, dan owner memutuskan pengecualian.
 
 ## Fitur utama (Key features)
 
-1. **Negosiasi di chat.** Agen mencari produk, mencatat tawaran, dan menawar balik lewat *tool calling*, juga untuk beberapa produk dalam satu pesanan. Harga balasannya dihitung server, tidak lebih rendah dari harga terendah maupun modal.
-2. **Persetujuan owner (*human-in-the-loop*).** Tawaran di luar batas dan setiap pesanan COD menghentikan agen. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat. Setiap langkah agen dan keputusan owner tercatat di halaman deal.
-3. **Stok ditahan, lalu invoice terkirim.** Invoice baru dibuat setelah buyer mengiyakan isi, jumlah, harga, dan cara bayarnya. Bila tidak dibayar tepat waktu, stok dilepas lagi. Dua buyer tidak bisa mendapat unit terakhir yang sama.
-4. **Follow-up dengan persetujuan owner.** Buyer yang diam tiga jam setelah dijawab, atau yang invoicenya hampir lewat batas, muncul di Ringkasan dengan pesan siap kirim. Owner mengirim, mengubah, atau melewatinya.
-5. **Pemantauan penjualan.** Omzet, untung, dan jumlah pesanan 7 atau 30 hari dibandingkan periode sebelumnya, omzet per hari, produk terlaris, hasil per kanal, dan berapa chat yang sampai dibayar.
+1. **Mandate & Policy Engine (batas harga dan validasi untung).** Owner mengisi harga jual, harga terendah, modal, stok, batas waktu bayar, dan boleh tidaknya COD. Server memeriksa ulang setiap tawaran terhadap batas itu, jadi keputusan harga tidak bergantung pada model AI.
+2. **Autonomous Negotiation Agent (agen negosiasi di chat).** Agen mencari produk, mencatat tawaran, dan menawar balik lewat *tool calling*, juga untuk beberapa produk dalam satu pesanan. Harga balasannya dihitung server, tidak lebih rendah dari harga terendah maupun modal.
+3. **Human-in-the-Loop Approval Gate (kartu persetujuan owner).** Tawaran di luar batas dan setiap pesanan COD menghentikan agen. Owner menyetujui, menawarkan harga lain, menolak, atau mengambil alih chat.
+4. **Automated Invoicing & Payment Link (invoice dan tautan bayar otomatis).** Invoice dibuat setelah buyer mengiyakan isi, jumlah, harga, dan cara bayarnya. Untuk buyer yang diam tiga jam atau yang invoicenya hampir lewat batas, server menyiapkan pesan follow-up. Owner mengirim, mengubah, atau melewatinya.
+5. **Cross-Channel Inventory Mapping & Reservation (reservasi stok lintas kanal).** Produk di semua kanal memakai satu stok. Stok ditahan saat invoice dibuat dan dilepas bila tidak dibayar tepat waktu. Dua buyer tidak bisa mendapat unit terakhir yang sama.
+
+**Fitur pendukung:** halaman Penjualan (omzet, untung, dan jumlah pesanan 7 atau 30 hari, produk terlaris, hasil per kanal, dan berapa chat yang sampai dibayar) serta jejak keputusan yang mencatat setiap langkah agen dan keputusan owner di halaman deal.
 
 Chat berjalan di Telegram dan WhatsApp. Marketplace (Shopify, Shopee, Tokopedia, TikTok Shop) masih **simulator**.
 
