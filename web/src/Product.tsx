@@ -3,10 +3,11 @@ import type { Act } from "./App";
 import type { Kind, ProductInput, Sku, State } from "./api";
 import { photoUrl } from "./Catalog";
 import { floorPrice } from "./deals";
-import { channelName, profitName, rupiah } from "./format";
+import { channelLabel, profitName, rupiah, simulatedStock } from "./format";
 import { kinds, stockLabel } from "./kinds";
 import { Head } from "./Shell";
 import { ChannelIcon, Icon } from "./ui/Icon";
+import { Info } from "./ui/Info";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
 
@@ -224,11 +225,11 @@ function Effect({ f, state, sku }: { f: Form; state: State; sku?: Sku }) {
       )}
       {sku?.kind === "goods" && f.kind === "goods" && !sku.archived && (
         <>
-          <h3>Stok yang tampil di kanal</h3>
+          <h3 className="has-info">Stok yang tampil di kanal<Info label="Penjelasan stok di kanal" text={simulatedStock} /></h3>
           <p>{stockLabel(sku)}{sku.physical_stock !== sku.available && ` dari ${sku.physical_stock} di gudang`}.</p>
           <ul>
             {state.channels.filter((c) => c.sku_id === sku.id).map((c) => (
-              <li key={c.channel}><ChannelIcon channel={c.channel} size={14} />{channelName(c.channel)}<b>{c.synced_stock ?? "menunggu"}</b></li>
+              <li key={c.channel}><ChannelIcon channel={c.channel} size={14} />{channelLabel(c.channel)}<b>{c.synced_stock ?? "menunggu"}</b></li>
             ))}
           </ul>
         </>

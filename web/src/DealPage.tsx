@@ -2,10 +2,11 @@ import { useState } from "react";
 import type { Act } from "./App";
 import type { Approval, Payment, Sku, State, Task } from "./api";
 import { chatPayments, floorPrice, invoiceStatus, stageName, termsOf, type Deal, type Line } from "./deals";
-import { ago, channelName, invoiceName, modelName, parse, paymentName, profitName, rupiah, when } from "./format";
+import { ago, channelLabel, channelName, invoiceName, isSimulated, modelName, parse, paymentName, profitName, rupiah, when } from "./format";
 import { Talk } from "./Talk";
 import { Traces } from "./Traces";
 import { ChannelIcon, Icon } from "./ui/Icon";
+import { Info } from "./ui/Info";
 import { ask } from "./ui/Confirm";
 import { MoneyInput } from "./ui/MoneyInput";
 import { Button } from "./ui/ui";
@@ -27,7 +28,7 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
           {deal.items
             ? deal.items.map((i) => <a key={i.sku.id} className="link" href={`#/produk/${i.sku.id}`}>{i.qty} × {i.sku.name}</a>)
             : deal.sku && <a className="link" href={`#/produk/${deal.sku.id}`}>{deal.sku.name}</a>}
-          <span><ChannelIcon channel={deal.channel} size={14} />{channelName(deal.channel)}</span>
+          <span><ChannelIcon channel={deal.channel} size={14} />{channelLabel(deal.channel)}{isSimulated(deal.channel) && <Info label={`Penjelasan pesanan ${channelName(deal.channel)}`} text={`Toko ini belum tersambung ke ${channelName(deal.channel)}. Pesanan ini contoh dari simulator, untuk menunjukkan bahwa stok semua kanal ikut disamakan saat ada pesanan masuk.`} />}</span>
           {d && <span>{!deal.items && deal.sku?.kind === "goods" ? `${d.qty} unit, ` : ""}{paymentName[d.payment]}</span>}
           <span className={deal.problem ? "is-short" : ""}>{deal.now}</span>
         </p>
@@ -251,7 +252,7 @@ export function Story({ deal, state }: { deal: Deal; state: State }) {
       if (!t || asked.some((a) => a.counter && a.decided_at === o.created_at)) continue;
       events.push({ at: o.created_at, text: `Agen ${t.confirm ? "memastikan harga" : "menawar"} ${rupiah(t.price)}, ${paymentName[t.payment]}`, note: o.status === "accepted" ? (t.confirm ? "Dibenarkan buyer" : "Diterima buyer") : undefined });
     }
-    if (!chat) events.push({ at: d.created_at, text: d.external_order_id ? `Pesanan masuk dari ${channelName(d.channel)}, sudah dibayar di sana` : "Permintaan masuk" });
+    if (!chat) events.push({ at: d.created_at, text: d.external_order_id ? `Pesanan masuk dari ${channelLabel(d.channel)}, sudah dibayar di sana` : "Permintaan masuk" });
     if (order) events.push({ at: order.created_at, text: `Stok ditahan dan invoice ${rupiah(order.amount)} dibuat` });
     if (order?.paid_at) events.push({ at: order.paid_at, text: `${deal.buyer} membayar ${rupiah(order.amount)}` });
     if (d.status === "expired") {

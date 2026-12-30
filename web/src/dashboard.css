@@ -624,6 +624,18 @@
   .effect li + li { border-top: 1px solid #d4dfdc; }
   .effect li b { margin-left: auto; }
 
+  /* ---------- Tombol "i" dan penjelasannya ---------- */
+  .has-info.has-info { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
+  .info { position: relative; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--muted); }
+  .info::after { content: ""; position: absolute; inset: -12px; } /* area sentuh 44px */
+  .info:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
+  .info:focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
+  .info-text.info-text:popover-open {
+    position: fixed; inset: auto; display: block; margin: 0; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--ink); color: #fff;
+    font: 500 14px/21px var(--font-sans); letter-spacing: -.01em; text-align: left; white-space: normal; box-shadow: 0 20px 40px -16px #021b4240;
+  }
+  .info-text.info-text:not(:popover-open) { display: none; }
+
   /* ---------- Tes agen: HP buyer dan sisi toko ---------- */
   .buyer { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 28px 40px; align-items: start; max-width: 1120px; }
   .buyer-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 40px; }

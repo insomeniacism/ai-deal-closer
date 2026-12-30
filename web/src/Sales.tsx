@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { SalesReport, SalesTotal, State } from "./api";
-import { channelName, rupiah } from "./format";
+import { channelLabel, isSimulated, rupiah } from "./format";
 import { Head } from "./Shell";
 import { ChannelIcon } from "./ui/Icon";
+import { Info } from "./ui/Info";
 import { Button } from "./ui/ui";
 
 type Days = 7 | 30;
@@ -74,9 +75,9 @@ function Report({ r, old }: { r: SalesReport; old: boolean }) {
       </section>
 
       <section aria-labelledby="per-kanal" className="panel">
-        <h2 id="per-kanal">Per kanal</h2>
+        <h2 id="per-kanal" className="has-info">Per kanal{r.channels.some((c) => isSimulated(c.channel)) && <Info label="Penjelasan penjualan per kanal" text="Penjualan dari Shopify, Shopee, serta Tokopedia & TikTok Shop adalah data contoh dari simulator, karena marketplace belum tersambung sungguhan." />}</h2>
         {r.channels.length ? (
-          <Bars rows={r.channels.map((c) => ({ key: c.channel, label: <><ChannelIcon channel={c.channel} size={14} />{channelName(c.channel)}</>, value: rupiah(c.revenue), part: c.revenue / r.channels[0].revenue, note: `${c.orders} pesanan` }))} />
+          <Bars rows={r.channels.map((c) => ({ key: c.channel, label: <><ChannelIcon channel={c.channel} size={14} />{channelLabel(c.channel)}</>, value: rupiah(c.revenue), part: c.revenue / r.channels[0].revenue, note: `${c.orders} pesanan` }))} />
         ) : <p className="muted">Belum ada pesanan terbayar di periode ini.</p>}
       </section>
 

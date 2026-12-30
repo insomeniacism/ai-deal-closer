@@ -8,6 +8,11 @@ export const profitName = (n: number) => (n < 0 ? "Rugi" : "Untung");
 export const channelName = (c: string) =>
   ({ whatsapp: "WhatsApp", telegram: "Telegram", shopify: "Shopify", shopee: "Shopee", tokopedia: "Tokopedia & TikTok Shop" })[c] ?? c;
 
+/** Marketplace belum tersambung sungguhan, jadi namanya selalu diberi keterangan. */
+export const isSimulated = (c: string) => c === "shopify" || c === "shopee" || c === "tokopedia";
+export const channelLabel = (c: string) => channelName(c) + (isSimulated(c) ? " (simulasi)" : "");
+export const simulatedStock = "Shopify, Shopee, serta Tokopedia & TikTok Shop belum tersambung sungguhan. Angkanya dari simulator, untuk menunjukkan cara stok disamakan: setiap ada deal, pesanan, atau perubahan stok, semua kanal ikut berubah supaya barang yang sama tidak terjual dua kali.";
+
 export const paymentName: Record<Payment, string> = { transfer: "transfer", cod: "COD", channel: "checkout kanal" };
 
 export const invoiceName: Record<Invoice["status"], string> = {
