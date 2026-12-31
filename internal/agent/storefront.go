@@ -104,7 +104,7 @@ func (e *Engine) saleHint(ctx context.Context, c conversation, reply string) (ke
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return "", "", err
 	}
-	mine, err := e.cfg.Chats.Said(ctx, c.ID, "agent")
+	mine, err := e.said(ctx, c.ID, "agent")
 	if err != nil {
 		return "", "", err
 	}

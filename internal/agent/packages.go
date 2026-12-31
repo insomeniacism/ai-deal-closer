@@ -126,7 +126,7 @@ func (e *Engine) submitPackage(ctx context.Context, c conversation, in packOrder
 		return nil, fmt.Errorf("%w: harga tidak didukung", domain.ErrInvalidInput)
 	}
 	if d.Price != d.ListTotal() {
-		texts, err := e.cfg.Chats.Said(ctx, c.ID, "buyer")
+		texts, err := e.said(ctx, c.ID, "buyer")
 		if err != nil {
 			return nil, err
 		}

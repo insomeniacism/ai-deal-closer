@@ -214,13 +214,13 @@ func (e *Engine) payIsSure(ctx context.Context, c conversation, d domain.Demand,
 	} else if held {
 		return true, nil
 	}
-	texts, err := e.cfg.Chats.Said(ctx, c.ID, "buyer")
+	texts, err := e.said(ctx, c.ID, "buyer")
 	if err != nil || slices.ContainsFunc(texts, re.MatchString) {
 		return err == nil, err
 	}
 	orders, err := e.cfg.Deals.ChatOrders(ctx, c.ID, maxChatOrders)
-	if err != nil || slices.ContainsFunc(orders, func(o deals.ChatOrder) bool { return o.Payment == d.Payment }) {
-		return err == nil, err // cara bayar yang sudah ia pakai di chat ini
+	if err != nil || slices.ContainsFunc(orders, func(o deals.ChatOrder) bool { return o.Payment == d.Payment && o.State == "pending" }) {
+		return err == nil, err // cara bayar pesanan yang masih berjalan
 	}
 	last, before, err := e.lastWords(ctx, c.ID)
 	return assentRe.MatchString(last) && !doubtRe.MatchString(last) && re.MatchString(before) && !(saysTransferRe.MatchString(before) && codRe.MatchString(before)), err

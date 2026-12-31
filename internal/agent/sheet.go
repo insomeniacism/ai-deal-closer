@@ -69,6 +69,8 @@ func shown(text string, selling []catalog.SKU) (out []int) {
 	for _, s := range wholeSentence.FindAllString(thousandsRe.ReplaceAllString(text, "$1$2"), -1) {
 		if (strings.Contains(s, "?") || rupiahRe.MatchString(s)) && !stockWordRe.MatchString(s) {
 			out = append(out, counts(s, selling)...)
+		} else if m := forQtyRe.FindString(s); m != "" && !stockWordRe.MatchString(s) {
+			out = append(out, counts(m, nil)...) // "Itu untuk 1 pasang ya."
 		}
 	}
 	return out
@@ -76,6 +78,7 @@ func shown(text string, selling []catalog.SKU) (out []int) {
 
 var (
 	rupiahRe    = regexp.MustCompile(`(?i)\brp ?\d`)
+	forQtyRe    = regexp.MustCompile(`(?i)\b(untuk|buat) (\d{1,3}|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh) ?(pcs|pc|unit|pasang|psg|buah|biji|potong|lembar)\b`)
 	thousandsRe = regexp.MustCompile(`(\d)\.(\d{3})\b`) // titik ribuan bukan akhir kalimat
 )
 
@@ -100,7 +103,7 @@ func (e *Engine) known(ctx context.Context, c conversation) (k known, err error)
 		return k, err
 	}
 	for _, who := range []string{"buyer", "agent", "owner"} {
-		texts, err := e.cfg.Chats.Said(ctx, c.ID, who)
+		texts, err := e.said(ctx, c.ID, who)
 		if err != nil {
 			return k, err
 		}
@@ -136,7 +139,7 @@ func (k known) qty(l domain.Item) bool {
 func (k known) invented(lines []domain.Item) error {
 	for _, l := range lines {
 		same := func(d domain.Demand) bool { return d.ID != 0 && slices.Contains(d.Lines(), l) }
-		if l.Qty > 1 && !k.qty(l) && !same(k.recorded) && !same(k.held) {
+		if l.Qty > 1 && !k.qty(l) && (finished(&k.recorded) || !same(k.recorded)) && !same(k.held) {
 			return fmt.Errorf("%w: buyer tidak pernah menyebut jumlah %d. Pakai jumlah yang ia tulis untuk tiap produk, atau tanyakan", domain.ErrInvalidInput, l.Qty)
 		}
 	}
@@ -177,7 +180,7 @@ func (e *Engine) unclear(ctx context.Context, c conversation, d domain.Demand) (
 		re = codRe
 	}
 	for _, who := range []string{"agent", "owner"} {
-		texts, err := e.cfg.Chats.Said(ctx, c.ID, who)
+		texts, err := e.said(ctx, c.ID, who)
 		if err != nil {
 			return nil, err
 		}
@@ -378,7 +381,11 @@ func (e *Engine) sheet(ctx context.Context, c conversation) (string, error) {
 	}
 	d := k.recorded
 	if d.ID == 0 || finished(&d) || d.Status == "reserved" {
-		if len(k.said) == 0 && c.SKUID != 0 {
+		switch {
+		case len(k.said) > 0 || c.SKUID == 0:
+		case finished(&d):
+			b.WriteString("\n- Pesanan sebelumnya sudah selesai. Bila ia memesan lagi, jangan memakai jumlah atau harga yang lama. Tanyakan mau berapa dan cara bayarnya.")
+		default:
 			b.WriteString("\n- Jumlah belum disebut pembeli. Tanyakan mau berapa sebelum mencatat pesanan.")
 		}
 		return b.String(), nil

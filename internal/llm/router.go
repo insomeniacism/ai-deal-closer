@@ -99,7 +99,10 @@ func (r *Router) Generate(ctx context.Context, req Request) (Message, error) {
 						wait = min(se.RetryAfter, time.Hour)
 					}
 					r.rest(modelID+keyID, wait)
-				case se.Code == 404 || se.Code == 410:
+				case se.Code == 404: // NVIDIA kadang menjawab 404 sesaat untuk model yang masih ada
+					r.rest(modelID, 5*time.Minute)
+					continue models
+				case se.Code == 410:
 					r.rest(modelID, time.Hour)
 					continue models
 				case se.Code >= 500:

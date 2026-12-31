@@ -79,7 +79,7 @@ func (e *Engine) checkBargain(ctx context.Context, c conversation) error {
 	if err != nil || !wantsCheaper(last) {
 		return err
 	}
-	mine, err := e.cfg.Chats.Said(ctx, c.ID, "agent")
+	mine, err := e.said(ctx, c.ID, "agent")
 	if err != nil || slices.ContainsFunc(mine, asksOfferRe.MatchString) {
 		return err
 	}

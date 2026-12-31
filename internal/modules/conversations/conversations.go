@@ -215,11 +215,14 @@ func (s *Store) AskOwner(ctx context.Context, convID int64, question string) err
 	return err
 }
 
-// Said mengembalikan pesan satu pihak tentang produk yang sekarang, terbaru lebih dulu.
-func (s *Store) Said(ctx context.Context, convID int64, sender string) ([]string, error) {
+// Said mengembalikan pesan satu pihak tentang produk yang sekarang, terbaru lebih
+// dulu. Pesan sebelum tautan bayar pesanan afterOrder tidak ikut; 0 berarti semua.
+func (s *Store) Said(ctx context.Context, convID int64, sender string, afterOrder int64) ([]string, error) {
 	return database.List(ctx, s.db, database.Scalar[string],
-		`SELECT text FROM messages WHERE conversation_id = ? AND store_id = ? AND sender = ?
-		AND id >= (SELECT c.terms_from FROM conversations c WHERE c.id = conversation_id) ORDER BY id DESC`, convID, s.id, sender)
+		`SELECT text FROM messages WHERE conversation_id = ?1 AND store_id = ?2 AND sender = ?3
+		AND id >= (SELECT c.terms_from FROM conversations c WHERE c.id = ?1)
+		AND id > coalesce((SELECT max(l.id) FROM messages l WHERE l.conversation_id = ?1 AND l.store_id = ?2 AND l.order_id = ?4), 0)
+		ORDER BY id DESC`, convID, s.id, sender, afterOrder)
 }
 
 // LastSaid mengembalikan pesan terbaru satu pihak, atau domain.ErrNotFound.

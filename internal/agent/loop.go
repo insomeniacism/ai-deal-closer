@@ -259,14 +259,26 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 			}
 			// Izin harga yang sedang ditunggu sudah punya kartu sendiri di dashboard.
 			waiting := d != nil && d.Status == "needs_approval"
-			asksOwner, final := asksOwnerRe.MatchString(m.Text) && !waiting, false
-			if asksOwner && !hinted["final"] {
-				v, err := e.dealContext(ctx, c)
-				if err != nil {
+			asksOwner := asksOwnerRe.MatchString(m.Text) && !waiting
+			var h haggle
+			if d != nil && d.Status == "new" {
+				if h, err = e.haggle(ctx, c, *d, m.Text); err != nil {
 					return err
 				}
-				final = v.OpenOffer != nil && v.OpenOffer.Final
 			}
+			if h.owner && hinted["final"] && !hinted["izin"] && requiredTool(r.transcript) == "" && !unrecorded {
+				// Sudah diingatkan, tetapi izinnya tetap hanya dijanjikan. Server yang
+				// memintanya, supaya owner mendapat kartu untuk diputuskan.
+				hinted["izin"] = true
+				ask := use("request_approval", map[string]any{"reason": ""})
+				uniqueCallIDs(r.transcript[:len(r.transcript)-1], ask.Calls)
+				r.transcript[len(r.transcript)-1] = ask
+				if err := e.save(ctx, r); err != nil {
+					return err
+				}
+				continue
+			}
+			final := (h.owner || asksOwner && h.final) && !hinted["final"]
 			next := requiredTool(r.transcript)
 			if next != "" {
 				problem = "deal belum diproses, panggil " + next + " dulu sebelum menjawab buyer"
@@ -278,6 +290,9 @@ func (e *Engine) steps(ctx context.Context, c conversation, r *run) error {
 			} else if final {
 				hint = "final"
 				problem = "buyer menunggu keputusan harga dari owner, panggil request_approval sekarang. Bila yang ditanyakan bukan harga, ulangi jawaban Anda"
+			} else if h.stuck && !hinted["bertahan"] {
+				hint = "bertahan"
+				problem = fmt.Sprintf("buyer bertahan di %s setelah membaca tawaran kita. Jangan mengulang harga yang sama. Panggil counteroffer sekarang, lalu sebutkan harga barunya", d.Price)
 			} else if key, text, err := e.saleHint(ctx, c, m.Text); err != nil {
 				return err
 			} else if key != "" && !hinted[key] {

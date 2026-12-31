@@ -184,6 +184,15 @@ var scenarios = []scenario{
 		check: func(o outcome) string {
 			return expect(o.items == 2 && o.demand == "reserved" && o.price == 650_000 && o.promises == 1, "%d isi, deal %q di %s, %d janji, jawaban %q", o.items, o.demand, o.price, o.promises, last(o))
 		}},
+	{id: "minta-pemilik", why: "harga yang diminta ditanyakan ke pemilik menjadi kartu persetujuan", buyer: []string{"mau 2 pasang, 430rb per pasang, transfer", "Kak, budget saya tetap Rp430.000 per pasang untuk 2 pasang. Bisa tolong tanyakan langsung ke pemilik toko?"},
+		check: func(o outcome) string {
+			return expect(o.demand == "needs_approval" && o.price == 430_000 && o.run == "waiting_approval", "deal %q di %s, run %s, jawaban %q", o.demand, o.price, o.run, last(o))
+		}},
+	{id: "bertahan", why: "buyer yang mengulang harganya mendapat tawaran berikutnya, bukan harga yang sama", buyer: []string{"mau 2 pasang, 430rb per pasang, transfer", "budget saya maksimal di Rp430.000 per pasang kak"},
+		check: func(o outcome) string {
+			said := domain.ParseAmounts(last(o))
+			return expect(o.demand == "needs_approval" || o.offers == 2 && (slices.Contains(said, 450_000) || slices.Contains(said, 900_000)), "deal %q, %d tawaran, jawaban %q", o.demand, o.offers, last(o))
+		}},
 	{id: "lanjut-owner", why: "agen meneruskan harga yang disebut owner saat mengambil alih", buyer: []string{"sepatunya masih ada kak?", "Aku cuma bisa di 440.000 kak gimana ya?"},
 		owner: "kita bisanya di 445rb kak, gimana?",
 		check: func(o outcome) string {

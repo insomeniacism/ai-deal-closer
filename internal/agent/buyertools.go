@@ -313,6 +313,15 @@ func (e *Engine) buyerTool(ctx context.Context, c conversation, tc llm.Call) (an
 		} else if err != nil {
 			return nil, err
 		}
+		h, err := e.haggle(ctx, c, *d, "")
+		if err != nil {
+			return nil, err
+		}
+		if h.stuck { // tawaran lama sudah ditolak buyer, jadi lanjut ke putaran berikutnya
+			if err := e.cfg.Deals.ChangeTerms(ctx, d.ID, d.Qty, d.Price, d.Payment); err != nil {
+				return nil, err
+			}
+		}
 		o, err := e.cfg.Deals.MakeOffer(ctx, d.ID)
 		if err != nil {
 			return nil, err
@@ -440,7 +449,7 @@ func (e *Engine) checkFreshTerms(ctx context.Context, c conversation, d *domain.
 	if err != nil {
 		return err
 	}
-	texts, err := e.cfg.Chats.Said(ctx, c.ID, "buyer")
+	texts, err := e.said(ctx, c.ID, "buyer")
 	if err != nil {
 		return err
 	}
@@ -495,9 +504,46 @@ func (e *Engine) unrecordedPrice(ctx context.Context, c conversation) (bool, err
 	return len(asked) > 0, nil
 }
 
+// haggle adalah keadaan tawar-menawar saat tawaran balik kita belum dijawab setuju.
+type haggle struct {
+	final bool // tawaran kita sudah di batas terendah
+	stuck bool // buyer mengulang harganya setelah membaca tawaran yang belum final
+	owner bool // keputusan harganya diminta, atau dijanjikan, dari owner
+}
+
+var priceWordRe = regexp.MustCompile(`(?i)\brp ?\d|\b(harga\w*|persetujuan|izin|nego\w*|diskon|potongan)\b`)
+
+// haggle membaca pesan buyer yang belum dibalas dan calon jawabannya. reply
+// boleh kosong.
+func (e *Engine) haggle(ctx context.Context, c conversation, d domain.Demand, reply string) (h haggle, err error) {
+	o, err := e.cfg.Deals.OpenOffer(ctx, d.ID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && o.Confirm {
+		return h, nil
+	}
+	if err != nil {
+		return h, err
+	}
+	last, err := e.cfg.Chats.Unanswered(ctx, c.ID)
+	if err != nil {
+		return h, err
+	}
+	h.final = o.Final
+	wantsOwner := asksOwnerRe.MatchString(last) && !offCatalogRe.MatchString(last)
+	promised := slices.ContainsFunc(sentenceRe.Split(reply, -1), func(s string) bool {
+		return asksOwnerRe.MatchString(s) && !offCatalogRe.MatchString(s) && (priceWordRe.MatchString(s) || quoted(reply, d, d.Price))
+	})
+	h.owner = wantsOwner || promised
+	if o.Final || wantsOwner || !quoted(last, d, d.Price) || quoted(last, d, o.Price) {
+		return h, nil
+	}
+	read, err := e.storeAmounts(ctx, c.ID)
+	h.stuck = contains(read, o.Price) || contains(read, o.Price*domain.Rupiah(d.Qty))
+	return h, err
+}
+
 // saidAmounts mengumpulkan nominal yang pernah ditulis satu pihak di chat ini.
 func (e *Engine) saidAmounts(ctx context.Context, convID int64, sender string) (out []domain.Rupiah, err error) {
-	texts, err := e.cfg.Chats.Said(ctx, convID, sender)
+	texts, err := e.said(ctx, convID, sender)
 	if err != nil {
 		return nil, err
 	}
@@ -526,7 +572,7 @@ func (e *Engine) ownerPrice(ctx context.Context, convID, demandID int64) (domain
 	if err != nil {
 		return 0, err
 	}
-	texts, err := e.cfg.Chats.Said(ctx, convID, "owner")
+	texts, err := e.said(ctx, convID, "owner")
 	if err != nil {
 		return 0, err
 	}
@@ -942,6 +988,8 @@ func (e *Engine) dealContext(ctx context.Context, c conversation) (v dealView, e
 	}
 	if o.Final {
 		v.Hint += " Bila buyer menolak tawaran final ini atau meminta owner, panggil request_approval."
+	} else if !o.Confirm {
+		v.Hint += " Bila buyer bertahan di harganya, panggil counteroffer lagi. Bila ia minta ditanyakan ke owner, panggil request_approval."
 	}
 	return v, nil
 }

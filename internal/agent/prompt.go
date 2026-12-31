@@ -104,7 +104,7 @@ func (e *Engine) instructions(ctx context.Context, c conversation, turn int64) (
 			b.WriteString("\n\nIa juga punya pesanan yang belum dibayar:" + payRules)
 		}
 	}
-	said, err := e.cfg.Chats.Said(ctx, c.ID, "owner")
+	said, err := e.said(ctx, c.ID, "owner")
 	if err != nil {
 		return "", err
 	}
@@ -130,7 +130,7 @@ func (e *Engine) ownerNamed(ctx context.Context, c conversation, d domain.Demand
 	if err != nil {
 		return false, err
 	}
-	texts, err := e.cfg.Chats.Said(ctx, c.ID, "owner")
+	texts, err := e.said(ctx, c.ID, "owner")
 	if err != nil {
 		return false, err
 	}

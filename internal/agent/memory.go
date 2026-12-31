@@ -77,6 +77,22 @@ func (e *Engine) chatFacts(ctx context.Context, c conversation) (text string, or
 	return factsTitle + b.String(), orders, nil
 }
 
+// said mengembalikan pesan satu pihak tentang pesanan yang sekarang, terbaru lebih
+// dulu. Jumlah dan harga dari pesanan yang sudah selesai tidak ikut terbawa.
+func (e *Engine) said(ctx context.Context, convID int64, sender string) ([]string, error) {
+	orders, err := e.cfg.Deals.ChatOrders(ctx, convID, maxChatOrders)
+	if err != nil {
+		return nil, err
+	}
+	var last int64
+	for _, o := range orders { // terlama lebih dulu
+		if o.State != "pending" {
+			last = o.ID
+		}
+	}
+	return e.cfg.Chats.Said(ctx, convID, sender, last)
+}
+
 // finished: pesanan yang sudah dibayar atau hangus tidak boleh menutupi pesanan
 // berikutnya. Yang ditolak owner tidak termasuk, supaya tidak diajukan ulang sendiri.
 func finished(d *domain.Demand) bool {
@@ -110,7 +126,7 @@ func (e *Engine) ownerSummary(ctx context.Context, c conversation, d *domain.Dem
 	if err != nil {
 		return "", err
 	}
-	texts, err := e.cfg.Chats.Said(ctx, c.ID, "buyer")
+	texts, err := e.said(ctx, c.ID, "buyer")
 	if err != nil {
 		return "", err
 	}

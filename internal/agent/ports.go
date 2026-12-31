@@ -81,7 +81,7 @@ type Chats interface {
 	Open(ctx context.Context, skuID int64, channel, buyer string) (int64, error)
 	Load(ctx context.Context, id int64) (conversations.Conversation, error)
 	SetProduct(ctx context.Context, convID, skuID int64) error
-	Said(ctx context.Context, convID int64, sender string) ([]string, error)
+	Said(ctx context.Context, convID int64, sender string, afterOrder int64) ([]string, error)
 	LastSaid(ctx context.Context, convID int64, sender string) (string, error)
 	Unanswered(ctx context.Context, convID int64) (string, error)
 	LastFromStore(ctx context.Context, convID int64) (string, error)
