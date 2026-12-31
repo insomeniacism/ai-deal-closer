@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Act } from "./App";
 import type { Approval, Payment, Sku, State, Task } from "./api";
-import { chatPayments, floorPrice, invoiceStatus, stageName, termsOf, type Deal, type Line } from "./deals";
+import { chatPayments, floorPrice, invoiceStatus, newerDeal, stageName, termsOf, valueOf, type Deal, type Line } from "./deals";
 import { ago, channelLabel, channelName, invoiceName, isSimulated, modelName, parse, paymentName, profitName, rupiah, when } from "./format";
 import { Talk } from "./Talk";
 import { Traces } from "./Traces";
@@ -14,8 +14,11 @@ import { Select } from "./ui/Select";
 
 type Props = { deal: Deal; state: State; act: Act };
 
-export function DealPage({ deal, state, act, simulated }: Props & { simulated: boolean }) {
+export function DealPage({ deal, deals, state, act, simulated }: Props & { deals: Deal[]; simulated: boolean }) {
   const { demand: d, chat } = deal;
+  const newer = newerDeal(deals, deal);
+  // Chatnya satu untuk semua pesanan buyer ini, jadi keadaan chat diambil dari yang terbaru.
+  const talk = newer ? { ...deal, run: newer.run, question: newer.question, followUp: newer.followUp } : deal;
   const runs = new Set(state.runs.filter((r) => r.conversation_id === chat?.id).map((r) => r.id));
   const traces = state.traces.filter((t) => t.run_id !== null && runs.has(t.run_id));
   return (
@@ -34,8 +37,9 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
         </p>
       </header>
       <div className={chat ? "panel deal" : "panel deal is-single"}>
-        {chat && <Talk deal={deal} act={act} simulated={simulated} />}
+        {chat && <Talk focus deal={talk} deals={deals} act={act} simulated={simulated} />}
         <div className="deal-side" tabIndex={-1}>
+          {newer && <Newer deal={newer} state={state} act={act} />}
           {deal.approval && <Decide a={deal.approval} deal={deal} state={state} act={act} />}
           {chat?.owner_handles && deal.stage === "owner" && <Close deal={deal} state={state} act={act} />}
           {deal.order && d && d.payment !== "channel" && <Bill deal={deal} state={state} act={act} />}
@@ -45,6 +49,18 @@ export function DealPage({ deal, state, act, simulated }: Props & { simulated: b
         </div>
       </div>
     </main>
+  );
+}
+
+/** Buyer memesan lagi di chat yang sama. Keputusannya bisa diambil tanpa pindah halaman. */
+function Newer({ deal, state, act }: Props) {
+  if (deal.approval) return <Decide a={deal.approval} deal={deal} state={state} act={act} from="Pesanan baru di chat ini" />;
+  return (
+    <section aria-labelledby="pesanan-baru" className="newer">
+      <h2 id="pesanan-baru" className="t-lg">{deal.demand ? "Pesanan baru di chat ini" : `${deal.buyer} menulis lagi`}</h2>
+      <p>{deal.demand && `${rupiah(valueOf(deal))}. `}{deal.now}.</p>
+      <Button tone="light" href={deal.href}>{deal.demand ? "Buka pesanan baru" : "Buka"}</Button>
+    </section>
   );
 }
 
@@ -61,7 +77,7 @@ function title({ demand: d, buyer, stage, order }: Deal) {
 const advice: Record<string, string> = { approve: "menyarankan setuju", reject: "menyarankan tolak", counter: "menyarankan tawar balik" };
 const stockAdvice: Record<string, string> = { approve: "stok cukup", reject: "stok kurang", counter: "stok mepet" };
 
-export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
+export function Decide({ a, deal, state, act, from }: Props & { a: Approval; from?: string }) {
   const sku = deal.sku!; // approval selalu menyangkut satu produk
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
@@ -79,6 +95,7 @@ export function Decide({ a, deal, state, act }: Props & { a: Approval }) {
   };
   return (
     <section aria-labelledby="putuskan" className="decide">
+      {from && <p className="decide-from">{from} <a href={deal.href}>Lihat detail</a></p>}
       <h2 id="putuskan" className="t-lg">Setujui {rupiah(a.price)}?</h2>
       <dl>
         <div><dt>Permintaan</dt><dd>{deal.items ? `${deal.items.length} produk` : `${a.qty} unit`}, {paymentName[a.payment]}</dd></div>

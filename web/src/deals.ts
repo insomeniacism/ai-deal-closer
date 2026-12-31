@@ -139,6 +139,33 @@ export function chatDeals(deals: Deal[]) {
   return [...latest.values()].sort((a, b) => last(b) - last(a));
 }
 
+/** Pesanan yang tidak lagi berubah lewat chat, jadi permintaan berikutnya adalah pesanan baru. */
+const closed = (d: Deal) => ["fulfilled", "expired"].includes(d.demand!.status) || (d.demand!.status === "reserved" && d.demand!.payment === "cod");
+
+/**
+ * Isi chat dibagi per pesanan, terlama lebih dulu. `from` adalah pesan pertama
+ * bagian itu. Tawaran yang diganti sebelum jadi dibeli tetap satu bagian.
+ */
+export function chatParts(deals: Deal[], chatId: number): { from: number; deal: Deal }[] {
+  const own = deals.filter((d) => d.chat?.id === chatId && d.demand).sort((a, b) => a.demand!.id - b.demand!.id);
+  const parts: { from: number; deal: Deal }[] = [];
+  for (const [i, deal] of own.entries()) {
+    if (i && !closed(own[i - 1])) { parts[parts.length - 1].deal = deal; continue; }
+    // Dimulai dari pesan buyer yang melahirkan permintaan ini.
+    const from = i ? deal.messages.findLast((m) => m.sender === "buyer" && m.created_at <= deal.demand!.created_at)?.id : deal.messages[0]?.id;
+    if (from !== undefined) parts.push({ from, deal });
+    else if (parts.length) parts[parts.length - 1].deal = deal;
+  }
+  return parts;
+}
+
+/** Pesanan lebih baru di chat yang sama: yang menunggu keputusan dulu, lalu yang sedang dibahas. */
+export function newerDeal(deals: Deal[], deal: Deal): Deal | undefined {
+  if (!deal.chat || !deal.demand) return;
+  const later = deals.filter((d) => d.chat?.id === deal.chat!.id && (d.demand?.id ?? Infinity) > deal.demand!.id);
+  return later.find((d) => d.approval) ?? chatDeals(later)[0];
+}
+
 /** Status invoice seperti yang dilihat buyer. */
 export function invoiceStatus(state: State, o: Order): Invoice["status"] {
   if (o.status !== "pending") return o.status;

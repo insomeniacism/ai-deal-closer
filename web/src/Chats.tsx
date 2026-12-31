@@ -51,7 +51,7 @@ export function Chats({ id, deals, act, simulated }: { id: number; deals: Deal[]
           <span className={`stage is-${open.stage}`}>{stageName[open.stage]}</span>
           <Button tone="light" href={open.href}>Buka deal</Button>
         </header>
-        <Talk key={open.chat!.id} deal={open} act={act} simulated={simulated} />
+        <Talk key={open.chat!.id} deal={open} deals={deals} act={act} simulated={simulated} />
       </div>
       <Brief d={open} />
     </main>

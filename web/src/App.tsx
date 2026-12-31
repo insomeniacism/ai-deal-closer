@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { post, useLiveState, type Session, type State } from "./api";
+import { Arrivals } from "./Arrivals";
 import { Buyer } from "./Buyer";
 import { Chats } from "./Chats";
 import { DealPage } from "./DealPage";
@@ -104,7 +105,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
         // Alamat chat (c12) tetap berlaku setelah tawaran pertamanya tercatat sebagai deal.
         const deal = deals.find((d) => d.href === `#/deal/${id}`) ?? chatDeals(deals).find((d) => id === `c${d.chat!.id}`);
         return deal
-          ? <DealPage key={id} deal={deal} state={state} act={act} simulated={session.simulated} />
+          ? <DealPage key={id} deal={deal} deals={deals} state={state} act={act} simulated={session.simulated} />
           : <main className="page"><p>Deal ini tidak ada lagi. <a className="link" href="#/deal">Lihat semua deal</a></p></main>;
       }
     }
@@ -117,6 +118,7 @@ export function App({ session, onSession, onExit }: { session: Session; onSessio
         {!online && <Notice>Koneksi ke server terputus. Data di layar mungkin sudah lama.</Notice>}
         {error && <Notice onClose={() => setError("")}>{error}</Notice>}
       </div>
+      <Arrivals deals={deals} page={page} id={id} />
       {screen()}
       <Confirm />
     </Shell>

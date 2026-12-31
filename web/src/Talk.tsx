@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent 
 import type { Act } from "./App";
 import type { Message } from "./api";
 import { paymentName, rupiah, stamp } from "./format";
-import type { Deal } from "./deals";
+import { chatParts, stageName, valueOf, type Deal } from "./deals";
 import { FollowUpCard } from "./FollowUp";
 import { ChannelIcon, Icon } from "./ui/Icon";
 import { Button } from "./ui/ui";
@@ -17,9 +17,11 @@ export function Avatar({ name, channel }: { name: string; channel: string }) {
 export const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
 export const sameDay = (a?: number, b?: number) => !!a && !!b && new Date(a).toDateString() === new Date(b).toDateString();
 
-/** Isi satu chat dari sisi toko, dengan kolom balas. */
-export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated: boolean }) {
+/** Isi satu chat dari sisi toko, dengan kolom balas. `focus`: pesan pesanan sebelum deal ini diredupkan. */
+export function Talk({ deal, deals, act, simulated, focus }: { deal: Deal; deals: Deal[]; act: Act; simulated: boolean; focus?: boolean }) {
   const chat = deal.chat!;
+  const parts = chatParts(deals, chat.id);
+  const start = focus ? (parts.findLast((p) => p.deal.demand!.id <= (deal.demand?.id ?? Infinity))?.from ?? 0) : 0;
   const { messages } = deal;
   const [text, setText] = useState("");
   const [sending, setSending] = useState("");
@@ -71,7 +73,8 @@ export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated
         {messages.map((m, i) => (
           <Fragment key={m.id}>
             {!sameDay(messages[i - 1]?.created_at, m.created_at) && <li className="talk-day">{sameDay(m.created_at, Date.now()) ? "Hari ini" : stamp(m.created_at)}</li>}
-            <Line m={m} deal={deal} first={messages[i - 1]?.sender !== m.sender} />
+            {parts.length > 1 && parts.map((p, n) => p.from === m.id && <Part key={p.from} deal={p.deal} number={n + 1} current={!!focus && p.from === start} />)}
+            <Line m={m} deal={deals.find((d) => d.order && d.order.id === m.order_id) ?? deal} first={messages[i - 1]?.sender !== m.sender} old={m.id < start} />
           </Fragment>
         ))}
         {echo && <li className="bubble is-shop is-owner is-sending"><p>{sending}</p></li>}
@@ -102,13 +105,23 @@ export function Talk({ deal, act, simulated }: { deal: Deal; act: Act; simulated
   );
 }
 
-function Line({ m, deal, first }: { m: Message; deal: Deal; first: boolean }) {
+/** Batas antara dua pesanan di chat yang sama. */
+function Part({ deal, number, current }: { deal: Deal; number: number; current: boolean }) {
+  const label = `Pesanan ${number}, ${rupiah(valueOf(deal))}`;
+  return (
+    <li className="talk-part">
+      <p>{current ? <b>{label}</b> : <a href={deal.href}>{label}</a>}<span className={`stage is-${deal.stage}`}>{stageName[deal.stage]}</span></p>
+    </li>
+  );
+}
+
+function Line({ m, deal, first, old }: { m: Message; deal: Deal; first: boolean; old: boolean }) {
   const time = <time>{clock.format(m.created_at)}{m.delivery === "sent" && <><Icon name="check" size={13} /><span className="sr-only">terkirim</span></>}</time>;
   if (m.sender === "system") {
     const o = m.order_id !== null && m.order_id === deal.order?.id ? deal.order : undefined;
-    if (!o) return <li className="talk-note"><p>{m.order_id ? "Invoice terkirim" : m.text} {time}</p><Undelivered m={m} /></li>;
+    if (!o) return <li className={old ? "talk-note is-old" : "talk-note"}><p>{m.order_id ? "Invoice terkirim" : m.text} {time}</p><Undelivered m={m} /></li>;
     return (
-      <li className="bubble is-shop talk-bill">
+      <li className={`bubble is-shop talk-bill${old ? " is-old" : ""}`}>
         <a href={`/i/${o.payment_token}`} target="_blank">
           <Icon name="receipt" size={20} />
           <span><b>{rupiah(o.amount)}</b><small>{o.amount < o.total ? "Booking fee, " : ""}{o.invoice_number}</small></span>
@@ -122,7 +135,7 @@ function Line({ m, deal, first }: { m: Message; deal: Deal; first: boolean }) {
   const buyer = m.sender === "buyer";
   const who = buyer ? deal.buyer : m.sender === "owner" ? "Anda" : "Agen";
   return (
-    <li className={buyer ? "bubble" : `bubble is-shop is-${m.sender}`}>
+    <li className={`bubble${buyer ? "" : ` is-shop is-${m.sender}`}${old ? " is-old" : ""}`}>
       {first && !buyer ? <small>{who}</small> : <span className="sr-only">{who}: </span>}
       <p>{m.text}{time}</p>
       <Undelivered m={m} />
